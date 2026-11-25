@@ -1,3 +1,4 @@
+import { accountingDay } from "../sales/sales-lines.js";
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
@@ -29,7 +30,7 @@ describeIfDb("Payments and allocation — real database", () => {
   const companyId = newId();
   const actor = { id: "cashier", companyId };
   const cid = (): string => newId();
-  const today = new Date();
+  const today = new Date(accountingDay(new Date(), "Asia/Riyadh") + "T00:00:00Z");
   const year = today.getUTCFullYear();
 
   let acc: Record<string, string>;

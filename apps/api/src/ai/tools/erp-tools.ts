@@ -174,8 +174,8 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
   const searchInvoices = defineReadTool({
     name: "salesInvoices_search",
     description:
-      "Find issued sales invoices. Filter by customer name, invoice number, and/or a date range. Returns the newest first " +
-      "with totals and the total of all matches (computed by the system).",
+      "Search issued sales invoices. For the latest invoice entered, including backdated invoices, use sortBy=createdAt and limit=1. " +
+      "Use customerId with query to narrow by both customer and invoice number. Totals cover all matches.",
     input: z.object({ query: z.string().trim().max(100).optional(), customerId: z.string().trim().min(1).max(100).optional().describe("Exact customer ID from parties_search"), from: z.string().optional(), to: z.string().optional(),
       sortBy: z.enum(["invoiceDate", "createdAt"]).default("invoiceDate").describe("Newest document date or most recently created"),
       limit: z.number().int().min(1).max(100).default(LIMIT), cursor: z.string().max(1024).optional() }),

@@ -299,8 +299,8 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
       select: { id: true, code: true, name: true, nameAr: true, isDepreciable: true, defaultUsefulLifeMonths: true, assetAccountId: true, accumulatedDepreciationAccountId: true, depreciationExpenseAccountId: true } }) }),
   });
   const costCenters = defineReadTool({
-    name: "costCenters_list", description: "Find active cost center codes for internal stock issues and expenses.",
-    input: z.object({}), permission: { resource: "cash_expense", action: "read" },
+    name: "costCenters_list", description: "Find active cost center IDs and codes for an internal warehouse stock issue.",
+    input: z.object({}), permission: { resource: "stock_issue", action: "create" },
     run: async ctx => ({ data: await db.costCenter.findMany({ where: { companyId: ctx.actor.companyId, isActive: true }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, nameAr: true, kind: true } }) }),
   });
   const fixedAssets = defineReadTool({

@@ -51,10 +51,26 @@ export const toolExamples: Readonly<Record<string, readonly Record<string, unkno
   ],
   purchasing_createOrder: [
     {
+      supplierId: "00000000-0000-4000-8000-000000000101",
+      warehouseCode: "FIX-WH",
+      lines: [{ itemCode: "FIX-ITEM", quantity: "4", unitPrice: "9.00", taxCode: "FIX-TAX" }],
+    },
+    {
       operationKey: "restock-nov-25",
       supplierId: "00000000-0000-4000-8000-000000000101",
       warehouseCode: "FIX-WH",
       lines: [{ itemCode: "FIX-ITEM", quantity: "4", unitPrice: "9.00", taxCode: "FIX-TAX" }],
+    },
+  ],
+  sales_createOrder: [
+    {
+      customerId: "00000000-0000-4000-8000-000000000102",
+      lines: [{description: "Consulting", quantity: "1", unitPrice: "70.00", taxCode: "FIX-TAX"}],
+    },
+    {
+      customerId: "00000000-0000-4000-8000-000000000102",
+      operationKey: "customer-request-2026-17",
+      lines: [{description: "Consulting", quantity: "1", unitPrice: "70.00", taxCode: "FIX-TAX"}],
     },
   ],
   sales_createDebitNote: [
