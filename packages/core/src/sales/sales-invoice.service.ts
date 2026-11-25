@@ -28,7 +28,9 @@ import type { SalesActor } from "./quotation.service.js";
 import {
   SalesError,
   blankToNull,
+  accountingDay,
   assertNotFutureDate,
+  salesIssueInstant,
   dateOnly,
   lockCustomer,
   resolveEgsUnitId,
@@ -36,21 +38,6 @@ import {
   totalsOf,
   type SalesLineInput,
 } from "./sales-lines.js";
-
-// Keeps the user-chosen date (determines fiscal period / what appears on the document) but
-// replaces the time component with the current wall-clock time so ZATCA issueTime is non-zero
-// and matches the actual moment of posting.
-function withCurrentTime(date: Date): Date {
-  const now = new Date();
-  const result = new Date(date);
-  result.setUTCHours(
-    now.getUTCHours(),
-    now.getUTCMinutes(),
-    now.getUTCSeconds(),
-    now.getUTCMilliseconds(),
-  );
-  return result;
-}
 
 export interface SalesInvoiceLineInput extends SalesLineInput {
   // Required with an item: the warehouse the goods leave.
@@ -189,7 +176,7 @@ export interface SalesInvoiceListPage {
   readonly pageInfo: { readonly hasMore: boolean; readonly nextCursor: string | null };
 }
 
-type InvoiceRow = Prisma.SalesInvoiceGetPayload<{ include: { customer: true; voidRecord: { select: { createdAt: true } } } }>;
+type InvoiceRow = Prisma.SalesInvoiceGetPayload<{ include: { customer: true; company: { select: { timezone: true } }; voidRecord: { select: { createdAt: true } } } }>;
 
 function toSummary(row: InvoiceRow, outstanding: Prisma.Decimal | null): SalesInvoiceSummary {
   return {
@@ -198,7 +185,7 @@ function toSummary(row: InvoiceRow, outstanding: Prisma.Decimal | null): SalesIn
       row.totalGross,
       outstanding,
       row.dueDate ? dateOnly(row.dueDate) : null,
-      dateOnly(new Date()),
+      accountingDay(new Date(), row.company.timezone),
     ),
     outstandingAmount: outstanding?.toFixed(4) ?? null,
     id: row.id,
@@ -208,7 +195,7 @@ function toSummary(row: InvoiceRow, outstanding: Prisma.Decimal | null): SalesIn
     customerName: row.customer.name,
     customerNameAr: row.customer.nameAr,
     originalInvoiceId: row.originalInvoiceId,
-    invoiceDate: dateOnly(row.invoiceDate),
+    invoiceDate: accountingDay(row.invoiceDate, row.company.timezone),
     actualDeliveryDate: row.actualDeliveryDate ? dateOnly(row.actualDeliveryDate) : null,
     dueDate: row.dueDate ? dateOnly(row.dueDate) : null,
     currency: row.currency,
@@ -490,7 +477,7 @@ export class SalesInvoiceService {
           number,
           customerId: input.customerId,
           salesOrderId: orderIds.length === 1 ? (orderIds[0] ?? null) : null,
-          invoiceDate: withCurrentTime(input.invoiceDate),
+          invoiceDate: await salesIssueInstant(tx, actor.companyId, input.invoiceDate),
           actualDeliveryDate: input.actualDeliveryDate ?? null,
           dueDate: input.dueDate ?? input.invoiceDate,
           currency,
@@ -618,7 +605,7 @@ export class SalesInvoiceService {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.companyId + ":sales-return:" + input.originalInvoiceId}, 0))::text`;
       const original = await tx.salesInvoice.findFirst({
         where: { id: input.originalInvoiceId, companyId: actor.companyId },
-        include: { lines: { include: { returnLines: true } } },
+        include: { company: { select: { timezone: true } }, lines: { include: { returnLines: true } } },
       });
       if (!original) throw new SalesError("NOT_FOUND", "Invoice not found");
       const previous = await tx.journalEntry.findUnique({
@@ -730,7 +717,7 @@ export class SalesInvoiceService {
       });
       // The form supplies a calendar date; the original also carries its time of issuance.
       // A return on the same day is valid even when its input is midnight.
-      if (linked && dateOnly(input.creditDate) < dateOnly(original.invoiceDate))
+      if (linked && dateOnly(input.creditDate) < accountingDay(original.invoiceDate, original.company.timezone))
         throw new SalesError("INVALID_RETURN", "Return date cannot precede the invoice");
       const lines = linked
         ? sources.map((entry, index) => {
@@ -905,7 +892,7 @@ export class SalesInvoiceService {
           number,
           customerId: original.customerId,
           originalInvoiceId: original.id,
-          invoiceDate: withCurrentTime(input.creditDate),
+          invoiceDate: await salesIssueInstant(tx, actor.companyId, input.creditDate),
           dueDate: null,
           currency,
           totalNet: totals.net,
@@ -1124,7 +1111,7 @@ export class SalesInvoiceService {
           number,
           customerId: original.customerId,
           originalInvoiceId: original.id,
-          invoiceDate: withCurrentTime(input.debitDate),
+          invoiceDate: await salesIssueInstant(tx, actor.companyId, input.debitDate),
           dueDate: null,
           currency,
           totalNet: totals.net,
@@ -1330,7 +1317,7 @@ export class SalesInvoiceService {
         ...(query.customerId ? { customerId: query.customerId } : {}),
         ...(query.documentType ? { documentType: query.documentType } : {}),
       },
-      include: { customer: true, voidRecord: { select: { createdAt: true } } },
+      include: { customer: true, company: { select: { timezone: true } }, voidRecord: { select: { createdAt: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
       ...(query.cursor !== undefined ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -1353,6 +1340,7 @@ export class SalesInvoiceService {
       where: { id, companyId },
       include: {
         customer: true,
+        company: { select: { timezone: true } },
         voidRecord: { select: { createdAt: true } },
         lines: {
           orderBy: { lineNumber: "asc" },

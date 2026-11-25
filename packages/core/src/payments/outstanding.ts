@@ -42,17 +42,17 @@ export async function loadOutstanding(
   options: { readonly ids?: readonly string[]; readonly partyId?: string; readonly asOf?: Date } = {},
 ): Promise<OutstandingInvoice[]> {
   const asOf = options.asOf ?? FAR_FUTURE;
-  // Sales documents carry issuance time; an inclusive business date includes the whole UTC date.
+  // Date inputs label accounting days. Sales issues carry instants in that company’s timezone.
   // Calculate in PostgreSQL so the unbounded 9999-12-31 sentinel never becomes an
   // unsupported year-10000 JavaScript date in Prisma's parameter encoding.
-  const salesBefore = Prisma.sql`(((${asOf}::timestamptz AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')`;
+  const salesBefore = Prisma.sql`((${day(asOf)}::date + 1)::timestamp AT TIME ZONE co.timezone)`;
   const ids = options.ids ? [...options.ids] : null;
   const partyId = options.partyId ?? null;
 
   const rows =
     side === "SALES"
       ? await tx.$queryRaw<Row[]>`
-          SELECT si.id, si.number, si.customer_id AS party_id, si.invoice_date, si.due_date, si.currency,
+          SELECT si.id, si.number, si.customer_id AS party_id, (si.invoice_date AT TIME ZONE co.timezone)::date AS invoice_date, si.due_date, si.currency,
                  si.total_gross::text AS gross,
                  (si.total_gross
                    - COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
@@ -62,7 +62,7 @@ export async function loadOutstanding(
                                WHERE cn.original_invoice_id = si.id AND cn.document_type = 'CREDIT_NOTE' AND cn.invoice_date < ${salesBefore}), 0)
                    + COALESCE((SELECT SUM(dn.total_gross) FROM sales_invoices dn
                                WHERE dn.original_invoice_id = si.id AND dn.document_type = 'DEBIT_NOTE' AND dn.invoice_date < ${salesBefore}), 0))::text AS outstanding
-          FROM sales_invoices si
+          FROM sales_invoices si JOIN companies co ON co.id = si.company_id
           WHERE si.company_id = ${companyId} AND si.document_type = 'INVOICE' AND si.invoice_date < ${salesBefore}
             -- A voided (tax-authority rejected) invoice is reversed in the ledger on its own date: never owed.
             AND NOT EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.sales_invoice_id = si.id)
