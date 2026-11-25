@@ -517,7 +517,7 @@ export class AccountingController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<PostingResult> {
-    return this.engine.reverseEntry(id, dto.reason, actor.id, correlationId);
+    return this.engine.reverseEntry(id, dto.reason, actor.id, correlationId, actor.companyId);
   }
 
   // Sends the body directly via `res.send()` rather than returning it from the
