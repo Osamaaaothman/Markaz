@@ -1067,6 +1067,7 @@ model PurchaseRequestLine {
 // move it APPROVED -> PARTIALLY_RECEIVED -> RECEIVED. Lines are never edited after creation: a
 // wrong order is cancelled (only while nothing is received) and re-issued.
 model PurchaseOrder {
+  requestHash String? @map("request_hash")
   submissionKey     String?   @map("submission_key")
   id                String    @id
   companyId         String    @map("company_id")
@@ -1375,6 +1376,7 @@ model QuotationLine {
 
 // A confirmed order. OPEN -> PARTIALLY_INVOICED -> INVOICED as invoices are raised against it.
 model SalesOrder {
+  requestHash String? @map("request_hash")
   submissionKey String?  @map("submission_key")
   id            String   @id
   companyId     String   @map("company_id")

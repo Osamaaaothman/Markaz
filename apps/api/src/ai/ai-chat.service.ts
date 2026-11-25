@@ -1,3 +1,4 @@
+import { postingImpact } from "./tools/posting-impact.js";
 import {
   buildSystemPrompt,
   compactionCut,
@@ -32,9 +33,9 @@ import {
   type RunResult,
   type ToolContext,
 } from "@erp/ai";
-import type { AttachmentService, IAuditLogger, IPermissionService } from "@erp/core";
+import { requiresApproval, type AttachmentService, type IAuditLogger, type IPermissionService } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
-import { newId } from "@erp/shared";
+import { Money, newId } from "@erp/shared";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import { humanWithFile, prepareFiles, type ChatFileRef } from "./ai-files.js";
@@ -512,10 +513,13 @@ export class AiChatService {
 
   private async appendRows(conversationId: string, companyId: string, rows: ReadonlyArray<{ role: string; payload: unknown; visible: boolean; uiText?: string; uiBlocks?: unknown[] }>): Promise<void> {
     if (rows.length === 0) return;
-    const last = await this.prisma.aiMessage.findFirst({ where: { conversationId }, orderBy: { seq: "desc" }, select: { seq: true } });
-    let seq = (last?.seq ?? 0) + 1;
-    await this.prisma.aiMessage.createMany({
-      data: rows.map((r) => ({ id: newId(), conversationId, companyId, seq: seq++, role: r.role, payload: r.payload as Prisma.InputJsonValue, visible: r.visible, uiText: r.uiText ?? null, ...(r.uiBlocks ? { uiBlocks: r.uiBlocks as Prisma.InputJsonValue } : {}) })),
+    await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM ai_conversations WHERE id = ${conversationId} AND company_id = ${companyId} FOR UPDATE`;
+      const last = await tx.aiMessage.findFirst({ where: { conversationId }, orderBy: { seq: "desc" }, select: { seq: true } });
+      let seq = (last?.seq ?? 0) + 1;
+      await tx.aiMessage.createMany({
+        data: rows.map((r) => ({ id: newId(), conversationId, companyId, seq: seq++, role: r.role, payload: r.payload as Prisma.InputJsonValue, visible: r.visible, uiText: r.uiText ?? null, ...(r.uiBlocks ? { uiBlocks: r.uiBlocks as Prisma.InputJsonValue } : {}) })),
+      });
     });
   }
 
@@ -530,13 +534,16 @@ export class AiChatService {
     errorCode: string | null,
   ): Promise<string> {
     const id = newId();
-    const last = await this.prisma.aiMessage.findFirst({ where: { conversationId }, orderBy: { seq: "desc" }, select: { seq: true } });
-    await this.prisma.aiMessage.create({
-      data: {
-        id, conversationId, companyId, seq: (last?.seq ?? 0) + 1, role: "notice", payload: errorCode ? { errorCode } : {}, visible: true,
-        uiText: text, uiBlocks: blocks as Prisma.InputJsonValue, uiTimeline: timeline as Prisma.InputJsonValue,
-        provider: provider.provider, model: provider.model, inputTokens: usage.input, outputTokens: usage.output,
-      },
+    await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM ai_conversations WHERE id = ${conversationId} AND company_id = ${companyId} FOR UPDATE`;
+      const last = await tx.aiMessage.findFirst({ where: { conversationId }, orderBy: { seq: "desc" }, select: { seq: true } });
+      await tx.aiMessage.create({
+        data: {
+          id, conversationId, companyId, seq: (last?.seq ?? 0) + 1, role: "notice", payload: errorCode ? { errorCode } : {}, visible: true,
+          uiText: text, uiBlocks: blocks as Prisma.InputJsonValue, uiTimeline: timeline as Prisma.InputJsonValue,
+          provider: provider.provider, model: provider.model, inputTokens: usage.input, outputTokens: usage.output,
+        },
+      });
     });
     return id;
   }
@@ -579,6 +586,23 @@ export class AiChatService {
   // A "write" token is full access: every change, high-risk included, runs at once and is recorded as an
   // executed card. The approval step belongs to the MCP client (it asks its user before each tool call),
   // not to the app. Only the user's own ai_assistant:auto permission and the tool's permission apply.
+  async externalPreview(actor: Actor, toolName: string, args: Record<string, unknown>) {
+    await this.requireMode(actor, "review");
+    const tool = this.tools.find(t => t.name === toolName);
+    if (!tool || tool.kind !== "write") throw new AiChatError("CHANGE_NOT_FOUND");
+    const ctx = this.toolContext(actor, "mcp-preview", "en");
+    if (!(await ctx.can(tool.permission.resource, tool.permission.action))) throw new AiChatError("FORBIDDEN");
+    const parsed = tool.input.safeParse(args);
+    if (!parsed.success) throw new AiChatError("INVALID_ARGUMENTS", parsed.error.issues.map(i => i.path.join(".")).join(", "));
+    const card = await tool.preview(ctx, parsed.data);
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: actor.companyId }, select: { id: true, name: true, defaultCurrency: true, timezone: true } });
+    const now = new Intl.DateTimeFormat("en-CA", { timeZone: company.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const date = card.fields.find(f => f.labelKey === "ai.col.date")?.value ?? now;
+    const postingDay = new Date(date + "T00:00:00Z");
+    const period = await this.prisma.fiscalPeriod.findFirst({ where: { companyId: actor.companyId, startDate: { lte: postingDay }, endDate: { gte: postingDay } }, select: { id: true, status: true } });
+    return { tool: toolName, company, date, period, impact: postingImpact(toolName, card), card };
+  }
+
   async externalWrite(
     actor: Actor,
     token: { id: string; name: string; scope: "review" | "write" },
@@ -608,7 +632,18 @@ export class AiChatService {
 
     if (token.scope === "write" && !(await this.can(actor, "ai_assistant", "auto"))) throw new AiChatError("FORBIDDEN");
     // A reference to a card still waiting (from an earlier review token) cannot run yet: that one becomes a card too.
-    const runNow = token.scope === "write" && !pendingRef;
+    let requiresJournalReview = false;
+    if (token.scope === "write" && tool.name === "accounting_journalEntry" && !pendingRef) {
+      const policy = await this.prisma.approvalPolicy.findUnique({where: {companyId_subjectType: {
+        companyId: actor.companyId, subjectType: "mcp_manual_journal"
+      }}});
+      if (policy) {
+        const lines = checked.lines as Array<{debit?: string}>;
+        const debit = lines.reduce((sum, line) => sum.add(line.debit ?? 0), new Prisma.Decimal(0));
+        requiresJournalReview = requiresApproval(Money.of(debit.toFixed(4), policy.currency), {thresholdAmount:policy.thresholdAmount.toFixed(4),currency:policy.currency});
+      }
+    }
+    const runNow = token.scope === "write" && !pendingRef && !requiresJournalReview;
     // Atomic: two calls at once never get the same card number.
     const numbered = await this.prisma.aiConversation.update({ where: { id: conversationId }, data: { nextItemNumber: { increment: 1 } }, select: { nextItemNumber: true } });
     const key = `c${numbered.nextItemNumber - 1}`;
@@ -622,7 +657,7 @@ export class AiChatService {
           dependsOn: [], status: "EXECUTED", auto: true, result: { data: result.data } as Prisma.InputJsonValue, link: (result.link ?? Prisma.JsonNull) as Prisma.InputJsonValue, decidedBy: actor.id, decidedAt: new Date(),
         },
       });
-      await this.audit.log({ actorId: actor.id, action: "ai_change.auto_executed", entityType: "AiConversation", entityId: conversationId, after: { item: key, tool: tool.name, via: "mcp", token: token.id }, correlationId: `ai:${conversationId}` });
+      await this.audit.log({ actorId: actor.id, action: "ai_change.auto_executed", entityType: "AiConversation", entityId: conversationId, after: { item: key, tool: tool.name, via: "mcp", token: token.id, ...Object.fromEntries(["id", "partyId", "originalEntryId", "reversingEntryId", "journalEntryId"].filter(k => typeof result.data[k] === "string").map(k => [k, result.data[k]])) }, correlationId: `ai:${conversationId}` });
       return { status: "EXECUTED", id: key, conversationId, data: result.data, link: result.link ?? null, warnings: preview.warningKeys ?? [] };
     }
     await this.prisma.aiChangeItem.create({

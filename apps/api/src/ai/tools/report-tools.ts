@@ -11,6 +11,7 @@ import type {
 } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { z } from "zod";
+import { companyCalendar, validateRange } from "./accounting-dates.js";
 
 // Report tools: each wraps the same core service the report screen uses, so an answer can never
 // disagree with the report behind it. Every sum or difference shown is computed here with exact
@@ -41,8 +42,12 @@ async function companyToday(prisma: PrismaClient, companyId: string): Promise<st
 
 // Default period: from the 1st of the current month to today, in the company's timezone.
 async function period(prisma: PrismaClient, companyId: string, from?: string, to?: string): Promise<{ from: string; to: string }> {
+  validateRange(from, to);
   const today = await companyToday(prisma, companyId);
-  return { from: from ?? `${today.slice(0, 8)}01`, to: to ?? today };
+  const end = to ?? today;
+  const start = from ?? `${end.slice(0, 8)}01`;
+  validateRange(start, end);
+  return { from: start, to: end };
 }
 
 function kpis(titleKey: string, currency: string, items: Array<[string, string, ("money" | "number")?]>): DisplayBlock {
@@ -77,7 +82,7 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
         belowReorder: r.belowReorderPoint ? "yes" : "no",
       }));
       return {
-        data: { rows: data, rowCount: data.length, totalRows: all.length, totalValue: money(totalValue) },
+        data: { negativeStockPolicy: { allowed: true, valuation: "last_known_cost_or_pending_until_receipt" }, rows: data, rowCount: data.length, totalRows: all.length, totalValue: money(totalValue) },
         display: {
           kind: "table",
           titleKey: input.belowReorderOnly ? "ai.blocks.lowStock" : "ai.blocks.stock",
@@ -188,30 +193,36 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
     name: "parties_statement",
     description:
       "Statement of account for ONE customer or supplier: opening balance, invoices, payments and closing balance for a period " +
-      "(default: from 1 January this year to today). Give the party's name (or reference); side CUSTOMER or SUPPLIER. " +
+      "(default: from 1 January this year to today). Pass its ID, reference or unique name. Choose side for a dual-role party. " +
       "Use for 'how much does X owe us' or 'what do we owe X'. If several parties match, the matches are returned so you can ask which one. " +
-      "charges = debits (invoices, debit notes AND reversals of receipts); settlements = credits (receipts, credit notes). " +
+      "Charges increase the balance. A supplier debit note or supplier payment reduces what we owe. " +
       "For a customer, a negative closing balance means the customer has a credit with us (paid in advance), not a debt; say it that way, with the sign's meaning, never as a bare number.",
-    input: z.object({ party: z.string().trim().min(1).max(100), side: z.enum(["CUSTOMER", "SUPPLIER"]).default("CUSTOMER"), from: date.optional(), to: date.optional() }),
+    input: z.object({ party: z.string().trim().min(1).max(100), side: z.enum(["CUSTOMER", "SUPPLIER"]).optional(), from: date.optional(), to: date.optional() }),
     permission: { resource: "party_statement", action: "read" },
     run: async (ctx, input) => {
-      const matches = await s.prisma.party.findMany({
-        where: { companyId: ctx.actor.companyId, OR: [{ name: { contains: input.party, mode: "insensitive" } }, { nameAr: { contains: input.party } }, { ref: { equals: input.party, mode: "insensitive" } }] },
-        select: { id: true, ref: true, name: true, nameAr: true },
-        take: 6,
-      });
-      if (matches.length === 0) return { data: { found: false } };
-      const exact = matches.find((m) => m.name === input.party || m.nameAr === input.party || m.ref.toLowerCase() === input.party.toLowerCase());
-      if (!exact && matches.length > 1) return { data: { found: "several", matches: matches.map((m) => ({ ref: m.ref, name: localName(ctx, m.name, m.nameAr) })) } };
-      const party = exact ?? matches[0]!;
+      validateRange(input.from, input.to);
+      const companyId = ctx.actor.companyId;
+      const select = { id: true, ref: true, name: true, nameAr: true, kind: true } as const;
+      const equals = { equals: input.party, mode: "insensitive" as const };
+      const exactId = await s.prisma.party.findFirst({ where: { companyId, OR: [{ id: input.party }, { ref: equals }] }, select });
+      const exact = exactId ? [exactId] : await s.prisma.party.findMany({ where: { companyId, OR: [{ name: equals }, { nameAr: equals }] }, select, orderBy: { id: "asc" }, take: 11 });
+      const partial = { contains: input.party, mode: "insensitive" as const };
+      const matches = exact.length ? exact : await s.prisma.party.findMany({ where: { companyId, OR: [{ name: partial }, { nameAr: partial }] }, select, orderBy: { id: "asc" }, take: 11 });
+      if (!matches.length) return { data: { found: false, code: "PARTY_NOT_FOUND" } };
+      if (matches.length > 1) return { data: { found: "several", code: "AMBIGUOUS_PARTY", matches: matches.slice(0, 10), more: matches.length > 10 } };
+      const party = matches[0]!;
+      const singleRole = party.kind === "SUPPLIER" || party.kind === "CUSTOMER" ? party.kind : undefined;
+      const side = input.side ?? singleRole;
+      if (!side || (singleRole && singleRole !== side)) return { data: { code: "PARTY_SIDE_REQUIRED", partyId: party.id, kind: party.kind, choices: singleRole ? [singleRole] : ["CUSTOMER", "SUPPLIER"] } };
       const today = await companyToday(s.prisma, ctx.actor.companyId);
-      const from = input.from ?? `${today.slice(0, 4)}-01-01`;
       const to = input.to ?? today;
-      const st = await s.partyStatements.statement(ctx.actor.companyId, party.id, input.side === "CUSTOMER" ? "SALES" : "SUPPLIER", day(from), day(to));
+      const from = input.from ?? `${to.slice(0, 4)}-01-01`;
+      validateRange(from, to);
+      const st = await s.partyStatements.statement(ctx.actor.companyId, party.id, side === "CUSTOMER" ? "SALES" : "SUPPLIER", day(from), day(to));
       const currency = await currencyOf(s.prisma, ctx.actor.companyId);
-      const lines = st.lines.slice(-12).map((l) => ({ date: l.date, number: l.number, charge: money(l.charge), settlement: money(l.settlement), balance: money(l.balance) }));
+      const lines = st.lines.slice(-12).map((l) => ({ id: l.documentId, kind: l.kind, date: l.date, number: l.number, charge: money(l.charge), settlement: money(l.settlement), balance: money(l.balance) }));
       return {
-        data: { party: localName(ctx, st.partyName, st.partyNameAr), side: input.side, from: st.from, to: st.to, currency, openingBalance: money(st.openingBalance), totalCharges: money(st.totalCharges), totalSettlements: money(st.totalSettlements), closingBalance: money(st.closingBalance), lastLines: lines },
+        data: { found: true, partyId: party.id, ref: party.ref, party: localName(ctx, st.partyName, st.partyNameAr), side, from: st.from, to: st.to, currency, openingBalance: money(st.openingBalance), totalCharges: money(st.totalCharges), totalSettlements: money(st.totalSettlements), closingBalance: money(st.closingBalance), ledgerClosingBalance: st.closingBalance, lineCount: st.lines.length, lastLines: lines },
         display: kpis("ai.blocks.partyStatement", currency, [["ai.kpi.openingBalance", money(st.openingBalance)], ["ai.kpi.charges", money(st.totalCharges)], ["ai.kpi.settlements", money(st.totalSettlements)], ["ai.kpi.closingBalance", money(st.closingBalance)]]),
       };
     },
@@ -225,10 +236,14 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
     input: z.object({ code: z.string().trim().min(1).max(20), from: date.optional(), to: date.optional() }),
     permission: { resource: "journal_entry", action: "read" },
     run: async (ctx, input) => {
+      validateRange(input.from, input.to);
       const account = await s.prisma.account.findFirst({ where: { companyId: ctx.actor.companyId, code: input.code }, select: { id: true } });
       if (!account) return { data: { found: false } };
       const today = await companyToday(s.prisma, ctx.actor.companyId);
-      const st = await s.ledger.statement(ctx.actor.companyId, account.id, day(input.from ?? `${today.slice(0, 4)}-01-01`), day(input.to ?? today));
+      const to = input.to ?? today;
+      const from = input.from ?? `${to.slice(0, 4)}-01-01`;
+      validateRange(from, to);
+      const st = await s.ledger.statement(ctx.actor.companyId, account.id, day(from), day(to));
       const currency = await currencyOf(s.prisma, ctx.actor.companyId);
       const rows = st.lines.slice(-10).map((l) => ({ date: l.entryDate, number: l.entryNumber, description: l.description ?? "", debit: money(l.debit), credit: money(l.credit), balance: money(l.balance) }));
       return {
@@ -285,7 +300,7 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
       "One sales invoice (or credit/debit note) by its number: customer, dates, every line (description, quantity, unit price, " +
       "net, VAT), totals, and its PDF as a file the user can open, download or print. Use when the user asks for a specific " +
       "invoice, its details, its file or its PDF. Find the number first with salesInvoices_search if the user only knows the customer.",
-    input: z.object({ number: z.string().trim().min(1).max(40) }),
+    input: z.object({ number: z.string().trim().min(1).max(40), includePdf: z.boolean().default(true).describe("Set false for details only, without rendering a PDF") }),
     permission: { resource: "sales_invoice", action: "read" },
     run: async (ctx, input) => {
       const inv = await s.prisma.salesInvoice.findFirst({
@@ -294,23 +309,24 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
       });
       if (!inv) return { data: { found: false } };
       const customer = localName(ctx, inv.customer.name, inv.customer.nameAr);
-      const lines = inv.lines.map((l) => ({ description: l.description, quantity: l.quantity.toString(), unitPrice: money(l.unitPrice.toString()), net: money(l.netAmount.toString()), vat: money(l.taxAmount.toString()) }));
+      const documentDate = (await companyCalendar(s.prisma, ctx.actor.companyId)).dateOf(inv.invoiceDate);
+      const lines = inv.lines.map((l) => ({ description: l.description, quantity: l.quantity.toString(), unitPrice: money(l.unitPrice.toString()), net: money(l.netAmount.toString()), vat: money(l.taxAmount.toString()), ledgerUnitPrice: l.unitPrice.toFixed(4), ledgerNet: l.netAmount.toFixed(4), ledgerVat: l.taxAmount.toFixed(4) }));
       return {
         data: {
           number: inv.number,
           type: inv.documentType,
           customer,
-          invoiceDate: inv.invoiceDate.toISOString().slice(0, 10),
+          id: inv.id, invoiceDate: documentDate, createdAt: inv.createdAt.toISOString(),
           dueDate: inv.dueDate?.toISOString().slice(0, 10) ?? null,
           currency: inv.currency,
           totalNet: money(inv.totalNet.toString()),
           totalVat: money(inv.totalTax.toString()),
-          totalGross: money(inv.totalGross.toString()),
+          totalGross: money(inv.totalGross.toString()), ledgerGross: inv.totalGross.toFixed(4),
           lines,
-          pdf: "attached as a file card for the user",
+          ...(input.includePdf ? { pdf: "requested" } : {}),
         },
-        display: {
-          kind: "file",
+        ...(input.includePdf ? { display: {
+          kind: "file" as const,
           titleKey: "ai.blocks.invoiceFile",
           label: `${inv.number} — ${customer}`,
           apiPath: `/v1/sales-invoices/${inv.id}/pdf`,
@@ -318,12 +334,12 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
           openPath: `/sales/invoices/${inv.id}`,
           currency: inv.currency,
           meta: [
-            { labelKey: "ai.col.date", value: inv.invoiceDate.toISOString().slice(0, 10), format: "date" },
+            { labelKey: "ai.col.date", value: documentDate, format: "date" },
             { labelKey: "ai.kpi.net", value: money(inv.totalNet.toString()), format: "money" },
             { labelKey: "ai.kpi.vat", value: money(inv.totalTax.toString()), format: "money" },
             { labelKey: "ai.col.total", value: money(inv.totalGross.toString()), format: "money" },
           ],
-        },
+        } } : {}),
       };
     },
   });

@@ -1,3 +1,4 @@
+import { ToolInputError } from "./accounting-dates.js";
 import { createHash } from "node:crypto";
 import { HttpException, type Type } from "@nestjs/common";
 import type { ModuleRef } from "@nestjs/core";
@@ -124,6 +125,16 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     const row = await delegate.findFirst({ where, select: hasStatus ? { ...select, status: true } : select });
     if (!row) throw actionError("DOCUMENT_NOT_FOUND", `${model} ${ref} not found`);
     return row;
+  }
+  async function journal(ctx: ToolContext, entry: string) {
+    const companyId = ctx.actor.companyId;
+    const select = { id: true, number: true, sourceDocumentType: true } as const;
+    const byId = await prisma.journalEntry.findFirst({ where: { companyId, id: entry }, select });
+    if (byId) return byId;
+    const matches = await prisma.journalEntry.findMany({ where: { companyId, number: entry }, select, orderBy: { id: "asc" }, take: 25 });
+    if (matches.length > 1) throw new ToolInputError("AMBIGUOUS_JOURNAL_NUMBER", "entry", matches);
+    if (!matches[0]) throw new ToolInputError("DOCUMENT_NOT_FOUND", "entry");
+    return matches[0];
   }
   async function item(ctx: ToolContext, code: string): Promise<{ id: string; code: string; name: string }> {
     const r = await prisma.item.findFirst({ where: { companyId: ctx.actor.companyId, OR: [{ code }, { id: code }] }, select: { id: true, code: true, name: true, nameAr: true } });
@@ -303,12 +314,18 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     }
   }
 
+  const operationKey = z.string().trim().min(1).max(128).optional().describe("One caller-assigned key per intended order. Keep it on retry. Use a fresh key for another identical order.");
+  function orderIdentity(a: { operationKey?: string | undefined }, fallback: string): [string, string?] {
+    if (!a.operationKey) return [fallback];
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    return ["mcp-order-" + hash(a.operationKey), hash(JSON.stringify(a))];
+  }
   const createSalesOrder = action({
     name: "sales_createOrder",
     description: "Create a sales order for a customer (no ledger entry; it reserves nothing). Use parties_search and items_search first, clarify when several match. unitPrice EXCLUDES VAT; never compute totals yourself.",
     input: z.object({
       customerId: z.string().trim().min(1).describe("Customer id from parties_search"),
-      orderDate: date.optional(),
+      operationKey, orderDate: date.optional(),
       notes: z.string().trim().max(1000).optional(),
       lines: z.array(salesLine).min(1).max(50),
     }),
@@ -326,8 +343,8 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     },
     execute: async (ctx, a, key) => {
       const dto = await toDto(CreateSalesOrderDto, { customerId: (await party(ctx, a.customerId)).id, orderDate: a.orderDate ?? today(), ...(a.notes ? { notes: a.notes } : {}), lines: await salesLines(ctx, a.lines) });
-      const r = (await controller(SalesController).createOrder(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
-      return { data: { id: r.id, number: r.number }, link: { label: r.number, path: `/sales/orders/${r.id}` } };
+      const r = await controller(SalesController).createOrder(dto, actorOf(ctx), ctx.correlationId, ...orderIdentity(a, key));
+      return { data: { id: r.id, number: r.number, replayed: r.replayed ?? false }, link: { label: r.number, path: `/sales/orders/${r.id}` } };
     },
   });
 
@@ -376,7 +393,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
 
   const createDeliveryNote = action({
     name: "sales_createDeliveryNote",
-    description: "Record a goods delivery note against a sales order (stock leaves the warehouse). Omit lines to deliver everything still undelivered.",
+    description: "Record delivered quantities on a sales order. Delivery posts no stock movement or journal. Invoicing issues the stock. Omit lines to deliver everything still undelivered.",
     input: deliveryInput,
     permission: { resource: "sales_delivery_note", action: "create" },
     risk: "high",
@@ -402,7 +419,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
         lines: d.lines.map(({ salesOrderLineId, quantity }) => ({ salesOrderLineId, quantity })),
       });
       const r = (await controller(SalesController).createDeliveryNote(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
-      return { data: { id: r.id, number: r.number, order: d.number }, link: { label: r.number, path: `/sales/delivery-notes/${r.id}` } };
+      return { data: { id: r.id, number: r.number, order: d.number, stockEffect: "NONE", movementIds: [] }, link: { label: r.number, path: `/sales/delivery-notes/${r.id}` } };
     },
   });
 
@@ -413,11 +430,12 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       "Use parties_search / items_search first and clarify when several match. unitPrice EXCLUDES VAT. If an item is in several warehouses, ask which one. Never compute totals yourself.",
     input: z.object({
       customerId: z.string().trim().min(1).describe("Customer id from parties_search"),
+      order: docRefOf("Sales order").optional().describe("Link to the delivered order. Item, price and tax must match its line."),
       invoiceDate: date.optional(),
       dueDate: date.optional(),
       notes: z.string().trim().max(1000).optional(),
       warehouseCode: z.string().trim().max(40).optional().describe("Warehouse the items leave from; omit when the company has one warehouse"),
-      lines: z.array(salesLine).min(1).max(50),
+      lines: z.array(salesLine.extend({ salesOrderLineId: z.string().trim().min(1).optional().describe("Select the line ID when matching order lines are ambiguous") })).min(1).max(50),
     }),
     permission: { resource: "sales_invoice", action: "create" },
     risk: "high",
@@ -438,21 +456,33 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     execute: async (ctx, a, key) => {
       const lines = await salesLines(ctx, a.lines);
       const w = lines.some((l) => l.itemId) ? await warehouse(ctx, a.warehouseCode) : null;
+      const order = a.order ? await doc(ctx, "salesOrder", a.order) : null;
+      const originals = order ? await prisma.salesOrderLine.findMany({ where: { salesOrderId: order.id, salesOrder: { companyId: ctx.actor.companyId } } }) : [];
+      const linked = lines.map((l, index) => {
+        if (!order) return l;
+        const selectedId = a.lines[index]?.salesOrderLineId;
+        const matches = originals.filter(o => (!selectedId || selectedId === o.id) && (l.itemId ? o.itemId === l.itemId : !o.itemId && o.description === l.description) && o.unitPrice.equals(l.unitPrice) && o.taxCodeId === l.taxCodeId);
+        if (matches.length !== 1) throw new ToolInputError(matches.length ? "AMBIGUOUS_ORDER_LINE" : "ORDER_LINE_MISMATCH", "lines", matches.map(o => ({ id: o.id, lineNumber: o.lineNumber })));
+        return { ...l, salesOrderLineId: matches[0]!.id };
+      });
       const dto = await toDto(CreateSalesInvoiceDto, {
         customerId: (await party(ctx, a.customerId)).id,
         invoiceDate: a.invoiceDate ?? today(),
         ...(a.dueDate ? { dueDate: a.dueDate } : {}),
         ...(a.notes ? { notes: a.notes } : {}),
-        lines: lines.map((l) => ({ ...l, ...(l.itemId && w ? { warehouseId: w.id } : {}) })),
+        lines: linked.map((l) => ({ ...l, ...(l.itemId && w ? { warehouseId: w.id } : {}) })),
       });
       const r = (await controller(SalesController).createInvoice(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
-      return { data: { id: r.id, number: r.number }, link: { label: r.number, path: `/sales/invoices/${r.id}` } };
+      const movements = await prisma.stockMovement.findMany({ where: { companyId: ctx.actor.companyId, sourceDocumentId: r.id }, select: { id: true } });
+      return { data: { id: r.id, number: r.number, stockEffect: movements.length ? "ISSUE" : "NONE", movementIds: movements.map(m => m.id) }, link: { label: r.number, path: `/sales/invoices/${r.id}` } };
     },
   });
 
   // Credit / debit note lines: an item (or description) from the original invoice and a quantity;
   // price and tax default to the original line's.
   const noteLine = z.object({
+    originalLineId: z.string().optional(),
+    warehouseCode: z.string().trim().max(40).optional().describe("Return warehouse for a receipt-backed supplier debit note"),
     itemCode: z.string().trim().max(40).optional().describe("Item code of a line on the original invoice"),
     description: z.string().trim().max(300).optional().describe("Line description when there is no item"),
     quantity: decimal,
@@ -462,9 +492,9 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
   async function salesNoteLines(ctx: ToolContext, invoiceId: string, lines: readonly NoteLine[]): Promise<Array<{ originalLineId: string; description: string; quantity: string; unitPrice: string; taxCodeId: string; warehouseId?: string; net: Prisma.Decimal }>> {
     const original = await prisma.salesInvoiceLine.findMany({ where: { salesInvoiceId: invoiceId }, orderBy: { lineNumber: "asc" }, select: { id: true, description: true, unitPrice: true, taxCodeId: true, warehouseId: true, item: { select: { code: true } } } });
     return lines.map((l) => {
-      const o = original.find((x) => (l.itemCode ? x.item?.code === l.itemCode : x.description === l.description)) ?? (original.length === 1 && !l.itemCode ? original[0] : undefined);
+      const o = original.find((x) => (l.originalLineId ? x.id === l.originalLineId : l.itemCode ? x.item?.code === l.itemCode : x.description === l.description)) ?? (original.length === 1 && !l.itemCode && !l.description && !l.originalLineId ? original[0] : undefined);
       if (!o) throw actionError("LINE_NOT_ON_INVOICE", `${l.itemCode ?? l.description ?? "line"} is not on the original invoice`);
-      const unitPrice = l.unitPrice ?? o.unitPrice.toFixed(2);
+      const unitPrice = l.unitPrice ?? o.unitPrice.toFixed(4);
       return { originalLineId: o.id, description: o.description, quantity: l.quantity, unitPrice, taxCodeId: o.taxCodeId, ...(o.warehouseId ? { warehouseId: o.warehouseId } : {}), net: D(l.quantity).mul(unitPrice) };
     });
   }
@@ -560,7 +590,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
 
   const customerReceipt = action({
     name: "payments_customerReceipt",
-    description: "Post a receipt (money received from a customer), optionally settling named invoices. Posts to the ledger.",
+    description: "Receive money from a customer. Reduces receivables or records an advance. Optionally allocate to sales invoices. Returns the receipt reference.",
     input: paymentInput,
     permission: { resource: "customer_receipt", action: "create" },
     risk: "high",
@@ -574,7 +604,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
 
   const supplierPayment = action({
     name: "payments_supplierPayment",
-    description: "Post a payment to a supplier, optionally settling named supplier invoices. Posts to the ledger.",
+    description: "Pay money from the company to a supplier. Reduces payables or records a supplier advance. Optionally allocate to purchase invoices. Returns the payment reference.",
     input: paymentInput,
     permission: { resource: "supplier_payment", action: "create" },
     risk: "high",
@@ -639,6 +669,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
   });
 
   const poInput = z.object({
+    operationKey,
     supplierId: z.string().trim().min(1).describe("Supplier id from parties_search"),
     warehouseCode: z.string().trim().max(40).optional(),
     orderDate: date.optional(),
@@ -677,9 +708,9 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       const lines = [];
       for (const l of a.lines) lines.push({ itemId: (await item(ctx, l.itemCode)).id, quantity: l.quantity, unitPrice: l.unitPrice, taxCodeId: (await taxCode(ctx, l.taxCode)).id });
       const dto = await toDto(CreatePurchaseOrderDto, { supplierId: (await party(ctx, a.supplierId)).id, warehouseId: w.id, orderDate: a.orderDate ?? today(), ...(a.expectedDate ? { expectedDate: a.expectedDate } : {}), ...(a.notes ? { notes: a.notes } : {}), lines });
-      const r = await controller(PurchasingController).createOrder(dto, actorOf(ctx), ctx.correlationId, key);
+      const r = await controller(PurchasingController).createOrder(dto, actorOf(ctx), ctx.correlationId, ...orderIdentity(a, key));
       // The status tells the model whether the order still needs approval before goods can be received.
-      return { data: { id: r.id, number: r.number, status: r.status, ...(r.status === "PENDING_APPROVAL" ? { next: "Needs approval (purchasing_approveOrder) before goods can be received" } : {}) }, link: { label: r.number, path: `/purchasing/orders/${r.id}` } };
+      return { data: { id: r.id, number: r.number, status: r.status, replayed: r.replayed ?? false, ...(r.status === "PENDING_APPROVAL" ? { next: "Needs approval (purchasing_approveOrder) before goods can be received" } : {}) }, link: { label: r.number, path: `/purchasing/orders/${r.id}` } };
     },
   });
 
@@ -721,6 +752,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
   });
 
   const receiveInput = z.object({
+    operationKey: z.string().trim().min(1).max(100).optional().describe("Reuse for a retry of the same receipt"),
     order: docRefOf("Purchase order"),
     warehouseCode: z.string().trim().max(40).optional(),
     documentDate: date.optional(),
@@ -762,6 +794,9 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       ], warnings);
     },
     execute: async (ctx, a, key) => {
+      const receiptKey = a.operationKey ? `ai-receipt-${createHash("sha256").update(JSON.stringify(a)).digest("hex").slice(0, 40)}` : key;
+      const previous = await prisma.goodsReceipt.findFirst({ where: { companyId: ctx.actor.companyId, submissionKey: receiptKey }, select: { id: true, number: true, purchaseOrder: {select: {id: true, number: true}} } });
+      if (previous?.purchaseOrder) return { data: { id: previous.id, goodsReceipt: previous.number, orderId: previous.purchaseOrder.id, order: previous.purchaseOrder.number, replayed: true } };
       const r = await receiveLines(ctx, a);
       const status = (await prisma.purchaseOrder.findUnique({ where: { id: r.orderId }, select: { status: true } }))?.status;
       if (status !== "APPROVED" && status !== "PARTIALLY_RECEIVED") {
@@ -769,10 +804,10 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       }
       const w = await warehouse(ctx, a.warehouseCode);
       const dto = await toDto(ReceivePurchaseOrderDto, { warehouseId: w.id, documentDate: a.documentDate ?? today(), ...(a.reference ? { reference: a.reference } : {}), lines: r.lines.map(({ purchaseOrderLineId, quantity }) => ({ purchaseOrderLineId, quantity })) });
-      const res = (await controller(PurchasingController).receive(r.orderId, dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id?: string; number?: string };
+      const res = (await controller(PurchasingController).receive(r.orderId, dto, actorOf(ctx), ctx.correlationId, receiptKey)) as unknown as { id?: string; number?: string };
       // The link opens the goods receipt itself (the order is named in the data).
       return {
-        data: { order: r.number, ...(res.number ? { goodsReceipt: res.number } : {}), next: "Record the supplier invoice (purchasing_createSupplierInvoice) when it arrives" },
+        data: { id: res.id, orderId: r.orderId, order: r.number, ...(res.number ? { goodsReceipt: res.number } : {}), next: "Record the supplier invoice (purchasing_createSupplierInvoice) when it arrives" },
         link: res.id && res.number ? { label: res.number, path: `/inventory/goods-receipts/${res.id}` } : { label: r.number, path: `/purchasing/orders/${r.orderId}` },
       };
     },
@@ -804,18 +839,27 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       return { data: { id: r.id, number: r.number, invoice: inv.number }, link: { label: r.number, path: `/purchasing/invoices/${r.id}` } };
     },
   });
-  async function supplierNoteLines(ctx: ToolContext, invoiceId: string, lines: readonly NoteLine[]): Promise<Array<{ originalLineId: string; description: string; quantity: string; unitPrice: string; taxCodeId: string; accountId: string }>> {
+  async function supplierNoteLines(ctx: ToolContext, invoiceId: string, lines: readonly NoteLine[]): Promise<Array<{ originalLineId: string; description: string; quantity: string; unitPrice: string; taxCodeId: string; accountId?: string; warehouseId?: string }>> {
     const original = await prisma.supplierInvoiceLine.findMany({
-      where: { supplierInvoiceId: invoiceId },
+      where: { supplierInvoiceId: invoiceId, supplierInvoice: { companyId: ctx.actor.companyId } },
       orderBy: { lineNumber: "asc" },
-      select: { id: true, description: true, unitPrice: true, taxCodeId: true, accountId: true, purchaseOrderLine: { select: { item: { select: { code: true, name: true } } } } },
+      select: { id: true, description: true, unitPrice: true, taxCodeId: true, accountId: true, kind: true, purchaseOrderLine: { select: { goodsReceiptLines: { select: { goodsReceipt: { select: { warehouseId: true } } } }, item: { select: { code: true, name: true } } } } },
     });
-    return lines.map((l) => {
-      const o = original.find((x) => (l.itemCode ? x.purchaseOrderLine?.item.code === l.itemCode : x.description === l.description)) ?? (original.length === 1 && !l.itemCode ? original[0] : undefined);
-      if (!o) throw actionError("LINE_NOT_ON_INVOICE", `${l.itemCode ?? l.description ?? "line"} is not on the original invoice`);
-      if (!o.accountId) throw actionError("ACCOUNT_REQUIRED", "The original line has no account; enter this debit note on the page");
-      return { originalLineId: o.id, description: o.description ?? o.purchaseOrderLine?.item.name ?? "-", quantity: l.quantity, unitPrice: l.unitPrice ?? o.unitPrice.toFixed(2), taxCodeId: o.taxCodeId, accountId: o.accountId };
-    });
+    return Promise.all(lines.map(async l => {
+      const matches = original.filter(x => l.originalLineId ? x.id === l.originalLineId : l.itemCode ? x.purchaseOrderLine?.item.code === l.itemCode : l.description ? x.description === l.description : true);
+      if (!matches.length) throw new ToolInputError("LINE_NOT_ON_INVOICE", "lines");
+      if (matches.length > 1) throw new ToolInputError("AMBIGUOUS_INVOICE_LINE", "originalLineId", matches.map(x => ({ id: x.id, description: x.description })));
+      const o = matches[0]!;
+      if (l.unitPrice && !D(l.unitPrice).equals(o.unitPrice)) throw new ToolInputError("ORIGINAL_PRICE_REQUIRED", "unitPrice");
+      let warehouseId: string | undefined;
+      if (o.purchaseOrderLine) {
+        const ids = [...new Set(o.purchaseOrderLine.goodsReceiptLines.map(line => line.goodsReceipt.warehouseId))];
+        if (l.warehouseCode) warehouseId = (await warehouse(ctx, l.warehouseCode)).id;
+        else if (ids.length === 1) warehouseId = ids[0];
+        else throw new ToolInputError("RETURN_WAREHOUSE_REQUIRED", "warehouseCode", ids.map(id => ({ id })));
+      }
+      return { originalLineId: o.id, description: o.description ?? o.purchaseOrderLine?.item.name ?? "Purchase return", quantity: l.quantity, unitPrice: o.unitPrice.toFixed(4), taxCodeId: o.taxCodeId, ...(o.accountId ? { accountId: o.accountId } : {}), ...(warehouseId ? { warehouseId } : {}) };
+    }));
   }
 
   // ─── 4. Inventory, accounting and parties ──────────────────────────────────────────────────────
@@ -922,7 +966,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
   const stockIssue = action({
     name: "inventory_stockIssue",
     description: "Issue stock out of a warehouse for internal use (charged to a cost center). Posts the cost to the ledger.",
-    input: z.object({ warehouseCode: z.string().trim().max(40).optional(), costCenter: z.string().trim().min(1).max(200).describe("Cost center code or name the stock is charged to; ask if unknown"), documentDate: date.optional(), lines: z.array(qtyLine).min(1).max(50) }),
+    input: z.object({ warehouseCode: z.string().trim().max(40).optional(), costCenter: z.string().trim().min(1).max(200).describe("Cost center code from costCenters_list"), documentDate: date.optional(), lines: z.array(qtyLine).min(1).max(50) }),
     permission: { resource: "stock_issue", action: "create" },
     risk: "high",
     preview: async (ctx, a) => {
@@ -941,7 +985,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       for (const l of a.lines) lines.push({ itemId: (await item(ctx, l.itemCode)).id, quantity: l.quantity });
       const dto = await toDto(CreateStockIssueDto, { warehouseId: w.id, costCenterRef: a.costCenter, documentDate: a.documentDate ?? today(), lines });
       const r = (await controller(InventoryController).createStockIssue(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id?: string; number?: string };
-      return { data: { ...(r.number ? { number: r.number } : {}), warehouse: w.code }, link: { label: r.number ?? w.code, path: "/inventory/stock-issues" } };
+      return { data: { ...(r.id ? { id: r.id } : {}), ...(r.number ? { number: r.number } : {}), warehouse: w.code }, link: { label: r.number ?? w.code, path: "/inventory/stock-issues" } };
     },
   });
 
@@ -992,26 +1036,28 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
         lines.push({ accountId: (await account(ctx, l.accountCode)).id, ...(l.debit ? { debit: l.debit } : {}), ...(l.credit ? { credit: l.credit } : {}), description: l.description ?? a.description });
       }
       const dto = await toDto(PostJournalEntryDto, { fiscalPeriodId: period.id, entryDate, postingDate: entryDate, currency: company.defaultCurrency, lines });
-      const r = (await controller(AccountingController).postJournalEntry(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
-      return { data: { id: r.id, number: r.number }, link: { label: r.number, path: `/accounting/journal-entries/${r.id}` } };
+      const r = await controller(AccountingController).postJournalEntry(dto, actorOf(ctx), ctx.correlationId, key);
+      return { data: { id: r.journalEntryId, number: r.number, source: "manual" }, link: { label: r.number, path: `/accounting/journal-entries/${r.journalEntryId}` } };
     },
   });
 
   const reverseJournalEntry = action({
     name: "accounting_reverseJournalEntry",
-    description: "Reverse a posted journal entry with a reversing entry (the original stays). Needs a reason.",
+    description: "Reverse a posted journal by immutable entry ID from journalEntries_search. A shared display number requires selecting a candidate. Retrying the same entry returns the existing reversal.",
     input: z.object({ entry: docRefOf("Journal entry"), reason: z.string().trim().min(3).max(300) }),
     permission: { resource: "journal_entry", action: "reverse" },
     risk: "high",
     preview: async (ctx, a) => {
       const warnings: string[] = [];
-      const e = await show(doc(ctx, "journalEntry", a.entry), warnings, "ai.warn.documentNotFound");
-      return card("ai.preview.reverseJournalEntry", "journal_entry", [{ labelKey: "ai.col.document", value: e?.number ?? a.entry }, { labelKey: "ai.col.reason", value: a.reason }], warnings);
+      const e = a.entry.startsWith("$ref:") ? null : await journal(ctx, a.entry);
+      const original = e ? await prisma.journalEntryLine.findMany({where:{journalEntryId:e.id},orderBy:{lineNumber:"asc"},select:{debit:true,credit:true,account:{select:{code:true}}}}):[];
+      const reversed = original.map(line => ({labelKey:line.debit.isZero() ? "ai.col.debit" : "ai.col.credit",value:`${line.account.code} — ${(line.debit.isZero() ? line.credit : line.debit).toFixed(4)}`}));
+      return card("ai.preview.reverseJournalEntry", "journal_entry", [{ labelKey: "ai.col.document", value: e?.number ?? a.entry }, { labelKey: "ai.col.reason", value: a.reason },...reversed], warnings);
     },
     execute: async (ctx, a) => {
-      const e = await doc(ctx, "journalEntry", a.entry);
-      const r = (await controller(AccountingController).reverseJournalEntry(e.id, await toDto(ReverseJournalEntryDto, { reason: a.reason }), actorOf(ctx), ctx.correlationId)) as unknown as { id?: string; number?: string };
-      return { data: { reversed: e.number, ...(r.number ? { number: r.number } : {}) }, link: { label: e.number, path: `/accounting/journal-entries/${e.id}` } };
+      const e = await journal(ctx, a.entry);
+      const r = await controller(AccountingController).reverseJournalEntry(e.id, await toDto(ReverseJournalEntryDto, { reason: a.reason }), actorOf(ctx), ctx.correlationId);
+      return { data: { reversed: e.number, originalEntryId: e.id, reversingEntryId: r.journalEntryId, id: r.journalEntryId, number: r.number, source: e.sourceDocumentType }, link: { label: e.number, path: `/accounting/journal-entries/${e.id}` } };
     },
   });
 
@@ -1049,7 +1095,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     permission: { resource: "payroll_run", action: "create" },
     risk: "high",
     preview: async (ctx, a) => {
-      const count = await prisma.employee.count({ where: { companyId: ctx.actor.companyId, isActive: true } });
+      const count = await prisma.employee.count({ where: { companyId: ctx.actor.companyId, isActive: true, gosiLegacyTrack: false, hireDate: {lte: new Date((a.runDate ?? today()) + "T00:00:00Z")} } });
       return card("ai.preview.payrollRun", "payroll_run", [
         { labelKey: "ai.col.period", value: `${a.periodYear}-${String(a.periodMonth).padStart(2, "0")}` },
         { labelKey: "ai.col.employees", value: String(count) },
@@ -1069,7 +1115,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     input: z.object({
       name: z.string().trim().min(1).max(200),
       nameAr: z.string().trim().max(200).optional(),
-      categoryCode: z.string().trim().max(40).describe("Fixed asset category code; ask if unknown"),
+      categoryCode: z.string().trim().max(40).describe("Active category code from assets_categories"),
       acquisitionDate: date,
       inServiceDate: date.optional().describe("Defaults to the acquisition date"),
       acquisitionCost: decimal,
@@ -1111,21 +1157,23 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     preview: async (ctx, a) => {
       const warnings: string[] = [];
       const fa = await show(doc(ctx, "fixedAsset", a.asset), warnings, "ai.warn.documentNotFound");
-      const row = fa ? await prisma.fixedAsset.findUnique({ where: { id: fa.id }, select: { name: true, nameAr: true, acquisitionCost: true } }) : null;
+      const row = fa ? await prisma.fixedAsset.findUnique({ where: { id: fa.id }, select: { name: true, nameAr: true, acquisitionCost: true, category:{select:{assetAccount:{select:{code:true}}}} } }) : null;
       if (fa && fa.status !== "DRAFT") warnings.push("ai.warn.notOpen");
       const src = await show(account(ctx, a.sourceAccountCode), warnings, "ai.warn.accountNotFound");
       return card("ai.preview.capitalizeAsset", "fixed_asset", [
         { labelKey: "ai.col.document", value: fa?.number ?? a.asset },
         ...field("ai.col.name", row ? name(ctx, row) : null),
         ...field("ai.col.cost", row?.acquisitionCost.toFixed(2)),
+        ...field("ai.col.debit",row ? `${row.category.assetAccount.code} — ${row.acquisitionCost.toFixed(4)}`:null),
+        ...field("ai.col.credit",row && src ? `${src.code} — ${row.acquisitionCost.toFixed(4)}`:null),
         { labelKey: "ai.col.sourceAccount", value: src ? `${src.code} ${src.name}` : a.sourceAccountCode },
       ], warnings);
     },
     execute: async (ctx, a, key) => {
       const fa = await doc(ctx, "fixedAsset", a.asset);
       const dto = await toDto(CapitalizeAssetDto, { sourceAccountId: (await account(ctx, a.sourceAccountCode)).id });
-      await controller(FixedAssetsController).capitalize(fa.id, dto, actorOf(ctx), ctx.correlationId, key);
-      return { data: { id: fa.id, number: fa.number, status: "ACTIVE" }, link: { label: fa.number, path: `/assets/${fa.id}` } };
+      const result = await controller(FixedAssetsController).capitalize(fa.id, dto, actorOf(ctx), ctx.correlationId, key);
+      return { data: { id: fa.id, number: fa.number, status: "ACTIVE", journalEntryId: result.journalEntryId }, link: { label: fa.number, path: `/assets/${fa.id}` } };
     },
   });
 
@@ -1136,16 +1184,18 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     permission: { resource: "depreciation_run", action: "post" },
     risk: "high",
     preview: async (ctx, a) => {
-      const count = await prisma.fixedAsset.count({ where: { companyId: ctx.actor.companyId, status: "ACTIVE" } });
+      const preview = await run(() => controller(FixedAssetsController).previewRun(actorOf(ctx), a));
       return card("ai.preview.depreciationRun", "depreciation_run", [
         { labelKey: "ai.col.period", value: `${a.periodYear}-${String(a.periodMonth).padStart(2, "0")}` },
-        { labelKey: "ai.col.assets", value: String(count) },
+        { labelKey: "ai.col.date", value: preview.runDate },
+        { labelKey: "ai.col.assets", value: String(preview.lines.length) },
+        { labelKey: "ai.col.amount", value: D(preview.totalAmount).toFixed(2) },
       ], []);
     },
     execute: async (ctx, a, key) => {
       const dto = await toDto(DepreciationPeriodDto, { periodYear: a.periodYear, periodMonth: a.periodMonth });
-      const r = (await controller(FixedAssetsController).postRun(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id?: string; number?: string };
-      return { data: { period: `${a.periodYear}-${a.periodMonth}`, ...(r.id ? { id: r.id } : {}) }, link: { label: `${a.periodYear}-${a.periodMonth}`, path: "/assets/depreciation" } };
+      const r = await controller(FixedAssetsController).postRun(dto, actorOf(ctx), ctx.correlationId, key);
+      return { data: { period: `${a.periodYear}-${a.periodMonth}`, id: r.id, number: r.number, journalEntryId: r.journalEntryId, totalAmount: r.totalAmount }, link: { label: `${a.periodYear}-${a.periodMonth}`, path: "/assets/depreciation" } };
     },
   });
 

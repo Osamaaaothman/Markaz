@@ -908,7 +908,8 @@
       "title": "Approval limits",
       "subtitle": "Above this amount a document waits for approval. Leave it empty to never require approval.",
       "subjects": {
-        "purchase_order": "Purchase orders"
+        "purchase_order": "Purchase orders",
+        "mcp_manual_journal": "Manual journals submitted by an assistant (MCP)"
       },
       "noThreshold": "No limit set: orders never need approval.",
       "currentThreshold": "Orders above {{amount}} need approval.",

@@ -172,7 +172,7 @@ export interface DebitNoteLineInput {
   readonly quantity: string;
   readonly unitPrice: string;
   readonly taxCodeId: string;
-  readonly accountId: string;
+  readonly accountId?: string | undefined;
 }
 
 export interface CreateDebitNoteInput {
@@ -453,7 +453,7 @@ export class SupplierInvoiceService {
       const taxCodes = await tx.taxCode.findMany({ where: { id: { in: taxIds }, companyId: actor.companyId, isActive: true } });
       const taxById = new Map(taxCodes.map((t) => [t.id, t]));
 
-      const accountIds = [...new Set(input.lines.map((l) => l.accountId))];
+      const accountIds = [...new Set(input.lines.flatMap((l) => l.accountId ? [l.accountId] : []))];
       const accounts = await tx.account.findMany({ where: { id: { in: accountIds }, companyId: actor.companyId } });
       const accountById = new Map(accounts.map((a) => [a.id, a]));
 
@@ -490,7 +490,7 @@ export class SupplierInvoiceService {
         const lineNumber = index + 1;
         const taxCode = taxById.get(line.taxCodeId);
         if (!taxCode) throw new SupplierInvoiceError("TAX_CODE_NOT_FOUND", "A tax code on the debit note was not found or is inactive", lineNumber);
-        const account = accountById.get(line.accountId);
+        const account = line.accountId ? accountById.get(line.accountId) : undefined;
         if (!account) throw new SupplierInvoiceError("ACCOUNT_NOT_FOUND", "An expense account on the debit note was not found", lineNumber);
         if (!account.isPostable) throw new SupplierInvoiceError("ACCOUNT_NOT_POSTABLE", "An expense account on the debit note is a group, not a postable account", lineNumber);
         const description = line.description.trim();
