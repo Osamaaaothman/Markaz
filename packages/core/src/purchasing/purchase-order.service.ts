@@ -7,6 +7,10 @@ import { fiscalYearKeyFor } from "../accounting/fiscal-period.util.js";
 import { ApprovalService } from "../approvals/approval.service.js";
 import { allocateDocumentNumber } from "../reference.js";
 import { expenseLineMath } from "./supplier-invoice.util.js";
+import { consumeRequestQuantities, releaseRequestQuantities } from "./request-consumption.js";
+import { PurchaseOrderError } from "./purchase-order.error.js";
+
+export { PurchaseOrderError };
 
 export const PURCHASE_ORDER_APPROVAL_SUBJECT = "purchase_order";
 
@@ -18,31 +22,13 @@ export type PurchaseOrderStatus =
   | "RECEIVED"
   | "CANCELLED";
 
-export class PurchaseOrderError extends Error {
-  constructor(
-    readonly code:
-      | "EMPTY_ORDER"
-      | "SUPPLIER_NOT_FOUND"
-      | "WAREHOUSE_NOT_FOUND"
-      | "ITEM_NOT_FOUND"
-      | "TAX_CODE_NOT_FOUND"
-      | "ORDER_NOT_FOUND"
-      | "REQUEST_NOT_FOUND"
-      | "REQUEST_NOT_ACCEPTED"
-      | "NOT_PENDING_APPROVAL"
-      | "NOT_CANCELLABLE",
-    message: string,
-  ) {
-    super(message);
-    this.name = "PurchaseOrderError";
-  }
-}
-
 export interface PurchaseOrderLineInput {
   readonly itemId: string;
   readonly quantity: string;
   readonly unitPrice: string;
   readonly taxCodeId: string;
+  // The request line this quantity is bought against. Omit for a line the buyer adds.
+  readonly purchaseRequestLineId?: string | undefined;
 }
 
 export interface CreatePurchaseOrderInput {
@@ -52,7 +38,8 @@ export interface CreatePurchaseOrderInput {
   readonly orderDate: Date;
   readonly expectedDate?: Date | undefined;
   readonly notes?: string | undefined;
-  // Set when this order fulfils a pending purchase request; the request becomes PROCESSED.
+  // Set when this order buys from an accepted purchase request. At least one line must then name a request line;
+  // the request becomes PROCESSED once nothing approved remains unordered.
   readonly purchaseRequestId?: string | undefined;
   readonly lines: readonly PurchaseOrderLineInput[];
 }
@@ -194,6 +181,9 @@ export class PurchaseOrderService {
       if (taxCodes.length !== taxCodeIds.length) throw new PurchaseOrderError("TAX_CODE_NOT_FOUND", "A VAT code on the order was not found");
       const taxCodeById = new Map(taxCodes.map((c) => [c.id, c]));
 
+      // Locks the request and checks the quantities before anything is written.
+      const requestUsage = await consumeRequestQuantities(tx, actor, input.purchaseRequestId, input.lines);
+
       const currency = await companyCurrency(tx, actor.companyId);
       // Net and tax are an estimate for display only — the order posts nothing to the ledger, and the
       // supplier invoice computes its own tax independently when the line is matched.
@@ -203,7 +193,7 @@ export class PurchaseOrderService {
         const taxCode = taxCodeById.get(l.taxCodeId);
         if (!taxCode) throw new PurchaseOrderError("TAX_CODE_NOT_FOUND", "A VAT code on the order was not found");
         const math = expenseLineMath(quantity, unitPrice, taxCode.rate);
-        return { id: newId(), itemId: l.itemId, quantity, unitPrice, lineNumber: index + 1, total: math.net, taxCodeId: taxCode.id, taxRate: taxCode.rate, taxAmount: math.tax };
+        return { id: newId(), itemId: l.itemId, quantity, unitPrice, lineNumber: index + 1, total: math.net, taxCodeId: taxCode.id, taxRate: taxCode.rate, taxAmount: math.tax, purchaseRequestLineId: l.purchaseRequestLineId ?? null };
       });
       const total = lineRecords.reduce((sum, l) => sum.plus(l.total), new Prisma.Decimal(0));
       const totalTax = lineRecords.reduce((sum, l) => sum.plus(l.taxAmount), new Prisma.Decimal(0));
@@ -250,24 +240,13 @@ export class PurchaseOrderService {
               taxCodeId: l.taxCodeId,
               taxRate: l.taxRate,
               taxAmount: l.taxAmount,
+              purchaseRequestLineId: l.purchaseRequestLineId,
             })),
           },
         },
       });
 
-      if (input.purchaseRequestId) {
-        const locked = await tx.$queryRaw<{ status: string }[]>`
-          SELECT status FROM purchase_requests WHERE id = ${input.purchaseRequestId} AND company_id = ${actor.companyId} FOR UPDATE
-        `;
-        const request = locked[0];
-        if (!request) throw new PurchaseOrderError("REQUEST_NOT_FOUND", "Purchase request not found");
-        // An order is made only from a request that has been accepted at review.
-        if (request.status !== "ACCEPTED") throw new PurchaseOrderError("REQUEST_NOT_ACCEPTED", "This purchase request has not been accepted for buying");
-        await tx.purchaseRequest.update({
-          where: { id: input.purchaseRequestId },
-          data: { status: "PROCESSED", purchaseOrderId: id, decidedBy: actor.id, decidedAt: new Date() },
-        });
-      }
+      await requestUsage?.apply();
 
       return { id, number, status };
     });
@@ -347,6 +326,7 @@ export class PurchaseOrderService {
       }
       await this.approvals.decide(tx, order.approval_request_id, decision, actor.id, new Date(), reason);
       await tx.purchaseOrder.update({ where: { id }, data: { status: decision, version: { increment: 1 } } });
+      if (decision === "REJECTED") await releaseRequestQuantities(tx, actor.companyId, id);
       return { id, number: order.number, status: decision } as const;
     });
     await this.audit.log({
@@ -376,6 +356,7 @@ export class PurchaseOrderService {
         await this.approvals.decide(tx, order.approval_request_id, "REJECTED", actor.id, new Date(), "Order cancelled");
       }
       await tx.purchaseOrder.update({ where: { id }, data: { status: "CANCELLED", version: { increment: 1 } } });
+      await releaseRequestQuantities(tx, actor.companyId, id);
       return { id, number: order.number, status: "CANCELLED" } as const;
     });
     await this.audit.log({ actorId: actor.id, action: "purchase_order.cancelled", entityType: "PurchaseOrder", entityId: id, after: { ...result }, correlationId });

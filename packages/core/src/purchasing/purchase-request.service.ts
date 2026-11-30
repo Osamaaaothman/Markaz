@@ -7,12 +7,13 @@ import type { IAuditLogger } from "../contracts.js";
 import { fiscalYearKeyFor } from "../accounting/fiscal-period.util.js";
 import { allocateDocumentNumber } from "../reference.js";
 
-// PENDING (waiting for review) -> ACCEPTED (a buyer may now make an order) -> PROCESSED (an order was made), or REJECTED.
+// PENDING (waiting for review) -> ACCEPTED (a buyer may make orders while approved quantity remains) -> PROCESSED (every
+// approved quantity is on an order), or REJECTED. Rejecting an ACCEPTED request closes whatever is still unordered.
 export type PurchaseRequestStatus = "PENDING" | "ACCEPTED" | "PROCESSED" | "REJECTED";
 
 export class PurchaseRequestError extends Error {
   constructor(
-    readonly code: "STALE_REPLENISHMENT" | "EMPTY_REQUEST" | "ITEM_NOT_FOUND" | "REQUEST_NOT_FOUND" | "NOT_PENDING" | "WAREHOUSE_NOT_FOUND",
+    readonly code: "STALE_REPLENISHMENT" | "EMPTY_REQUEST" | "ITEM_NOT_FOUND" | "REQUEST_NOT_FOUND" | "NOT_PENDING" | "WAREHOUSE_NOT_FOUND" | "INVALID_APPROVAL" | "NOTHING_APPROVED",
     message: string,
   ) {
     super(message);
@@ -33,6 +34,17 @@ export interface CreatePurchaseRequestInput {
   readonly lines: readonly PurchaseRequestLineInput[];
 }
 
+export interface PurchaseRequestApprovalInput {
+  readonly lineId: string;
+  // 0 refuses the line; anything up to the requested quantity approves that much.
+  readonly approvedQuantity: string;
+}
+
+export interface PurchaseRequestOrderRef {
+  readonly id: string;
+  readonly number: string;
+}
+
 export interface PurchaseRequestActor {
   readonly id: string;
   readonly companyId: string;
@@ -45,7 +57,10 @@ export interface PurchaseRequestSummary {
   readonly notes: string | null;
   readonly rejectionReason: string | null;
   readonly lineCount: number;
-  readonly purchaseOrderId: string | null;
+  // Live orders made from this request (cancelled and rejected ones are left out).
+  readonly orders: readonly PurchaseRequestOrderRef[];
+  // True when at least one quantity is already on an order.
+  readonly hasOrderedQuantity: boolean;
   // When the request was accepted at review, if it was.
   readonly acceptedAt: string | null;
   readonly warehouseId: string | null;
@@ -63,6 +78,11 @@ export interface PurchaseRequestDetail extends PurchaseRequestSummary {
     readonly itemNameAr: string | null;
     readonly unit: string;
     readonly quantity: string;
+    // Null until reviewed, and on requests processed before partial approval existed.
+    readonly approvedQuantity: string | null;
+    readonly orderedQuantity: string;
+    // Approved and not yet on an order. Zero unless the request is ACCEPTED.
+    readonly remainingQuantity: string;
     readonly notes: string | null;
   }[];
 }
@@ -83,7 +103,29 @@ function blankToNull(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-type RequestRow = Prisma.PurchaseRequestGetPayload<{ include: { warehouse: true; _count: { select: { lines: true } } } }>;
+const summaryInclude = {
+  warehouse: true,
+  // Only set on requests processed before order lines were linked to request lines.
+  purchaseOrder: { select: { id: true, number: true, status: true } },
+  lines: {
+    select: {
+      orderedQuantity: true,
+      orderLines: { select: { purchaseOrder: { select: { id: true, number: true, status: true } } } },
+    },
+  },
+  _count: { select: { lines: true } },
+} satisfies Prisma.PurchaseRequestInclude;
+
+type RequestRow = Prisma.PurchaseRequestGetPayload<{ include: typeof summaryInclude }>;
+
+const isLiveOrder = (order: { readonly status: string }): boolean => order.status !== "CANCELLED" && order.status !== "REJECTED";
+
+function liveOrders(row: RequestRow): PurchaseRequestOrderRef[] {
+  const linked = row.lines.flatMap((line) => line.orderLines.map((orderLine) => orderLine.purchaseOrder));
+  const all = [...(row.purchaseOrder ? [row.purchaseOrder] : []), ...linked].filter(isLiveOrder);
+  const byId = new Map(all.map((order) => [order.id, { id: order.id, number: order.number }]));
+  return [...byId.values()].sort((a, b) => a.number.localeCompare(b.number));
+}
 
 function toSummary(row: RequestRow): PurchaseRequestSummary {
   return {
@@ -93,7 +135,8 @@ function toSummary(row: RequestRow): PurchaseRequestSummary {
     notes: row.notes,
     rejectionReason: row.rejectionReason,
     lineCount: row._count.lines,
-    purchaseOrderId: row.purchaseOrderId,
+    orders: liveOrders(row),
+    hasOrderedQuantity: row.lines.some((line) => line.orderedQuantity.gt(0)),
     acceptedAt: row.acceptedAt ? row.acceptedAt.toISOString() : null,
     warehouseId: row.warehouseId,
     warehouseName: row.warehouse?.name ?? null,
@@ -118,7 +161,7 @@ export class PurchaseRequestService {
     const created = await this.prisma.$transaction(async (tx) => {
       await lockSubmission(tx, actor.companyId, "purchase_request", submissionKey);
       if (submissionKey) {
-        const existing = await tx.purchaseRequest.findFirst({ where: { companyId: actor.companyId, submissionKey }, include: { warehouse: true, _count: { select: { lines: true } } } });
+        const existing = await tx.purchaseRequest.findFirst({ where: { companyId: actor.companyId, submissionKey }, include: summaryInclude });
         if (existing) return existing;
       }
       const itemIds = [...new Set(input.lines.map((l) => l.itemId))];
@@ -161,7 +204,7 @@ export class PurchaseRequestService {
             })),
           },
         },
-        include: { warehouse: true, _count: { select: { lines: true } } },
+        include: summaryInclude,
       });
       if (replenishment) await new PrismaAuditLogger(tx).log({ actorId: actor.id, action: "purchase_request.created", entityType: "PurchaseRequest", entityId: id, after: { ...toSummary(request), source: "replenishment" }, correlationId });
       return request;
@@ -176,7 +219,7 @@ export class PurchaseRequestService {
     const limit = Math.min(Math.max(Number.parseInt(query.limit ?? "50", 10) || 50, 1), 100);
     const rows = await this.prisma.purchaseRequest.findMany({
       where: { companyId, ...(query.status ? { status: query.status } : {}) },
-      include: { warehouse: true, _count: { select: { lines: true } } },
+      include: summaryInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
       ...(query.cursor !== undefined ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -192,16 +235,17 @@ export class PurchaseRequestService {
   async get(companyId: string, id: string): Promise<PurchaseRequestDetail> {
     const row = await this.prisma.purchaseRequest.findFirst({
       where: { id, companyId },
-      include: {
-        warehouse: true,
-        _count: { select: { lines: true } },
-        lines: { orderBy: { lineNumber: "asc" }, include: { item: true } },
-      },
+      include: summaryInclude,
     });
     if (!row) throw new PurchaseRequestError("REQUEST_NOT_FOUND", "Purchase request not found");
+    const lines = await this.prisma.purchaseRequestLine.findMany({
+      where: { purchaseRequestId: row.id, purchaseRequest: { companyId } },
+      orderBy: { lineNumber: "asc" },
+      include: { item: true },
+    });
     return {
       ...toSummary(row),
-      lines: row.lines.map((l) => ({
+      lines: lines.map((l) => ({
         id: l.id,
         itemId: l.itemId,
         itemCode: l.item.code,
@@ -209,14 +253,18 @@ export class PurchaseRequestService {
         itemNameAr: l.item.nameAr,
         unit: l.item.unit,
         quantity: l.quantity.toFixed(4),
+        approvedQuantity: l.approvedQuantity ? l.approvedQuantity.toFixed(4) : null,
+        orderedQuantity: l.orderedQuantity.toFixed(4),
+        remainingQuantity: (row.status === "ACCEPTED" ? (l.approvedQuantity ?? l.quantity).minus(l.orderedQuantity) : new Prisma.Decimal(0)).toFixed(4),
         notes: l.notes,
       })),
     };
   }
 
-  // The review step: accepts a pending request so a buyer can make an order from it. Who reviewed it and when is kept.
-  // The row is locked, so two reviewers cannot decide the same request at once.
-  async accept(id: string, actor: PurchaseRequestActor, correlationId: string): Promise<PurchaseRequestSummary> {
+  // The review step: accepts a pending request so a buyer can make orders from it. Without `approvals` every line is
+  // approved in full; with it, every line must be listed once with a quantity from 0 to what was requested. Who reviewed
+  // it and when is kept. The row is locked, so two reviewers cannot decide the same request at once.
+  async accept(id: string, actor: PurchaseRequestActor, correlationId: string, approvals?: readonly PurchaseRequestApprovalInput[]): Promise<PurchaseRequestSummary> {
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ status: string }[]>`
         SELECT status FROM purchase_requests WHERE id = ${id} AND company_id = ${actor.companyId} FOR UPDATE
@@ -224,14 +272,36 @@ export class PurchaseRequestService {
       const current = locked[0];
       if (!current) throw new PurchaseRequestError("REQUEST_NOT_FOUND", "Purchase request not found");
       if (current.status !== "PENDING") throw new PurchaseRequestError("NOT_PENDING", "Only a request that is waiting for review can be accepted");
+
+      const lines = await tx.purchaseRequestLine.findMany({ where: { purchaseRequestId: id }, select: { id: true, quantity: true } });
+      const requested = new Map((approvals ?? []).map((a) => [a.lineId, new Prisma.Decimal(a.approvedQuantity)]));
+      if (approvals && (approvals.length !== lines.length || requested.size !== lines.length || lines.some((line) => !requested.has(line.id)))) {
+        throw new PurchaseRequestError("INVALID_APPROVAL", "Every line of the request must be decided exactly once");
+      }
+      const decided = lines.map((line) => ({ id: line.id, quantity: line.quantity, approved: requested.get(line.id) ?? line.quantity }));
+      if (decided.some((line) => line.approved.lt(0) || line.approved.gt(line.quantity))) {
+        throw new PurchaseRequestError("INVALID_APPROVAL", "An approved quantity must be between zero and the requested quantity");
+      }
+      if (!decided.some((line) => line.approved.gt(0))) {
+        throw new PurchaseRequestError("NOTHING_APPROVED", "Approve at least one quantity, or reject the request with a reason");
+      }
+      for (const line of decided) {
+        await tx.purchaseRequestLine.update({ where: { id: line.id }, data: { approvedQuantity: line.approved }, select: { id: true } });
+      }
       return tx.purchaseRequest.update({
         where: { id },
         data: { status: "ACCEPTED", acceptedBy: actor.id, acceptedAt: new Date() },
-        include: { warehouse: true, _count: { select: { lines: true } } },
+        include: summaryInclude,
       });
     });
     const summary = toSummary(updated);
-    await this.audit.log({ actorId: actor.id, action: "purchase_request.accepted", entityType: "PurchaseRequest", entityId: id, after: { ...summary }, correlationId });
+    const approved = await this.prisma.purchaseRequestLine.findMany({
+      where: { purchaseRequestId: id, purchaseRequest: { companyId: actor.companyId } },
+      orderBy: { lineNumber: "asc" },
+      select: { id: true, itemId: true, quantity: true, approvedQuantity: true },
+    });
+    const approvedLines = approved.map((l) => ({ lineId: l.id, itemId: l.itemId, requested: l.quantity.toFixed(4), approved: l.approvedQuantity?.toFixed(4) ?? null }));
+    await this.audit.log({ actorId: actor.id, action: "purchase_request.accepted", entityType: "PurchaseRequest", entityId: id, after: { ...summary, approvedLines }, correlationId });
     return summary;
   }
 
@@ -242,12 +312,13 @@ export class PurchaseRequestService {
       `;
       const current = locked[0];
       if (!current) throw new PurchaseRequestError("REQUEST_NOT_FOUND", "Purchase request not found");
-      // Rejecting is possible at review (PENDING) and also after acceptance, until an order has been made from it.
+      // Rejecting is possible at review (PENDING) and also after acceptance while quantity is still unordered; orders
+      // already made stay as they are, and nothing more can be ordered.
       if (current.status !== "PENDING" && current.status !== "ACCEPTED") throw new PurchaseRequestError("NOT_PENDING", "Only a request that is waiting for review or accepted can be rejected");
       return tx.purchaseRequest.update({
         where: { id },
         data: { status: "REJECTED", rejectionReason: reason.trim(), decidedBy: actor.id, decidedAt: new Date() },
-        include: { warehouse: true, _count: { select: { lines: true } } },
+        include: summaryInclude,
       });
     });
     const summary = toSummary(updated);

@@ -125,21 +125,32 @@ export class DocumentTrailService {
     switch (kind) {
       case "purchase_request": {
         const row = await p.purchaseRequest.findFirst({ where });
-        return row
-          ? result(
-              row,
-              row.createdAt,
-              row.status,
-              link("purchase_order", row.purchaseOrderId, "downstream"),
-            )
-          : null;
+        if (!row) return null;
+        const orders = await p.purchaseOrder.findMany({
+          where: {
+            companyId,
+            OR: [
+              { purchaseRequests: { some: { id } } },
+              { lines: { some: { purchaseRequestLine: { purchaseRequestId: id } } } },
+            ],
+          },
+          select: { id: true },
+          take: 26,
+        });
+        return result(row, row.createdAt, row.status, refs("purchase_order", orders));
       }
       case "purchase_order": {
         const row = await p.purchaseOrder.findFirst({ where });
         if (!row) return null;
         const [requests, receipts, invoices] = await Promise.all([
           p.purchaseRequest.findMany({
-            where: { companyId, purchaseOrderId: id },
+            where: {
+              companyId,
+              OR: [
+                { purchaseOrderId: id },
+                { lines: { some: { orderLines: { some: { purchaseOrderId: id } } } } },
+              ],
+            },
             select: { id: true },
             take: 26,
           }),

@@ -123,8 +123,9 @@ describeIfDb("Purchasing (M5, requests and orders) — real database", () => {
     ).rejects.toMatchObject({ code: "REQUEST_NOT_ACCEPTED" });
     expect((await requests.accept(request.id, actor, cid())).status).toBe("ACCEPTED");
 
+    const purchaseRequestLineId = (await requests.get(companyId, request.id)).lines[0]!.id;
     const order = await orders.create(
-      { supplierId, warehouseId, orderDate: today, purchaseRequestId: request.id, lines: [{ itemId: itemA, quantity: "100", unitPrice: "12.5", taxCodeId }] },
+      { supplierId, warehouseId, orderDate: today, purchaseRequestId: request.id, lines: [{ itemId: itemA, quantity: "100", unitPrice: "12.5", taxCodeId, purchaseRequestLineId }] },
       actor,
       cid(),
     );
