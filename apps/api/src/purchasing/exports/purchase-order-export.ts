@@ -56,7 +56,8 @@ export async function purchaseOrderToPdfHtml(params: {
     })
     .join("");
 
-  const totalNet = Money.of(order.totalAmount, cur).subtract(Money.of(order.totalTax, cur));
+  const totalNet = Money.of(order.totalAmount, cur);
+  const grandTotal = totalNet.add(Money.of(order.totalTax, cur));
 
   const extraCss = `
   .po-meta { display: flex; justify-content: right; margin-block-end: 14pt; }
@@ -101,10 +102,10 @@ export async function purchaseOrderToPdfHtml(params: {
   <table class="po-totals">
     <tr><th>${escapeHtml(t("purchaseOrder.totalNet"))}</th><td class="amount">${money(totalNet.toDecimalString(4))}</td></tr>
     <tr><th>${escapeHtml(t("purchaseOrder.totalTax"))}</th><td class="amount">${money(order.totalTax)}</td></tr>
-    <tr class="grand-total"><th>${escapeHtml(t("purchaseOrder.grandTotal"))}</th><td class="amount">${money(order.totalAmount)}</td></tr>
+    <tr class="grand-total"><th>${escapeHtml(t("purchaseOrder.grandTotal"))}</th><td class="amount">${money(grandTotal.toDecimalString(4))}</td></tr>
   </table>
 </div>
-<p class="amount-words">${escapeHtml(t("salesInvoice.inWords"))}: ${escapeHtml(tafqeetAmount(order.totalAmount, cur, params.language))}</p>
+<p class="amount-words">${escapeHtml(t("salesInvoice.inWords"))}: ${escapeHtml(tafqeetAmount(grandTotal.toDecimalString(4), cur, params.language))}</p>
 ${order.notes ? `<p class="po-notes">${escapeHtml(order.notes)}</p>` : ""}`,
     footerHtml: issuedFooter(params, { issuedBy: t("document.issuedBy"), issuedAt: t("document.issuedAt"), notice: t("purchaseOrder.computerGenerated") }),
   });
