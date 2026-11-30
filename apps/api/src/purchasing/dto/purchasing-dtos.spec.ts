@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import {
+  AcceptPurchaseRequestDto,
   CreatePurchaseOrderDto,
   CreatePurchaseRequestDto,
   ReceivePurchaseOrderDto,
@@ -59,5 +60,15 @@ describe("approval policy DTO", () => {
     expect(await fieldsWithErrors(SetApprovalPolicyDto, { thresholdAmount: null })).toEqual([]);
     expect(await fieldsWithErrors(SetApprovalPolicyDto, { thresholdAmount: "-1" })).toEqual(["thresholdAmount"]);
     expect(await fieldsWithErrors(SetApprovalPolicyDto, { thresholdAmount: "lots" })).toEqual(["thresholdAmount"]);
+  });
+});
+
+describe("purchase request approval DTO", () => {
+  it("accepts no lines or per-line quantities including zero, and rejects empty, negative or numeric ones", async () => {
+    expect(await fieldsWithErrors(AcceptPurchaseRequestDto, {})).toEqual([]);
+    expect(await fieldsWithErrors(AcceptPurchaseRequestDto, { lines: [{ lineId: "l1", approvedQuantity: "0" }] })).toEqual([]);
+    for (const lines of [[], [{ lineId: "l1", approvedQuantity: "-1" }], [{ lineId: "l1", approvedQuantity: 2 }], [{ lineId: "", approvedQuantity: "1" }]]) {
+      expect(await fieldsWithErrors(AcceptPurchaseRequestDto, { lines })).toEqual(["lines"]);
+    }
   });
 });

@@ -235,16 +235,20 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
 
   const purchaseRequests = defineReadTool({
     name: "purchaseRequests_search",
-    description: "Internal purchase requests, newest first, with status (e.g. PENDING, APPROVED, REJECTED, CONVERTED).",
+    description: "Internal purchase requests, newest first, with status (PENDING, ACCEPTED, PROCESSED, REJECTED) and the purchase orders made from each. ACCEPTED means approved quantity is still to be ordered.",
     input: z.object({ limit, query, status: z.string().trim().max(30).optional() }),
     permission: { resource: "purchase_request", action: "read" },
     run: async (ctx, a) => {
       const list = await db.purchaseRequest.findMany({
         where: { companyId: ctx.actor.companyId, ...(a.status ? { status: a.status } : {}), ...(a.query ? { OR: [{ number: contains(a.query) }, { notes: contains(a.query) }] } : {}) },
         orderBy: { createdAt: "desc" }, take: a.limit,
-        select: { number: true, status: true, createdAt: true, notes: true, purchaseOrder: { select: { number: true } } },
+        select: { number: true, status: true, createdAt: true, notes: true, purchaseOrder: { select: { number: true } }, lines: { select: { orderLines: { select: { purchaseOrder: { select: { number: true, status: true } } } } } } },
       });
-      const rows = list.map((r) => ({ number: r.number, date: day(r.createdAt), status: r.status, order: r.purchaseOrder?.number ?? "", notes: r.notes ?? "" }));
+      const orderNumbers = (r: (typeof list)[number]): string => [...new Set([
+        ...(r.purchaseOrder ? [r.purchaseOrder.number] : []),
+        ...r.lines.flatMap((l) => l.orderLines.filter((o) => o.purchaseOrder.status !== "CANCELLED" && o.purchaseOrder.status !== "REJECTED").map((o) => o.purchaseOrder.number)),
+      ])].join(", ");
+      const rows = list.map((r) => ({ number: r.number, date: day(r.createdAt), status: r.status, order: orderNumbers(r), notes: r.notes ?? "" }));
       return { data: rows, display: table("ai.blocks.purchaseRequests", [col("number"), col("date", "date"), col("status"), col("order")], rows, "/purchasing/requests") };
     },
   });
