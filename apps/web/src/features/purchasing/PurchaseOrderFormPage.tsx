@@ -24,7 +24,7 @@ import { useAllItems } from "../inventory/use-items";
 import { useTaxCodes } from "./use-invoicing";
 import { useCreatePurchaseOrder, usePurchaseRequest } from "./use-purchasing";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
-import { requestLinesForOrder } from "./request-lines";
+import { linkedQuantitiesExceedRemaining, requestLinesForOrder, trimQuantity } from "./request-lines";
 
 const decimal = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "positiveAmount");
 const lineSchema = z.object({
@@ -32,6 +32,7 @@ const lineSchema = z.object({
   quantity: decimal.refine((v) => /[1-9]/.test(v), "positiveAmount"),
   unitPrice: decimal,
   taxCodeId: z.string().min(1, "required"),
+  purchaseRequestLineId: z.string().optional(),
 });
 const formSchema = z.object({
   supplierId: z.string().min(1, "required"),
@@ -82,6 +83,10 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
   const draft = useDocumentDraft("purchase_order", draftValues, (saved) => { reset(saved); setRestoredRequestId(saved.requestId); setCopiedRequestId(saved.requestId); }, isDirty || draftValues.lines.some((l) => l.itemId !== ""));
   const create = useCreatePurchaseOrder(draft.id);
   const lines = watch("lines");
+  const sendingRequestId = request?.status === "ACCEPTED" && requestId ? requestId : null;
+  const remainingByLineId = useMemo(() => new Map<string, string>((request?.lines ?? []).map((line) => [line.id, line.remainingQuantity])), [request]);
+  const overLinked = linkedQuantitiesExceedRemaining(lines, remainingByLineId);
+  const createCode = (create.error as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code;
 
   // Tax codes arrive after the form mounts; fill any line that still has no code so Save is not blocked.
   useEffect(() => {
@@ -138,6 +143,7 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
   const grossTotal = total.add(taxTotal);
 
   const onSubmit = handleSubmit(async (values) => {
+    if (overLinked) return;
     if (!draft.ready || !await draft.save()) return;
     if (created || create.isPending || (requestId && (request?.status !== "ACCEPTED" || copiedRequestId !== requestId))) return;
     create.mutate(
@@ -147,8 +153,14 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
         orderDate: toDateOnlyIsoString(values.orderDate),
         ...(values.expectedDate ? { expectedDate: toDateOnlyIsoString(values.expectedDate) } : {}),
         ...(values.notes.trim() ? { notes: values.notes.trim() } : {}),
-        ...(request?.status === "ACCEPTED" && requestId ? { purchaseRequestId: requestId } : {}),
-        lines: values.lines,
+        ...(sendingRequestId ? { purchaseRequestId: sendingRequestId } : {}),
+        lines: values.lines.map((line) => ({
+          itemId: line.itemId,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          taxCodeId: line.taxCodeId,
+          ...(sendingRequestId && line.purchaseRequestLineId ? { purchaseRequestLineId: line.purchaseRequestLineId } : {}),
+        })),
       },
       {
         onSuccess: (saved) => {
@@ -244,53 +256,71 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
 
         <h3 className="erp-form__section-title">{t("purchasing.lines")}</h3>
         <div className="erp-lines">
-          {fields.map((field, index) => (
-            <div key={field.id} className="erp-lines__row">
-              <Controller
-                control={control}
-                name={`lines.${index}.itemId`}
-                render={({ field: f }) => (
-                  <LineField label={t("inventory.items.title")}><Dropdown
-                    value={f.value}
-                    onChange={(e) => f.onChange(e.value)}
-                    options={(items ?? []).map((i) => ({ label: `${i.code} — ${localizedName(i, i18n.language)}`, value: i.id }))}
-                    filter
-                    placeholder={t("inventory.items.title")}
-                    className={errors.lines?.[index]?.itemId ? "p-invalid erp-lines__account" : "erp-lines__account"}
+          {fields.map((field, index) => {
+            const link = lines[index]?.purchaseRequestLineId;
+            const linkedLine = link ? request?.lines.find((line) => line.id === link) : undefined;
+            const remainingHint = link
+              ? t("purchasing.orders.remainingOnRequest", {
+                  quantity: linkedLine ? `${trimQuantity(linkedLine.remainingQuantity)} ${linkedLine.unit}` : "—",
+                })
+              : null;
+            return (
+              <div key={field.id}>
+                <div className="erp-lines__row">
+                  <Controller
+                    control={control}
+                    name={`lines.${index}.itemId`}
+                    render={({ field: f }) => (
+                      <LineField label={t("inventory.items.title")}><Dropdown
+                        value={f.value}
+                        onChange={(e) => {
+                          f.onChange(e.value);
+                          // A different item can no longer stand for the request line this row came from.
+                          if (link) setValue(`lines.${index}.purchaseRequestLineId`, "");
+                        }}
+                        options={(items ?? []).map((i) => ({ label: `${i.code} — ${localizedName(i, i18n.language)}`, value: i.id }))}
+                        filter
+                        placeholder={t("inventory.items.title")}
+                        className={errors.lines?.[index]?.itemId ? "p-invalid erp-lines__account" : "erp-lines__account"}
+                      /></LineField>
+                    )}
+                  />
+                  <LineField label={t("purchasing.quantity")}><InputText placeholder={t("purchasing.quantity")} dir="ltr" {...register(`lines.${index}.quantity`)} className={`erp-lines__amount${errors.lines?.[index]?.quantity ? " p-invalid" : ""}`} /></LineField>
+                  <LineField label={t("purchasing.unitPrice")}><InputText
+                    placeholder={t("purchasing.unitPrice")}
+                    dir="ltr"
+                    {...register(`lines.${index}.unitPrice`)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && index === fields.length - 1) {
+                        e.preventDefault();
+                        append(newLine());
+                      }
+                    }}
+                    className={`erp-lines__amount${errors.lines?.[index]?.unitPrice ? " p-invalid" : ""}`}
                   /></LineField>
-                )}
-              />
-              <LineField label={t("purchasing.quantity")}><InputText placeholder={t("purchasing.quantity")} dir="ltr" {...register(`lines.${index}.quantity`)} className={`erp-lines__amount${errors.lines?.[index]?.quantity ? " p-invalid" : ""}`} /></LineField>
-              <LineField label={t("purchasing.unitPrice")}><InputText
-                placeholder={t("purchasing.unitPrice")}
-                dir="ltr"
-                {...register(`lines.${index}.unitPrice`)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && index === fields.length - 1) {
-                    e.preventDefault();
-                    append(newLine());
-                  }
-                }}
-                className={`erp-lines__amount${errors.lines?.[index]?.unitPrice ? " p-invalid" : ""}`}
-              /></LineField>
-              <Controller
-                control={control}
-                name={`lines.${index}.taxCodeId`}
-                render={({ field: f }) => (
-                  <LineField label={t("purchasing.invoices.taxCode")}><Dropdown
-                    value={f.value || null}
-                    onChange={(e) => f.onChange((e.value as string | null) ?? "")}
-                    options={(taxCodes ?? []).map((c) => ({ label: c.code, value: c.id }))}
-                    placeholder={t("purchasing.invoices.taxCode")}
-                    className={errors.lines?.[index]?.taxCodeId ? "p-invalid" : ""}
-                  /></LineField>
-                )}
-              />
-              <Button type="button" icon="pi pi-trash" text severity="danger" aria-label={t("actions.removeLine")} onClick={() => remove(index)} disabled={fields.length <= 1} />
-            </div>
-          ))}
+                  <Controller
+                    control={control}
+                    name={`lines.${index}.taxCodeId`}
+                    render={({ field: f }) => (
+                      <LineField label={t("purchasing.invoices.taxCode")}><Dropdown
+                        value={f.value || null}
+                        onChange={(e) => f.onChange((e.value as string | null) ?? "")}
+                        options={(taxCodes ?? []).map((c) => ({ label: c.code, value: c.id }))}
+                        placeholder={t("purchasing.invoices.taxCode")}
+                        className={errors.lines?.[index]?.taxCodeId ? "p-invalid" : ""}
+                      /></LineField>
+                    )}
+                  />
+                  <Button type="button" icon="pi pi-trash" text severity="danger" aria-label={t("actions.removeLine")} onClick={() => remove(index)} disabled={fields.length <= 1} />
+                </div>
+                {remainingHint ? <p className="erp-field__hint">{remainingHint}</p> : null}
+              </div>
+            );
+          })}
         </div>
         <Button type="button" data-erp-add-line label={t("actions.addLine")} icon="pi pi-plus" text onClick={() => append(newLine())} />
+        {sendingRequestId ? <p className="erp-field__hint">{t("purchasing.orders.leftoverStaysOnRequest")}</p> : null}
+        {overLinked ? <p className="erp-field__error">{t("purchasing.orders.overApprovedQuantity")}</p> : null}
 
         <div className="erp-lines__totals">
           <span>
@@ -305,11 +335,19 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
         </div>
 
         {errors.lines?.root?.message ? <p className="erp-field__error">{t(`validation.${errors.lines.root.message}`)}</p> : null}
-        {create.isError ? <p className="erp-auth-card__error">{t("purchasing.orders.createError")}</p> : null}
+        {create.isError ? (
+          <p className="erp-auth-card__error">
+            {createCode === "OVER_APPROVED_QUANTITY"
+              ? t("purchasing.orders.overApprovedQuantity")
+              : createCode === "REQUEST_LINE_MISMATCH"
+                ? t("purchasing.orders.requestLineMismatch")
+                : t("purchasing.orders.createError")}
+          </p>
+        ) : null}
 
         <div className="erp-form__actions">
           <Button type="button" label={t("actions.cancel")} text onClick={() => void navigate("/purchasing/orders")} />
-          <Button type="submit" label={t("actions.save")} loading={create.isPending} disabled={!draft.ready || created !== null || (requestId !== null && copiedRequestId !== requestId)} />
+          <Button type="submit" label={t("actions.save")} loading={create.isPending} disabled={overLinked || !draft.ready || created !== null || (requestId !== null && copiedRequestId !== requestId)} />
         </div>
       </form>
       <CreatedDialog info={created} onHide={() => void navigate("/purchasing/orders")} />
