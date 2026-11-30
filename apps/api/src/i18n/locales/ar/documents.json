@@ -265,6 +265,27 @@
     "notes": "ملاحظات",
     "computerGenerated": "هذا مستند صادر من النظام ولا يحتاج إلى توقيع يدوي."
   },
+  "purchaseRequest": {
+    "title": "طلب شراء",
+    "number": "الرقم",
+    "date": "التاريخ",
+    "warehouse": "المستودع",
+    "status": "الحالة",
+    "code": "الكود",
+    "item": "الصنف",
+    "unit": "الوحدة",
+    "qty": "الكمية المطلوبة",
+    "approvedQty": "الكمية المعتمدة",
+    "notes": "ملاحظات",
+    "rejectionReason": "سبب الرفض",
+    "computerGenerated": "هذا مستند صادر من النظام ولا يحتاج إلى توقيع يدوي.",
+    "statuses": {
+      "PENDING": "قيد الانتظار",
+      "ACCEPTED": "مقبول بانتظار أمر",
+      "PROCESSED": "تم تحويله لأمر",
+      "REJECTED": "مرفوض"
+    }
+  },
   "supplierInvoice": {
     "invoiceTitle": "فاتورة مورد",
     "debitNoteTitle": "إشعار مدين",

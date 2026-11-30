@@ -10,20 +10,26 @@ import { localizedName } from "../../shared/lib/localized-name";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { RejectDialog, RequestDetailDialog } from "./PurchaseRequestsPage";
+import { ReviewRequestDialog } from "./ReviewRequestDialog";
 import { RequestStatusTag } from "./StatusTags";
-import { useAcceptPurchaseRequest, usePurchaseRequests, type PurchaseRequestSummary } from "./use-purchasing";
+import { usePurchaseRequests, type PurchaseRequestSummary } from "./use-purchasing";
 
 type View = "PENDING" | "ACCEPTED";
 
-// Where requests are decided. A reviewer accepts a request (a buyer may then make an order from it) or rejects it with a
-// reason. Accepted requests stay listed so a reviewer can still change their mind until an order has been made.
+interface RejectTarget {
+  readonly id: string;
+  readonly closeRemaining: boolean;
+}
+
+// Where requests are decided. A reviewer accepts a request line by line (a buyer may then order the approved
+// quantities) or rejects it with a reason. Accepted requests stay listed while quantity is still to order.
 export function PurchaseRequestReviewPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { can } = usePermissions();
   const [view, setView] = useState<View>("PENDING");
   const [viewId, setViewId] = useState<string | null>(null);
-  const [rejectId, setRejectId] = useState<string | null>(null);
-  const accept = useAcceptPurchaseRequest();
+  const [acceptId, setAcceptId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<RejectTarget | null>(null);
 
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = usePurchaseRequests(view);
   const requests = data?.pages.flatMap((page) => page.data) ?? [];
@@ -49,8 +55,6 @@ export function PurchaseRequestReviewPage(): React.JSX.Element {
         />
       </div>
 
-      {accept.isError ? <p className="erp-page__error">{t("purchasing.review.acceptError")}</p> : null}
-
       {isPending ? (
         <PageSkeleton />
       ) : isError ? (
@@ -75,40 +79,43 @@ export function PurchaseRequestReviewPage(): React.JSX.Element {
             <Column header={t("created.warehouse")} body={(row: PurchaseRequestSummary) => (row.warehouseName ? localizedName({ name: row.warehouseName, nameAr: row.warehouseNameAr }, i18n.language) : "—")} />
             <Column header={t("purchasing.requests.notes")} body={(row: PurchaseRequestSummary) => row.notes ?? ""} />
             <Column header={t("purchasing.lineCount")} style={{ width: "6rem" }} align="right" body={(row: PurchaseRequestSummary) => row.lineCount} />
-            <Column header={t("purchasing.status")} style={{ width: "9rem" }} body={(row: PurchaseRequestSummary) => <RequestStatusTag status={row.status} />} />
+            <Column header={t("purchasing.status")} style={{ width: "11rem" }} body={(row: PurchaseRequestSummary) => <RequestStatusTag status={row.status} hasOrderedQuantity={row.hasOrderedQuantity} />} />
             <Column
               header=""
               style={{ width: "22rem" }}
-              body={(row: PurchaseRequestSummary) => (
-                <div className="erp-row-actions">
-                  <Button label={t("purchasing.view")} size="small" text onClick={() => setViewId(row.id)} />
-                  {row.status === "PENDING" ? (
+              body={(row: PurchaseRequestSummary) => {
+                const closeRemaining = row.status === "ACCEPTED" && row.hasOrderedQuantity;
+                return (
+                  <div className="erp-row-actions">
+                    <Button label={t("purchasing.view")} size="small" text onClick={() => setViewId(row.id)} />
+                    {row.status === "PENDING" ? (
+                      <PermissionButton
+                        allowed={can("purchase_request:review")}
+                        label={t("purchasing.review.accept")}
+                        size="small"
+                        text
+                        onClick={() => setAcceptId(row.id)}
+                      />
+                    ) : null}
                     <PermissionButton
-                      allowed={can("purchase_request:review")}
-                      label={t("purchasing.review.accept")}
+                      allowed={can("purchase_request:reject")}
+                      label={closeRemaining ? t("purchasing.requests.closeRemaining") : t("purchasing.requests.reject")}
                       size="small"
                       text
-                      loading={accept.isPending && accept.variables === row.id}
-                      onClick={() => accept.mutate(row.id)}
+                      severity="danger"
+                      onClick={() => setRejectTarget({ id: row.id, closeRemaining })}
                     />
-                  ) : null}
-                  <PermissionButton
-                    allowed={can("purchase_request:reject")}
-                    label={t("purchasing.requests.reject")}
-                    size="small"
-                    text
-                    severity="danger"
-                    onClick={() => setRejectId(row.id)}
-                  />
-                </div>
-              )}
+                  </div>
+                );
+              }}
             />
           </DataGrid>
         </>
       )}
 
       <RequestDetailDialog id={viewId} onHide={() => setViewId(null)} />
-      <RejectDialog id={rejectId} onHide={() => setRejectId(null)} />
+      <ReviewRequestDialog id={acceptId} onHide={() => setAcceptId(null)} />
+      <RejectDialog id={rejectTarget?.id ?? null} closeRemaining={rejectTarget?.closeRemaining ?? false} onHide={() => setRejectTarget(null)} />
     </div>
   );
 }

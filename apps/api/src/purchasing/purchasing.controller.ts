@@ -41,9 +41,11 @@ import { CompanyDocumentService } from "../documents/company-document.service.js
 import { PrismaService } from "../prisma/prisma.service.js";
 import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../i18n/server-i18n.js";
 import { purchaseOrderToPdfHtml } from "./exports/purchase-order-export.js";
+import { purchaseRequestToPdfHtml } from "./exports/purchase-request-export.js";
 import { goodsReturnToPdfHtml } from "./exports/goods-return-export.js";
 import { localizedCompanyName } from "../common/company-name.js";
 import {
+  AcceptPurchaseRequestDto,
   CreatePurchaseOrderDto,
   CreatePurchaseRequestDto,
   DecidePurchaseOrderDto,
@@ -108,6 +110,32 @@ export class PurchasingController {
     return this.mapRequestErrors(this.requests.get(actor.companyId, id));
   }
 
+  @Get("purchase-requests/:id/pdf")
+  @RequirePermission("purchase_request", "read")
+  async purchaseRequestPdf(
+    @Param("id") id: string,
+    @CurrentUser() actor: CurrentUserPayload,
+    @Res({ passthrough: true }) res: Response,
+    @Query("lang") lang?: string,
+  ): Promise<void> {
+    const language: SupportedDocumentLanguage = (SUPPORTED_DOCUMENT_LANGUAGES as readonly string[]).includes(lang ?? "") ? (lang as SupportedDocumentLanguage) : "en";
+    const request = await this.mapRequestErrors(this.requests.get(actor.companyId, id));
+    const row = await this.prisma.purchaseRequest.findFirst({ where: { id, companyId: actor.companyId }, select: { requestedBy: true } });
+    const [company, logo, issuer] = await Promise.all([
+      this.prisma.company.findUniqueOrThrow({ where: { id: actor.companyId }, select: { name: true, nameAr: true, vatNumber: true, crNumber: true, buildingNumber: true, additionalNumber: true, streetName: true, additionalStreetName: true, district: true, city: true, postalCode: true, phone: true } }),
+      this.attachments.getCompanyLogo(actor.companyId).catch(() => null),
+      row?.requestedBy ? this.prisma.user.findFirst({ where: { id: row.requestedBy, companyId: actor.companyId }, select: { email: true } }) : Promise.resolve(null),
+    ]);
+    const logoDataUri = logo ? `data:${logo.contentType};base64,${Buffer.from(logo.bytes).toString("base64")}` : undefined;
+    const sep = language === "ar" ? "، " : ", ";
+    const building = [company.buildingNumber, company.additionalNumber].filter((p): p is string => Boolean(p?.trim())).join("-");
+    const sellerAddress = [building, company.streetName, company.additionalStreetName, company.district, company.city, company.postalCode].filter(Boolean).join(sep).trim() || null;
+    const pdf = await this.documents.render(actor.companyId, language, await purchaseRequestToPdfHtml({ request, language, companyName: localizedCompanyName(company, language), logoDataUri, sellerVatNumber: company.vatNumber, sellerCrNumber: company.crNumber, sellerAddress, sellerPhone: company.phone, issuedBy: issuer?.email ?? null, issuedAt: request.createdAt }));
+    res.header("Content-Type", "application/pdf");
+    res.header("Content-Disposition", `attachment; filename="${request.number}.pdf"`);
+    res.send(pdf);
+  }
+
   @Post("purchase-requests")
   @RequirePermission("purchase_request", "create")
   createRequest(
@@ -121,15 +149,16 @@ export class PurchasingController {
     );
   }
 
-  // The review step: accept a pending request so a buyer can make an order from it.
+  // The review step: accept a pending request, in full or per line, so a buyer can make orders from it.
   @Post("purchase-requests/:id/accept")
   @RequirePermission("purchase_request", "review")
   acceptRequest(
     @Param("id") id: string,
+    @Body() dto: AcceptPurchaseRequestDto,
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<PurchaseRequestSummary> {
-    return this.mapRequestErrors(this.requests.accept(id, actor, correlationId));
+    return this.mapRequestErrors(this.requests.accept(id, actor, correlationId, dto.lines));
   }
 
   @Post("purchase-requests/:id/reject")
@@ -157,7 +186,9 @@ export class PurchasingController {
         case "STALE_REPLENISHMENT":
           throw new ConflictException(error.message);
         case "EMPTY_REQUEST":
-          throw new BadRequestException(error.message);
+        case "INVALID_APPROVAL":
+        case "NOTHING_APPROVED":
+          throw new BadRequestException({ code: error.code, message: error.message });
       }
     }
   }
@@ -266,6 +297,10 @@ export class PurchasingController {
         case "NOT_PENDING_APPROVAL":
         case "NOT_CANCELLABLE":
           throw new ConflictException(error.message);
+        case "OVER_APPROVED_QUANTITY":
+          throw new ConflictException({ code: error.code, message: error.message });
+        case "REQUEST_LINE_MISMATCH":
+          throw new BadRequestException({ code: error.code, message: error.message });
         case "EMPTY_ORDER":
           throw new BadRequestException(error.message);
       }

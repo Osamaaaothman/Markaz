@@ -46,6 +46,26 @@ export class CreatePurchaseRequestDto {
   lines!: PurchaseRequestLineDto[];
 }
 
+export class ApprovedRequestLineDto {
+  @IsString()
+  @IsNotEmpty()
+  lineId!: string;
+
+  // 0 refuses the line.
+  @IsDecimalString()
+  approvedQuantity!: string;
+}
+
+export class AcceptPurchaseRequestDto {
+  // Omitted: every line is approved in full. Present: every line of the request, once.
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => ApprovedRequestLineDto)
+  lines?: ApprovedRequestLineDto[];
+}
+
 export class RejectPurchaseRequestDto {
   @IsString()
   @IsNotEmpty()
@@ -81,6 +101,11 @@ export class PurchaseOrderLineDto {
 
   @IsString()
   taxCodeId!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  purchaseRequestLineId?: string;
 }
 
 export class CreatePurchaseOrderDto {

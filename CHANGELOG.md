@@ -5,6 +5,24 @@ Every breaking change and every migration is recorded here —
 
 ## [Unreleased]
 
+### Purchase requests: partial approval and remaining quantities (2026-11-30)
+
+- The reviewer sets an approved quantity per line: all, part or none.
+- One request can feed several purchase orders. It stays accepted until every approved
+  quantity is ordered; ordering more than approved is refused. Cancelling or rejecting an
+  order gives its quantity back. Rejecting a partly ordered request closes the remainder.
+- Purchase requests can be exported to PDF and printed.
+- Fixed: the purchase order PDF showed the net amount reduced by VAT and a grand total
+  without VAT, also in words.
+- **Breaking (API):** a request returns `orders` and `hasOrderedQuantity` instead of
+  `purchaseOrderId`; an order made from a request must name request lines
+  (`purchaseRequestLineId`).
+- Requests processed before this change stay closed and show no approved or ordered
+  quantities.
+- Migration: `20261130150000_purchase_request_partial_approval` (three columns, CHECK
+  constraints, column-level UPDATE grant, backfill of accepted requests). **Run it before
+  starting the new API.**
+
 ### Fixed assets (2026-11-19)
 
 - New fixed-assets section: categories (accounts, default life/residual, number prefix),

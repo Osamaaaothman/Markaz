@@ -12,7 +12,7 @@ import { localizedName } from "../../shared/lib/localized-name";
 import { formatMoney } from "../../shared/lib/money";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
-import { OrderStatusTag } from "./StatusTags";
+import { OrderStatusTag, RequestStatusTag } from "./StatusTags";
 import { usePurchaseOrders, usePurchaseRequests, type PurchaseRequestSummary, type PurchaseOrderStatus, type PurchaseOrderSummary } from "./use-purchasing";
 import { AttachmentsButton } from "../attachments/AttachmentsButton";
 
@@ -96,7 +96,7 @@ function AcceptedRequestsDialog({ onHide }: { readonly onHide: () => void }): Re
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = usePurchaseRequests("ACCEPTED");
-  const requests = data?.pages.flatMap((page) => page.data).filter((request) => request.status === "ACCEPTED" && !request.purchaseOrderId) ?? [];
+  const requests = data?.pages.flatMap((page) => page.data).filter((request) => request.status === "ACCEPTED") ?? [];
   const choose = (request: PurchaseRequestSummary): void => {
     onHide();
     void navigate(`/purchasing/orders/new?request=${encodeURIComponent(request.id)}`);
@@ -117,6 +117,7 @@ function AcceptedRequestsDialog({ onHide }: { readonly onHide: () => void }): Re
             <Column header={t("created.warehouse")} body={(row: PurchaseRequestSummary) => row.warehouseName ? localizedName({ name: row.warehouseName, nameAr: row.warehouseNameAr }, i18n.language) : "—"} />
             <Column header={t("purchasing.lineCount")} field="lineCount" />
             <Column header={t("purchasing.notes")} field="notes" />
+            <Column header={t("purchasing.status")} style={{ width: "11rem" }} body={(row: PurchaseRequestSummary) => <RequestStatusTag status={row.status} hasOrderedQuantity={row.hasOrderedQuantity} />} />
             <Column header="" body={(row: PurchaseRequestSummary) => <Button label={t("purchasing.orders.useRequest")} icon="pi pi-plus" onClick={(event) => { event.stopPropagation(); choose(row); }} />} />
           </DataGrid>
         </>

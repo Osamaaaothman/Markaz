@@ -1052,11 +1052,18 @@ model PurchaseRequestLine {
   purchaseRequestId String  @map("purchase_request_id")
   itemId            String  @map("item_id")
   quantity          Decimal @db.Decimal(19, 4)
+  // What the reviewer allowed to be bought: 0 (line refused) up to quantity. Null until reviewed, and on
+  // requests decided before partial approval existed.
+  approvedQuantity  Decimal? @map("approved_quantity") @db.Decimal(19, 4)
+  // Sum of the quantities on live (not cancelled, not rejected) order lines linked to this line. Moves under
+  // a lock on the request row. The database backstops 0 <= ordered <= approved.
+  orderedQuantity   Decimal @default(0) @map("ordered_quantity") @db.Decimal(19, 4)
   notes             String?
   lineNumber        Int     @map("line_number")
 
-  purchaseRequest PurchaseRequest @relation(fields: [purchaseRequestId], references: [id])
-  item            Item            @relation(fields: [itemId], references: [id])
+  purchaseRequest PurchaseRequest     @relation(fields: [purchaseRequestId], references: [id])
+  item            Item                @relation(fields: [itemId], references: [id])
+  orderLines      PurchaseOrderLine[]
 
   @@index([purchaseRequestId])
   @@map("purchase_request_lines")
@@ -1127,7 +1134,10 @@ model PurchaseOrderLine {
   taxCodeId        String?  @map("tax_code_id")
   taxRate          Decimal? @map("tax_rate") @db.Decimal(7, 4)
   taxAmount        Decimal  @default(0) @map("tax_amount") @db.Decimal(19, 4)
+  // The request line this order line buys against. Null for a line added by the buyer.
+  purchaseRequestLineId String? @map("purchase_request_line_id")
 
+  purchaseRequestLine PurchaseRequestLine? @relation(fields: [purchaseRequestLineId], references: [id], onDelete: Restrict)
   purchaseOrder     PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id])
   item              Item                  @relation(fields: [itemId], references: [id])
   taxCode           TaxCode?              @relation(fields: [taxCodeId], references: [id], onDelete: Restrict)
@@ -1136,6 +1146,7 @@ model PurchaseOrderLine {
   invoiceLines      SupplierInvoiceLine[]
 
   @@index([purchaseOrderId])
+  @@index([purchaseRequestLineId])
   @@map("purchase_order_lines")
 }
 

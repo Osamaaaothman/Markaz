@@ -20,9 +20,23 @@ const ORDER_SEVERITY: Record<PurchaseOrderStatus, Severity> = {
   CANCELLED: "secondary",
 };
 
-export function RequestStatusTag({ status }: { status: PurchaseRequestStatus }): React.JSX.Element {
+// An accepted request whose quantity is already partly on an order, or a rejected one whose remainder was
+// closed after an order, reads differently from a fresh decision.
+export function RequestStatusTag({
+  status,
+  hasOrderedQuantity = false,
+}: {
+  status: PurchaseRequestStatus;
+  hasOrderedQuantity?: boolean;
+}): React.JSX.Element {
   const { t } = useTranslation();
-  return <Tag value={t(`purchasing.requestStatus.${status}`)} severity={REQUEST_SEVERITY[status]} />;
+  const label =
+    status === "ACCEPTED" && hasOrderedQuantity
+      ? t("purchasing.requestStatus.partiallyOrdered")
+      : status === "REJECTED" && hasOrderedQuantity
+        ? t("purchasing.requestStatus.remainderClosed")
+        : t(`purchasing.requestStatus.${status}`);
+  return <Tag value={label} severity={REQUEST_SEVERITY[status]} />;
 }
 
 export function OrderStatusTag({ status }: { status: PurchaseOrderStatus }): React.JSX.Element {

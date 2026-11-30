@@ -22,19 +22,31 @@ export async function replenishmentRows(
   });
   const page = items.slice(0, 100);
   const ids = page.map((i) => i.id);
-  const [stocks, requests, orders] = await Promise.all([
+  const [stocks, waiting, approved, orders] = await Promise.all([
     db.itemWarehouseStock.findMany({
       where: { companyId, warehouseId, itemId: { in: ids } },
       select: { itemId: true, quantity: true },
       take: 100,
     }),
+    // Not reviewed yet (or accepted without per-line quantities): the whole requested quantity is on its way.
     db.purchaseRequestLine.groupBy({
       by: ["itemId"],
       where: {
         itemId: { in: ids },
+        approvedQuantity: null,
         purchaseRequest: { companyId, warehouseId, status: { in: ["PENDING", "ACCEPTED"] } },
       },
       _sum: { quantity: true },
+    }),
+    // Reviewed: only what was approved and is not on an order yet. The ordered part is counted as incoming.
+    db.purchaseRequestLine.groupBy({
+      by: ["itemId"],
+      where: {
+        itemId: { in: ids },
+        approvedQuantity: { not: null },
+        purchaseRequest: { companyId, warehouseId, status: "ACCEPTED" },
+      },
+      _sum: { approvedQuantity: true, orderedQuantity: true },
     }),
     db.purchaseOrderLine.groupBy({
       by: ["itemId"],
@@ -51,8 +63,11 @@ export async function replenishmentRows(
   ]);
   const data = page.map((item) => {
     const stock = stocks.find((x) => x.itemId === item.id)?.quantity ?? new Prisma.Decimal(0);
-    const requested =
-      requests.find((x) => x.itemId === item.id)?._sum.quantity ?? new Prisma.Decimal(0);
+    const unreviewed = waiting.find((x) => x.itemId === item.id)?._sum;
+    const reviewed = approved.find((x) => x.itemId === item.id)?._sum;
+    const requested = new Prisma.Decimal(unreviewed?.quantity ?? 0)
+      .plus(reviewed?.approvedQuantity ?? 0)
+      .minus(reviewed?.orderedQuantity ?? 0);
     const order = orders.find((x) => x.itemId === item.id)?._sum;
     const incoming = (order?.quantity ?? new Prisma.Decimal(0)).minus(order?.receivedQuantity ?? 0);
     const suggested = Prisma.Decimal.max(

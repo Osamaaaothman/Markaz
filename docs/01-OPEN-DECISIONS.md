@@ -339,10 +339,21 @@ Before this, a request became an order directly and "accepted" was implicit. Now
   approve are separate, so one person or three may hold them. Existing installations must run the seed again:
   `npm run seed --workspace=@erp/db`.
 - **Queue badges** in the menu come from `GET /v1/purchasing/pending-counts`. Each number is returned only if the user may
-  act on it. Review page = requests to review. Purchase orders = accepted requests still without an order + orders waiting
+  act on it. Review page = requests to review. Purchase orders = accepted requests with quantity still to order + orders waiting
   for approval. The list refreshes after every request/order action and once a minute.
 - Not built: the same person may create and accept a request (no segregation setting yet, same as D7); no notification to the
   requester (needs configured email).
+
+### H.1 Partial approval and several orders per request (2026-11-30, decided by Osama)
+
+- The reviewer sets an approved quantity per line (0 up to the requested quantity).
+- A request stays `ACCEPTED` until every approved quantity is on an order, then `PROCESSED`.
+- Cancelling or rejecting an order returns its quantity. Ordering above approved is refused.
+- Rejecting a partly ordered request closes the remainder and it never reopens.
+- Order lines that are not on the request stay allowed.
+- Requests already `PROCESSED` before this change are not reopened: which quantities their
+  order took cannot be matched reliably.
+- Not built: changing approved quantities after acceptance; a reason per refused line.
 
 ## J. Employee accounts: a party and three ledger accounts per employee (2026-11-03)
 

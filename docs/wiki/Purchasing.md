@@ -31,10 +31,19 @@ nothing in stock and posts nothing to the ledger. Every request names the wareho
 wanted in and carries one or more item lines with a quantity.
 
 A request moves through **PENDING** (waiting for review), **ACCEPTED** (a buyer may order),
-**PROCESSED** (an order was created) or **REJECTED** (with a reason recorded).
+**PROCESSED** (every approved quantity is on an order) or **REJECTED** (with a reason recorded).
 
-An order can only be created from an **accepted** request, and the request then becomes processed.
-This is what stops a stale or already-used request from quietly becoming an unrelated order.
+The reviewer sets an **approved quantity** on each line: the whole quantity, part of it, or zero
+to refuse that line. At least one line must be above zero; otherwise reject the request.
+
+Orders are created only from an **accepted** request, and one request can feed several orders.
+The order form copies what is still unordered, and Markaz refuses more than that. Quantities left
+out stay on the request. The buyer may add lines that are not on the request.
+
+- Cancelling or rejecting an order gives its quantity back; a processed request opens again.
+- Rejecting a partly ordered request closes the remainder. Orders already made are unchanged,
+  and the request stays closed even if one of them is cancelled later.
+- The request can be exported to PDF or printed in Arabic or English.
 
 ## Approval policy
 

@@ -8,6 +8,11 @@ import { usePermissions } from "../../shared/auth/use-permissions";
 // PENDING (waiting for review) -> ACCEPTED (a buyer may make an order) -> PROCESSED (an order was made), or REJECTED.
 export type PurchaseRequestStatus = "PENDING" | "ACCEPTED" | "PROCESSED" | "REJECTED";
 
+export interface PurchaseRequestOrderRef {
+  readonly id: string;
+  readonly number: string;
+}
+
 export interface PurchaseRequestSummary {
   readonly id: string;
   readonly number: string;
@@ -15,7 +20,10 @@ export interface PurchaseRequestSummary {
   readonly notes: string | null;
   readonly rejectionReason: string | null;
   readonly lineCount: number;
-  readonly purchaseOrderId: string | null;
+  // Live orders made from this request (cancelled and rejected ones are left out).
+  readonly orders: readonly PurchaseRequestOrderRef[];
+  // True when at least one quantity is already on an order.
+  readonly hasOrderedQuantity: boolean;
   readonly warehouseId: string | null;
   readonly warehouseName: string | null;
   readonly warehouseNameAr: string | null;
@@ -32,6 +40,11 @@ export interface PurchaseRequestDetail extends PurchaseRequestSummary {
     readonly itemNameAr: string | null;
     readonly unit: string;
     readonly quantity: string;
+    // Null until reviewed, and on requests processed before partial approval existed.
+    readonly approvedQuantity: string | null;
+    readonly orderedQuantity: string;
+    // Approved and not yet on an order. Zero unless the request is ACCEPTED.
+    readonly remainingQuantity: string;
     readonly notes: string | null;
   }[];
 }
@@ -86,11 +99,23 @@ export function useCreatePurchaseRequest(submissionKey?: string) {
   });
 }
 
+export interface AcceptPurchaseRequestLine {
+  readonly lineId: string;
+  // "0" refuses the line; anything up to the requested quantity approves that much.
+  readonly approvedQuantity: string;
+}
+
+export interface AcceptPurchaseRequestInput {
+  readonly id: string;
+  readonly lines: readonly AcceptPurchaseRequestLine[];
+}
+
 export function useAcceptPurchaseRequest() {
   const qc = useQueryClient();
   return useMutation({
     meta: { successKey: "feedback.accepted" },
-    mutationFn: async (id: string) => (await apiClient.post<PurchaseRequestSummary>(`/v1/purchase-requests/${id}/accept`, {})).data,
+    mutationFn: async (input: AcceptPurchaseRequestInput) =>
+      (await apiClient.post<PurchaseRequestSummary>(`/v1/purchase-requests/${input.id}/accept`, { lines: input.lines })).data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchaseRequests"] });
       void qc.invalidateQueries({ queryKey: ["purchasingCounts"] });
@@ -210,7 +235,13 @@ export interface CreatePurchaseOrderPayload {
   readonly expectedDate?: string;
   readonly notes?: string;
   readonly purchaseRequestId?: string;
-  readonly lines: readonly { readonly itemId: string; readonly quantity: string; readonly unitPrice: string; readonly taxCodeId: string }[];
+  readonly lines: readonly {
+    readonly itemId: string;
+    readonly quantity: string;
+    readonly unitPrice: string;
+    readonly taxCodeId: string;
+    readonly purchaseRequestLineId?: string;
+  }[];
 }
 
 interface PurchaseOrderCreated {
@@ -240,6 +271,7 @@ export function useOrderAction(id: string, action: "approve" | "reject" | "cance
       (await apiClient.post<PurchaseOrderCreated>(`/v1/purchase-orders/${id}/${action}`, reason ? { reason } : {})).data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchaseOrders"] });
+      void qc.invalidateQueries({ queryKey: ["purchaseRequests"] });
       void qc.invalidateQueries({ queryKey: ["purchasingCounts"] });
     },
   });
