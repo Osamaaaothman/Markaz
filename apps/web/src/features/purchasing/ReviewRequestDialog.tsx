@@ -98,8 +98,8 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                     stockByItem.has(line.itemId) ? (
                       <div className="erp-field__hint">
                         {(stockByItem.get(line.itemId) ?? []).map((s) => (
-                          <div key={s.warehouseId}>
-                            {localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}:{" "}
+                          <div key={s.warehouseId} style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem" }}>
+                            <span>{localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}</span>
                             <span dir="ltr">
                               {trimQuantity(s.quantity)} {line.unit}
                             </span>
