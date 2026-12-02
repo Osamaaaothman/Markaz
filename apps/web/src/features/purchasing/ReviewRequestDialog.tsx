@@ -95,12 +95,17 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                 <LineField
                   label={t("purchasing.warehouseStock")}
                   hint={
-                    (stockByItem.get(line.itemId) ?? []).length > 1 ? (
-                      <span className="erp-field__hint">
-                        {(stockByItem.get(line.itemId) ?? [])
-                          .map((s) => `${localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}: ${trimQuantity(s.quantity)}`)
-                          .join(" · ")}
-                      </span>
+                    stockByItem.has(line.itemId) ? (
+                      <div className="erp-field__hint">
+                        {(stockByItem.get(line.itemId) ?? []).map((s) => (
+                          <div key={s.warehouseId}>
+                            {localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}:{" "}
+                            <span dir="ltr">
+                              {trimQuantity(s.quantity)} {line.unit}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     ) : null
                   }
                 >
