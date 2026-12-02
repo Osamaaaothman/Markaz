@@ -88,8 +88,10 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                   </span>
                 </LineField>
                 <LineField label={t("purchasing.requestedQuantity")}>
-                  <span dir="ltr">
-                    {trimQuantity(line.quantity)} {line.unit}
+                  <span>
+                    <bdi>
+                      {trimQuantity(line.quantity)} {line.unit}
+                    </bdi>
                   </span>
                 </LineField>
                 <LineField
@@ -100,21 +102,23 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                         {(stockByItem.get(line.itemId) ?? []).map((s) => (
                           <div key={s.warehouseId} style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem" }}>
                             <span>{localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}</span>
-                            <span dir="ltr">
+                            <bdi>
                               {trimQuantity(s.quantity)} {line.unit}
-                            </span>
+                            </bdi>
                           </div>
                         ))}
                       </div>
                     ) : null
                   }
                 >
-                  <span dir="ltr">
-                    {!stockLoaded
-                      ? "—"
-                      : stockByItem.has(line.itemId)
-                        ? `${trimQuantity(totalOf(stockByItem.get(line.itemId) ?? []))} ${line.unit}`
-                        : t("purchasing.noWarehouseStock")}
+                  <span>
+                    <bdi>
+                      {!stockLoaded
+                        ? "—"
+                        : stockByItem.has(line.itemId)
+                          ? `${trimQuantity(totalOf(stockByItem.get(line.itemId) ?? []))} ${line.unit}`
+                          : t("purchasing.noWarehouseStock")}
+                    </bdi>
                   </span>
                 </LineField>
                 <LineField label={t("purchasing.approvedQuantity")}>
