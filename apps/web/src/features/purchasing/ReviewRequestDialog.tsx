@@ -6,7 +6,14 @@ import { InputText } from "primereact/inputtext";
 import { localizedName } from "../../shared/lib/localized-name";
 import { LineField } from "../../shared/ui/LineField";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
+import { Money } from "@erp/shared";
+import { type StockLevelEntry, useStockLevels } from "../inventory/use-stock-levels";
 import { approvalIssue, trimQuantity } from "./request-lines";
+
+// Sum of per-warehouse balances using the same exact-decimal type as stock-availability.
+function totalOf(entries: readonly StockLevelEntry[]): string {
+  return entries.reduce((sum, e) => sum.add(Money.of(e.quantity, "SAR")), Money.zero("SAR")).toDecimalString(4);
+}
 import { useAcceptPurchaseRequest, usePurchaseRequest } from "./use-purchasing";
 
 // Partial approval: every line gets its own quantity, from zero (refused) up to what was requested. The rows are
@@ -36,6 +43,15 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
     setValues(Object.fromEntries(data.lines.map((line): [string, string] => [line.id, trimQuantity(line.quantity)])));
     setSeededFor(data.id);
   }, [id, data, seededFor]);
+
+  // Stock per item across warehouses; the endpoint needs stock:read, otherwise the column shows a dash.
+  const stock = useStockLevels({ warehouseId: null, belowReorderOnly: false });
+  const stockLoaded = stock.data !== undefined;
+  const stockByItem = new Map<string, StockLevelEntry[]>();
+  for (const entry of stock.data ?? []) {
+    if (Number(entry.quantity) <= 0) continue;
+    stockByItem.set(entry.itemId, [...(stockByItem.get(entry.itemId) ?? []), entry]);
+  }
 
   const rows = data?.lines.map((line) => ({ requested: line.quantity, approved: values[line.id] ?? "" })) ?? [];
   const issue = data ? approvalIssue(rows) : null;
@@ -74,6 +90,26 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                 <LineField label={t("purchasing.requestedQuantity")}>
                   <span dir="ltr">
                     {trimQuantity(line.quantity)} {line.unit}
+                  </span>
+                </LineField>
+                <LineField
+                  label={t("purchasing.warehouseStock")}
+                  hint={
+                    (stockByItem.get(line.itemId) ?? []).length > 1 ? (
+                      <span className="erp-field__hint">
+                        {(stockByItem.get(line.itemId) ?? [])
+                          .map((s) => `${localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}: ${trimQuantity(s.quantity)}`)
+                          .join(" · ")}
+                      </span>
+                    ) : null
+                  }
+                >
+                  <span dir="ltr">
+                    {!stockLoaded
+                      ? "—"
+                      : stockByItem.has(line.itemId)
+                        ? `${trimQuantity(totalOf(stockByItem.get(line.itemId) ?? []))} ${line.unit}`
+                        : t("purchasing.noWarehouseStock")}
                   </span>
                 </LineField>
                 <LineField label={t("purchasing.approvedQuantity")}>

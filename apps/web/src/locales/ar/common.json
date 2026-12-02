@@ -835,6 +835,8 @@
     "lines": "السطور",
     "quantity": "الكمية",
     "requestedQuantity": "الكمية المطلوبة",
+    "warehouseStock": "المتوفر بالمستودعات",
+    "noWarehouseStock": "لا يوجد رصيد",
     "approvedQuantity": "الكمية المعتمدة",
     "orderedQuantity": "الكمية المحوّلة إلى أوامر",
     "remainingQuantity": "الكمية المتبقية",

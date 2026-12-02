@@ -835,6 +835,8 @@
     "lines": "Lines",
     "quantity": "Quantity",
     "requestedQuantity": "Requested quantity",
+    "warehouseStock": "In warehouses",
+    "noWarehouseStock": "None in stock",
     "approvedQuantity": "Approved quantity",
     "orderedQuantity": "Ordered quantity",
     "remainingQuantity": "Remaining quantity",
