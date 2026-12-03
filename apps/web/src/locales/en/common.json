@@ -4349,6 +4349,10 @@
       "new": "New",
       "waiting_one": "{{count}} card waiting for your approval",
       "waiting_other": "{{count}} cards waiting for your approval",
+      "waiting_two": "{{count}} cards waiting for your approval",
+      "waiting_few": "{{count}} cards waiting for your approval",
+      "waiting_many": "{{count}} cards waiting for your approval",
+      "waiting_zero": "Nothing is waiting for your approval",
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
