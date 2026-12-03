@@ -30,7 +30,9 @@ fixtureClient.setQueryData(["currentUser"], {
   companyDefaultCurrency: "SAR",
   ref: "PREVIEW",
   roles: [],
-  permissions: [...new Set(NAV_ITEMS.flatMap((item) => item.permissions ?? []))],
+  // The assistant queries set `enabled` themselves, which overrides the disabled default above, so the
+  // fixture user must not hold the permission or the shell would call the API.
+  permissions: [...new Set(NAV_ITEMS.flatMap((item) => item.permissions ?? []))].filter((code) => !code.startsWith("ai_assistant:")),
 });
 fixtureClient.setQueryData(["purchasingCounts"], {});
 
