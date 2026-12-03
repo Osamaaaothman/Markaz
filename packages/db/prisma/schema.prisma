@@ -1179,6 +1179,7 @@ model TaxCode {
   salesOrderLines    SalesOrderLine[]
   salesInvoiceLines  SalesInvoiceLine[]
   purchaseOrderLines PurchaseOrderLine[]
+  cashExpenseLines   CashExpenseLine[]
 
   @@unique([companyId, code])
   @@map("tax_codes")
@@ -1620,6 +1621,9 @@ model Payment {
   counterAccountId    String?   @map("counter_account_id")
   paymentDate         DateTime  @map("payment_date") @db.Date
   amount              Decimal   @db.Decimal(19, 4)
+  // Bank transfer charge and its VAT, paid out of the same bank account on top of amount.
+  bankFee             Decimal   @default(0) @map("bank_fee") @db.Decimal(19, 4)
+  bankFeeTax          Decimal   @default(0) @map("bank_fee_tax") @db.Decimal(19, 4)
   currency            String
   // The bank or cash account the money moved through.
   cashAccountId       String    @map("cash_account_id")
@@ -1707,7 +1711,14 @@ model CashExpenseLine {
   id               String      @id
   cashExpenseId    String      @map("cash_expense_id")
   expenseAccountId String      @map("expense_account_id")
+  // Net of VAT: what the expense account is debited with.
   amount           Decimal     @db.Decimal(19, 4)
+  // NONE | INCLUSIVE | EXCLUSIVE: how the typed amount related to VAT. Rate and tax are frozen at posting.
+  taxMode          String      @default("NONE") @map("tax_mode")
+  taxCodeId        String?     @map("tax_code_id")
+  taxCode          TaxCode?    @relation(fields: [taxCodeId], references: [id], onDelete: Restrict)
+  taxRate          Decimal     @default(0) @map("tax_rate") @db.Decimal(7, 4)
+  taxAmount        Decimal     @default(0) @map("tax_amount") @db.Decimal(19, 4)
   costCenterRef    String?     @map("cost_center_ref")
   description      String?
 
@@ -1715,6 +1726,7 @@ model CashExpenseLine {
   expenseAccount Account     @relation("CashExpenseLineExpenseAccount", fields: [expenseAccountId], references: [id], onDelete: Restrict)
 
   @@index([cashExpenseId])
+  @@index([taxCodeId])
   @@map("cash_expense_lines")
 }
 

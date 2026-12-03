@@ -14,7 +14,7 @@ import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
 import { AttachmentsButton } from "../attachments/AttachmentsButton";
 import { exportReport } from "../accounting/export-report";
-import { tafqeetAmount } from "@erp/shared";
+import { Money, tafqeetAmount } from "@erp/shared";
 import { usePayment, useReversePayment, type PaymentAllocationView } from "./use-payments";
 
 // One receipt or payment as posted: who, how much, through which bank account, which invoices it settled and what stayed on account.
@@ -124,6 +124,20 @@ export function PaymentDetailPage(): React.JSX.Element {
           <dt>{t("payments.onAccount")}</dt>
           <dd dir="ltr">{money(payment.unallocated)}</dd>
         </div>
+        {/[1-9]/.test(payment.bankFee) ? <>
+          <div>
+            <dt>{t("payments.bankFee")}</dt>
+            <dd dir="ltr">{money(payment.bankFee)}</dd>
+          </div>
+          <div>
+            <dt>{t("payments.bankFeeTax")}</dt>
+            <dd dir="ltr">{money(payment.bankFeeTax)}</dd>
+          </div>
+          <div>
+            <dt>{t("payments.totalFromBank")}</dt>
+            <dd dir="ltr"><strong>{money(Money.of(payment.amount, payment.currency).add(Money.of(payment.bankFee, payment.currency)).add(Money.of(payment.bankFeeTax, payment.currency)).toDecimalString(4))}</strong></dd>
+          </div>
+        </> : null}
       </dl>
       {payment.notes ? <p>{payment.notes}</p> : null}
 

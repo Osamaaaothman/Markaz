@@ -750,7 +750,8 @@
         "CASH_ACCOUNTS_PARENT": "Cash accounts folder",
         "BANK_ACCOUNTS_PARENT": "Bank accounts folder",
         "FIXED_ASSET_DISPOSAL_LOSS": "Loss on disposal of fixed assets",
-        "OPENING_BALANCE_EQUITY": "Opening balance equity"
+        "OPENING_BALANCE_EQUITY": "Opening balance equity",
+        "BANK_FEES_EXPENSE": "Bank fees expense"
       },
       "keyHints": {
         "CUSTOMER_LEDGER_PARENT": "An asset folder, not a postable account. Individual customer accounts are created under it.",
@@ -780,7 +781,8 @@
         "CASH_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "BANK_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "FIXED_ASSET_DISPOSAL_LOSS": "Debited with the book value still left on an asset when it is scrapped or written off.",
-        "OPENING_BALANCE_EQUITY": "An equity account. Credited with the book value of an asset registered with its opening balance."
+        "OPENING_BALANCE_EQUITY": "An equity account. Credited with the book value of an asset registered with its opening balance.",
+        "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher."
       }
     },
     "movements": {
@@ -1275,7 +1277,9 @@
       "ALREADY_VOIDED": "This payment has already been reversed.",
       "PARTY_KIND_INVALID": "The party does not match the selected type. Select it again.",
       "COUNTER_ACCOUNT_INVALID": "Choose an active account for the party, different from the bank or cash account.",
-      "ALLOCATION_NOT_ALLOWED": "This voucher type cannot allocate amounts to invoices."
+      "ALLOCATION_NOT_ALLOWED": "This voucher type cannot allocate amounts to invoices.",
+      "BANK_FEE_INVALID": "Check the bank fee: its VAT cannot exceed the fee.",
+      "ACCOUNT_NOT_MAPPED": "Map the bank fees and input VAT accounts in Settings → Account mappings first."
     },
     "voided": "Voided",
     "reverse": "Reverse",
@@ -1310,7 +1314,10 @@
       "SUPPLIER": "Supplier",
       "EMPLOYEE": "Employee",
       "ACCOUNT": "Account"
-    }
+    },
+    "bankFee": "Bank transfer fee (before VAT)",
+    "bankFeeTax": "VAT on the fee",
+    "totalFromBank": "Total taken from bank"
   },
   "costCenters": {
     "title": "Cost center directory",
@@ -1357,8 +1364,21 @@
       "NO_OPEN_PERIOD": "No open fiscal period covers this date.",
       "LINES_EMPTY": "Add at least one expense line.",
       "COST_CENTER_INVALID": "Choose an active cost center belonging to this company.",
-      "generic": "Something went wrong. Please try again."
-    }
+      "generic": "Something went wrong. Please try again.",
+      "TAX_CODE_INVALID": "Pick an active tax code for every taxed line.",
+      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first."
+    },
+    "taxMode": "VAT",
+    "taxModes": {
+      "NONE": "No VAT",
+      "INCLUSIVE": "Amount includes VAT",
+      "EXCLUSIVE": "VAT added to amount"
+    },
+    "taxCode": "Tax code",
+    "pickTaxCode": "Pick a tax code",
+    "net": "Net",
+    "tax": "VAT",
+    "lineTotal": "Total"
   },
   "aging": {
     "title": "Ageing",
@@ -4329,6 +4349,10 @@
       "new": "New",
       "waiting_one": "{{count}} card waiting for your approval",
       "waiting_other": "{{count}} cards waiting for your approval",
+      "waiting_two": "{{count}} cards waiting for your approval",
+      "waiting_few": "{{count}} cards waiting for your approval",
+      "waiting_many": "{{count}} cards waiting for your approval",
+      "waiting_zero": "Nothing is waiting for your approval",
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."

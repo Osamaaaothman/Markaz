@@ -4,6 +4,7 @@ import { CostCenterService } from "./cost-center.service.js";
 import { PrismaAccountingEngine } from "./accounting-engine.service.js";
 import { PrismaNumberingService } from "./numbering.service.js";
 import { CashExpenseService } from "../payments/cash-expense.service.js";
+import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 
 const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
@@ -11,7 +12,7 @@ describeIfDb("Cost center directory and expense allocation", () => {
   const prisma = new PrismaClient();
   const directory = new CostCenterService(prisma);
   const engine = new PrismaAccountingEngine(prisma, new PrismaNumberingService());
-  const expenses = new CashExpenseService(prisma, engine, new PrismaAuditLogger(prisma));
+  const expenses = new CashExpenseService(prisma, engine, new AccountMappingService(prisma, new PrismaAuditLogger(prisma)), new PrismaAuditLogger(prisma));
   const actor = { id: newId(), companyId: newId() };
   const other = { id: newId(), companyId: newId() };
   const date = new Date("2026-06-15T00:00:00Z");

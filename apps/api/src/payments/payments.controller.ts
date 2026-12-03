@@ -19,6 +19,7 @@ import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { IdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { CompanyDocumentService } from "../documents/company-document.service.js";
+import { loadVoucherJournal } from "./exports/voucher-journal.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../i18n/server-i18n.js";
 import { paymentToPdfHtml } from "./exports/payment-export.js";
@@ -29,7 +30,7 @@ async function mapPaymentErrors<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
-    if (error instanceof UnmappedAccountError) throw new BadRequestException(error.message);
+    if (error instanceof UnmappedAccountError) throw new BadRequestException({ message: error.message, code: "ACCOUNT_NOT_MAPPED" });
     if (!(error instanceof PaymentError)) throw error;
     const body = { message: error.message, code: error.code };
     switch (error.code) {
@@ -137,6 +138,7 @@ export class PaymentsController {
     const sellerAddress = [sellerBuildingPart, ...sellerAddressParts].filter(Boolean).join(addressSeparator).trim() || null;
     const pdf = await this.documents.render(actor.companyId, language,
       await paymentToPdfHtml({
+        journal: await loadVoucherJournal(this.prisma, actor.companyId, payment.journalEntryId),
         payment,
         language,
         companyName: localizedCompanyName(company, language),
@@ -199,5 +201,7 @@ function toInput(direction: PaymentDirection, dto: CreatePaymentDto) {
     ...(dto.reference !== undefined ? { reference: dto.reference } : {}),
     ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
     allocations: dto.allocations,
+    bankFee: dto.bankFee,
+    bankFeeTax: dto.bankFeeTax,
   };
 }

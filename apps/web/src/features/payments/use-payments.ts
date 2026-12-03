@@ -32,6 +32,8 @@ export interface PaymentAllocationView {
 }
 
 export interface PaymentDetail extends PaymentSummary {
+  readonly bankFee: string;
+  readonly bankFeeTax: string;
   readonly counterAccountId: string | null;
   readonly counterAccountCode: string | null;
   readonly counterAccountName: string | null;
@@ -147,6 +149,8 @@ export function useSettle() {
 }
 
 export interface CreatePaymentPayload {
+  readonly bankFee?: string;
+  readonly bankFeeTax?: string;
   readonly partyId?: string;
   readonly counterpartyKind: PaymentCounterpartyKind;
   readonly counterAccountId?: string;

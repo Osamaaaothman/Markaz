@@ -1,5 +1,6 @@
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
+import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
@@ -11,7 +12,7 @@ const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
 describeIfDb("Cash expense lines and legacy rollout — real database", () => {
   const prisma = new PrismaClient();
   const engine = new PrismaAccountingEngine(prisma, new PrismaNumberingService());
-  const service = new CashExpenseService(prisma, engine, new PrismaAuditLogger(prisma));
+  const service = new CashExpenseService(prisma, engine, new AccountMappingService(prisma, new PrismaAuditLogger(prisma)), new PrismaAuditLogger(prisma));
   const companyId = newId();
   const actor = { id: "cash-expense-test", companyId };
   const today = new Date();
@@ -53,6 +54,33 @@ describeIfDb("Cash expense lines and legacy rollout — real database", () => {
     const journal = await prisma.journalEntryLine.findMany({ where: { journalEntryId: result.journalEntryId, journalEntry: { companyId } } });
     expect(journal.map((line) => [line.accountId, line.debit.toFixed(4), line.credit.toFixed(4)]))
       .toEqual(expect.arrayContaining([[rentId, "10.1000", "0.0000"], [travelId, "20.2000", "0.0000"], [cashId, "0.0000", "30.3000"]]));
+    expect((await new TrialBalanceService(prisma).compute(companyId)).isBalanced).toBe(true);
+  });
+
+  it("splits VAT out per line, debits input VAT and credits cash with what was paid", async () => {
+    const vatId = (await prisma.account.create({ data: { id: newId(), companyId, ref: newId(), code: "1300", name: "Input VAT", type: "ASSET", normalBalance: "DEBIT" } })).id;
+    await prisma.accountMapping.create({ data: { id: newId(), companyId, key: "VAT_INPUT", accountId: vatId } });
+    const taxCodeId = (await prisma.taxCode.create({ data: { id: newId(), companyId, code: "S15", name: "VAT 15", rate: "15", treatment: "STANDARD" } })).id;
+    const result = await service.create({
+      cashAccountId: cashId, expenseDate: today,
+      lines: [
+        { expenseAccountId: rentId, amount: "115", taxMode: "INCLUSIVE", taxCodeId },
+        { expenseAccountId: travelId, amount: "10.30", taxMode: "EXCLUSIVE", taxCodeId },
+        { expenseAccountId: travelId, amount: "5" },
+      ],
+    }, actor, newId(), newId());
+    const detail = (await service.get(result.id, companyId))!;
+    expect(detail.amount).toBe("131.8500");
+    expect(detail.lines.map((l) => [l.amount, l.taxAmount, l.total]).sort()).toEqual([
+      ["10.3000", "1.5500", "11.8500"], ["100.0000", "15.0000", "115.0000"], ["5.0000", "0.0000", "5.0000"],
+    ]);
+    const journal = await prisma.journalEntryLine.findMany({ where: { journalEntryId: result.journalEntryId, journalEntry: { companyId } } });
+    expect(journal.find((l) => l.accountId === vatId)?.debit.toFixed(4)).toBe("16.5500");
+    expect(journal.find((l) => l.accountId === cashId)?.credit.toFixed(4)).toBe("131.8500");
+    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "1", taxMode: "INCLUSIVE" }] }, actor, newId(), newId()))
+      .rejects.toMatchObject({ code: "TAX_CODE_INVALID" });
+    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "1", taxMode: "INCLUSIVE", taxCodeId: newId() }] }, actor, newId(), newId()))
+      .rejects.toMatchObject({ code: "TAX_CODE_INVALID" });
     expect((await new TrialBalanceService(prisma).compute(companyId)).isBalanced).toBe(true);
   });
 
