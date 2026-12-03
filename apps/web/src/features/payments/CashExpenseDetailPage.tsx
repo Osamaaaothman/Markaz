@@ -92,7 +92,9 @@ export function CashExpenseDetailPage(): React.JSX.Element {
         />
         <Column header={t("cashExpenses.costCenter")} body={(line: CashExpenseLineDetail) => line.costCenterRef ?? "—"} />
         <Column header={t("cashExpenses.description")} body={(line: CashExpenseLineDetail) => line.description ?? "—"} />
-        <Column header={t("created.amount")} align="right" body={(line: CashExpenseLineDetail) => money(line.amount)} />
+        <Column header={t("cashExpenses.net")} align="right" body={(line: CashExpenseLineDetail) => money(line.amount)} />
+        <Column header={t("cashExpenses.tax")} align="right" body={(line: CashExpenseLineDetail) => money(line.taxAmount)} />
+        <Column header={t("cashExpenses.lineTotal")} align="right" body={(line: CashExpenseLineDetail) => money(line.total)} />
       </DataTable>
 
       <div className="erp-form__actions">

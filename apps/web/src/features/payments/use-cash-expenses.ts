@@ -1,4 +1,4 @@
-import { newId } from "@erp/shared";
+import { newId, type ExpenseTaxMode } from "@erp/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
 import { usePermissions } from "../../shared/auth/use-permissions";
@@ -24,6 +24,10 @@ export interface CashExpenseLineDetail {
   readonly expenseAccountName: string;
   readonly expenseAccountNameAr: string | null;
   readonly amount: string;
+  readonly taxMode: ExpenseTaxMode;
+  readonly taxRate: string;
+  readonly taxAmount: string;
+  readonly total: string;
   readonly costCenterRef: string | null;
   readonly description: string | null;
 }
@@ -65,6 +69,8 @@ export interface CashExpenseLinePayload {
   readonly costCenterId?: string;
   readonly expenseAccountId: string;
   readonly amount: string;
+  readonly taxMode?: ExpenseTaxMode;
+  readonly taxCodeId?: string;
   readonly costCenterRef?: string;
   readonly description?: string;
 }

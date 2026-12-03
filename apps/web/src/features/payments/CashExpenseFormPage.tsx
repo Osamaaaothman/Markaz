@@ -7,7 +7,8 @@ import { Button } from "primereact/button";
 import { Calendar } from "primereact/calendar";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
-import { Money, tafqeetAmount } from "@erp/shared";
+import { EXPENSE_TAX_MODES, Money, splitTax, tafqeetAmount, type ExpenseTaxMode, type TaxSplit } from "@erp/shared";
+import { useTaxCodes } from "../purchasing/use-invoicing";
 import { useCostCenters } from "./use-cost-centers";
 import { CostCentersDialog } from "./CostCentersDialog";
 import { normalizePaymentAmount } from "./payment-amount";
@@ -30,6 +31,8 @@ const KNOWN_ERRORS = new Set([
   "NO_OPEN_PERIOD",
   "LINES_EMPTY",
   "COST_CENTER_INVALID",
+  "TAX_CODE_INVALID",
+  "ACCOUNT_NOT_MAPPED",
 ]);
 
 // One expense line being filled in: which expense account, how much, and where it belongs (cost center).
@@ -37,6 +40,8 @@ interface CashExpenseLineDraft {
   id: string;
   expenseAccountId: string;
   amount: string;
+  taxMode: ExpenseTaxMode;
+  taxCodeId: string;
   costCenterRef: string;
   costCenterId: string;
   description: string;
@@ -46,13 +51,15 @@ const emptyLine = (): CashExpenseLineDraft => ({
   id: crypto.randomUUID(),
   expenseAccountId: "",
   amount: "",
+  taxMode: "NONE",
+  taxCodeId: "",
   costCenterRef: "",
   costCenterId: "",
   description: "",
 });
 
 const lineHasInput = (line: CashExpenseLineDraft): boolean =>
-  line.expenseAccountId !== "" || line.amount !== "" || line.costCenterRef !== "" || line.costCenterId !== "" || line.description !== "";
+  line.expenseAccountId !== "" || line.taxMode !== "NONE" || line.amount !== "" || line.costCenterRef !== "" || line.costCenterId !== "" || line.description !== "";
 
 const lineValid = (line: CashExpenseLineDraft): boolean =>
   line.expenseAccountId !== "" && DECIMAL.test(line.amount) && /[1-9]/.test(line.amount);
@@ -81,7 +88,7 @@ export function CashExpenseFormPage(): React.JSX.Element {
     (saved) => {
       setDate(saved.date);
       setCashAccountId(saved.cashAccountId);
-      setLines(saved.lines?.length ? saved.lines.map((line) => ({ ...line, costCenterId: line.costCenterId ?? "" })) : [emptyLine()]);
+      setLines(saved.lines?.length ? saved.lines.map((line) => ({ ...line, costCenterId: line.costCenterId ?? "", taxMode: line.taxMode ?? "NONE", taxCodeId: line.taxCodeId ?? "" })) : [emptyLine()]);
       setDescription(saved.description);
       setReference(saved.reference);
     },
@@ -97,10 +104,16 @@ export function CashExpenseFormPage(): React.JSX.Element {
     [expenseAccounts, i18n.language],
   );
 
-  const total = lines.reduce((sum, line) => DECIMAL.test(line.amount) ? sum.add(Money.of(line.amount, currency)) : sum, Money.zero(currency)).toDecimalString(4);
+  const { data: taxCodes = [] } = useTaxCodes(false);
+  const defaultTaxCodeId = (taxCodes.find((c) => c.treatment === "STANDARD") ?? taxCodes[0])?.id ?? "";
+  // Preview only; the server computes the same split from the same function when it posts.
+  const split = (line: CashExpenseLineDraft): TaxSplit =>
+    splitTax(DECIMAL.test(line.amount) ? line.amount : "0", taxCodes.find((c) => c.id === line.taxCodeId)?.rate ?? "0", line.taxMode, currency);
+  const sumOf = (key: keyof TaxSplit): string => lines.reduce((sum, line) => sum.add(Money.of(split(line)[key], currency)), Money.zero(currency)).toDecimalString(4);
+  const total = sumOf("gross");
   const showTotal = lines.some((l) => l.amount !== "" && DECIMAL.test(l.amount) && /[1-9]/.test(l.amount));
 
-  const valid = !cashAccountsLoading && !cashAccountsError && cashAccounts.some((a) => a.id === cashAccountId) && lines.length > 0 && lines.every((line) => lineValid(line) && (!line.costCenterId || centers.data?.some((center) => center.id === line.costCenterId && center.isActive)));
+  const valid = !cashAccountsLoading && !cashAccountsError && cashAccounts.some((a) => a.id === cashAccountId) && lines.length > 0 && lines.every((line) => lineValid(line) && (line.taxMode === "NONE" || taxCodes.some((c) => c.id === line.taxCodeId)) && (!line.costCenterId || centers.data?.some((center) => center.id === line.costCenterId && center.isActive)));
 
   const edit = (change: () => void): void => {
     change();
@@ -128,6 +141,7 @@ export function CashExpenseFormPage(): React.JSX.Element {
         lines: lines.map((l) => ({
           expenseAccountId: l.expenseAccountId,
           amount: l.amount,
+          ...(l.taxMode !== "NONE" ? { taxMode: l.taxMode, taxCodeId: l.taxCodeId } : {}),
           ...(l.costCenterId ? { costCenterId: l.costCenterId } : l.costCenterRef.trim() ? { costCenterRef: l.costCenterRef.trim() } : {}),
           ...(l.description.trim() ? { description: l.description.trim() } : {}),
         })),
@@ -237,6 +251,28 @@ export function CashExpenseFormPage(): React.JSX.Element {
                   className={line.amount !== "" && !DECIMAL.test(line.amount) ? "erp-lines__amount p-invalid" : "erp-lines__amount"}
                 />
               </LineField>
+              <LineField label={t("cashExpenses.taxMode")} hint={line.taxMode !== "NONE" && DECIMAL.test(line.amount) ? `${t("cashExpenses.net")}: ${formatMoney(split(line).net, currency)} · ${t("cashExpenses.tax")}: ${formatMoney(split(line).tax, currency)}` : undefined}>
+                <Dropdown
+                  className="erp-lines__tax"
+                  value={line.taxMode}
+                  onChange={(e) => {
+                    const taxMode = e.value as ExpenseTaxMode;
+                    replaceLine({ ...line, taxMode, taxCodeId: taxMode === "NONE" ? "" : line.taxCodeId || defaultTaxCodeId });
+                  }}
+                  options={EXPENSE_TAX_MODES.map((mode) => ({ value: mode, label: t(`cashExpenses.taxModes.${mode}`) }))}
+                />
+              </LineField>
+              {line.taxMode !== "NONE" ? (
+                <LineField label={t("cashExpenses.taxCode")}>
+                  <Dropdown
+                    className="erp-lines__tax-code"
+                    value={line.taxCodeId || null}
+                    onChange={(e) => replaceLine({ ...line, taxCodeId: (e.value as string | null) ?? "" })}
+                    options={taxCodes.map((c) => ({ value: c.id, label: `${c.code} — ${localizedName(c, i18n.language)}` }))}
+                    placeholder={t("cashExpenses.pickTaxCode")}
+                  />
+                </LineField>
+              ) : null}
               <LineField label={t("cashExpenses.description")}>
                 <InputText
                   value={line.description}
@@ -261,6 +297,12 @@ export function CashExpenseFormPage(): React.JSX.Element {
 
         {showTotal ? (
           <div className="erp-lines__totals">
+            <span>
+              {t("cashExpenses.net")}: <strong>{formatMoney(sumOf("net"), currency)}</strong>
+            </span>
+            <span>
+              {t("cashExpenses.tax")}: <strong>{formatMoney(sumOf("tax"), currency)}</strong>
+            </span>
             <span>
               {t("cashExpenses.total")}: <strong>{formatMoney(total, currency)}</strong>
             </span>

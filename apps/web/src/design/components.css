@@ -856,6 +856,8 @@ html body .erp-table .p-datatable-emptymessage > td {
 /* Labelled line rows align from the top, so a hint or warning under one field only makes the row
    taller instead of pushing the other fields up and down. The delete button skips the label height. */
 .erp-lines__row:has(> .erp-line-field) { align-items: flex-start; }
+.erp-lines__row > .erp-line-field:has(.erp-lines__tax) { flex: 1 1 15rem; }
+.erp-lines__row > .erp-line-field:has(.erp-lines__tax-code) { flex: 1 1 14rem; }
 .erp-lines__row:has(> .erp-line-field) .erp-line-field__label { line-height: 1.6; }
 .erp-lines__row:has(> .erp-line-field) > .p-button { margin-block-start: calc(0.8rem * 1.6 + 0.35rem); }
 
