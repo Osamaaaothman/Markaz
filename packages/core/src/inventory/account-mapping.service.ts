@@ -16,6 +16,8 @@ export const ACCOUNT_MAPPING_KEYS = [
   "ACCOUNTS_PAYABLE",
   "VAT_INPUT",
   "PURCHASE_PRICE_VARIANCE",
+  // Charges the bank takes on a transfer; their VAT goes to VAT_INPUT.
+  "BANK_FEES_EXPENSE",
   // M6 sales: receivable, revenue, output VAT and cost of goods sold.
   "ACCOUNTS_RECEIVABLE",
   "SALES_REVENUE",

@@ -30,7 +30,8 @@ export class PaymentError extends Error {
       | "NO_OPEN_PERIOD"
       | "NOT_FOUND"
       | "ALREADY_VOIDED"
-      | "INSUFFICIENT_BALANCE",
+      | "INSUFFICIENT_BALANCE"
+      | "BANK_FEE_INVALID",
     message: string,
   ) {
     super(message);
@@ -55,6 +56,9 @@ export interface CreatePaymentInput {
   readonly reference?: string | undefined;
   readonly notes?: string | undefined;
   readonly allocations: readonly PaymentAllocationInput[];
+  // Supplier payments by bank transfer only: the charge and the VAT on it, on top of amount.
+  readonly bankFee?: string | undefined;
+  readonly bankFeeTax?: string | undefined;
 }
 
 export interface PaymentActor {
@@ -103,6 +107,8 @@ export interface PaymentDetail extends PaymentSummary {
   readonly cashAccountName: string;
   readonly cashAccountNameAr: string | null;
   readonly notes: string | null;
+  readonly bankFee: string;
+  readonly bankFeeTax: string;
   readonly journalEntryId: string;
   readonly allocations: readonly PaymentAllocationView[];
   // What was not set against any invoice: it stays on account for the party.
@@ -237,6 +243,15 @@ export class PaymentService {
       }
       if (controlId === cash.id) throw new PaymentError("COUNTER_ACCOUNT_INVALID", "The two accounts must be different");
 
+      const bankFee = new Prisma.Decimal(input.bankFee ?? 0);
+      const bankFeeTax = new Prisma.Decimal(input.bankFeeTax ?? 0);
+      if (bankFee.isNegative() || bankFeeTax.isNegative() || bankFeeTax.greaterThan(bankFee)) {
+        throw new PaymentError("BANK_FEE_INVALID", "The VAT on a bank fee cannot exceed the fee");
+      }
+      if (!bankFee.isZero() && (input.direction !== "PAYMENT" || input.method !== "BANK_TRANSFER")) {
+        throw new PaymentError("BANK_FEE_INVALID", "A bank fee applies only to a payment made by bank transfer");
+      }
+
       // ── allocations: each invoice is the party's, and owes at least what is allocated to it ──
       const ids = input.allocations.map((a) => a.invoiceId);
       if (new Set(ids).size !== ids.length) throw new PaymentError("DUPLICATE_ALLOCATION", "An invoice appears twice in the allocations");
@@ -266,6 +281,14 @@ export class PaymentService {
               { accountId: controlId, debit: amount.toFixed(4), description: "Payment voucher" },
               { accountId: cash.id, credit: amount.toFixed(4), description: "Payment voucher" },
             ];
+      // A separate bank line, as it appears on the bank statement.
+      if (!bankFee.isZero()) {
+        journalLines.push({ accountId: await this.accountMappings.resolve(tx, actor.companyId, "BANK_FEES_EXPENSE"), debit: bankFee.toFixed(4), description: "Bank transfer fee" });
+        if (!bankFeeTax.isZero()) {
+          journalLines.push({ accountId: await this.accountMappings.resolve(tx, actor.companyId, "VAT_INPUT"), debit: bankFeeTax.toFixed(4), description: "Input VAT on bank fee" });
+        }
+        journalLines.push({ accountId: cash.id, credit: bankFee.plus(bankFeeTax).toFixed(4), description: "Bank transfer fee" });
+      }
 
       const paymentId = newId();
       const posting = await this.engine.postEntry(
@@ -303,6 +326,8 @@ export class PaymentService {
           counterAccountId: controlId,
           paymentDate: input.paymentDate,
           amount,
+          bankFee,
+          bankFeeTax,
           currency,
           cashAccountId: cash.id,
           method: input.method,
@@ -363,6 +388,8 @@ export class PaymentService {
       cashAccountName: p.cashAccount.name,
       cashAccountNameAr: p.cashAccount.nameAr,
       notes: p.notes,
+      bankFee: p.bankFee.toFixed(4),
+      bankFeeTax: p.bankFeeTax.toFixed(4),
       journalEntryId: p.journalEntryId,
       allocations: p.allocations.flatMap((a) => {
         const invoice = a.salesInvoice ?? a.supplierInvoice;
@@ -436,6 +463,8 @@ export class PaymentService {
           counterAccountId: original.counterAccountId,
           paymentDate: input.reversalDate,
           amount,
+          bankFee: original.bankFee,
+          bankFeeTax: original.bankFeeTax,
           currency: original.currency,
           cashAccountId: original.cashAccountId,
           method: original.method,
