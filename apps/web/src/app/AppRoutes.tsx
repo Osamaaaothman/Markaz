@@ -2,6 +2,10 @@ import { lazy, Suspense } from "react";
 import { PageSkeleton } from "../shared/ui/PageSkeleton";
 import { SplashGate } from "../shared/ui/SplashGate";
 import { Navigate, Route, Routes } from "react-router-dom";
+const PosPage = lazy(() => import("../features/pos/PosPage").then((module) => ({ default: module.PosPage })));
+const PosAdminPage = lazy(() => import("../features/pos/PosAdminPage").then((module) => ({ default: module.PosAdminPage })));
+const PublicReceiptPage = lazy(() => import("../features/pos/PublicPages").then((module) => ({ default: module.PublicReceiptPage })));
+const CustomerDisplayPage = lazy(() => import("../features/pos/PublicPages").then((module) => ({ default: module.CustomerDisplayPage })));
 const DraftsPage = lazy(() => import("../features/documents/DraftsPage").then((module) => ({ default: module.DraftsPage })));
 const LoginPage = lazy(() => import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })));
 const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })));
@@ -104,8 +108,16 @@ export function AppRoutes(): React.JSX.Element {
   return (
     <Suspense fallback={<PageSkeleton />}><Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/receipts/:token" element={<PublicReceiptPage />} />
       <Route element={<ProtectedRoute />}>
+        <Route element={<RequirePermission anyOf={permissionsFor("/pos")} />}>
+          <Route path="/pos" element={<PosPage />} />
+          <Route path="/pos/display" element={<CustomerDisplayPage />} />
+        </Route>
         <Route element={<AppShell />}>
+          <Route element={<RequirePermission anyOf={permissionsFor("/pos-setup")} />}>
+            <Route path="/pos-setup" element={<PosAdminPage />} />
+          </Route>
           <Route index element={<DashboardPage />} />
           <Route path="/design-system" element={<DesignSystemPage />} />
           <Route path="/documents/drafts" element={<DraftsPage />} />
