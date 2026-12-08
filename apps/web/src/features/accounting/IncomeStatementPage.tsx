@@ -1,3 +1,4 @@
+import { AccountDrillLink } from "./AccountDrillLink";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Calendar } from "primereact/calendar";
@@ -146,7 +147,7 @@ function IncomeStatementTable({
         body={(line: IncomeStatementLine) => (
           <span className="erp-table__account">
             <span className="erp-table__account-code">{line.accountCode}</span>
-            <span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span>
+            <AccountDrillLink accountId={line.accountId}><span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span></AccountDrillLink>
           </span>
         )}
       />

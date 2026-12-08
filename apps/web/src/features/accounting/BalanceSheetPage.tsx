@@ -1,3 +1,4 @@
+import { AccountDrillLink } from "./AccountDrillLink";
 import { useTranslation } from "react-i18next";
 import { DataTable } from "primereact/datatable";
 import { Column } from "primereact/column";
@@ -136,7 +137,7 @@ function BalanceSheetTable({
         body={(line: BalanceSheetLine) => (
           <span className="erp-table__account">
             {line.accountCode ? <span className="erp-table__account-code">{line.accountCode}</span> : null}
-            <span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span>
+            <AccountDrillLink accountId={line.accountId}><span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span></AccountDrillLink>
           </span>
         )}
       />

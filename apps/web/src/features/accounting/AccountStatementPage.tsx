@@ -17,6 +17,11 @@ import { useChartOfAccounts } from "./use-chart-of-accounts";
 import { useFiscalPeriods } from "./use-fiscal-periods";
 import { useLedger, type LedgerStatementLine } from "./use-ledger";
 
+// A drill-down link carries calendar dates as YYYY-MM-DD; they are read as local midnight, like the pickers.
+function dateParam(value: string | null): Date | null {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : null;
+}
+
 export function AccountStatementPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { data: currentUser } = useCurrentUser();
@@ -27,7 +32,10 @@ export function AccountStatementPage(): React.JSX.Element {
   // The chart of accounts links here with ?account=<id>, so the statement opens already on that account.
   const [searchParams] = useSearchParams();
   const [accountId, setAccountId] = useState(searchParams.get("account") ?? "");
-  const [range, setRange] = useState<{ from: Date | null; to: Date | null }>({ from: null, to: null });
+  const [range, setRange] = useState<{ from: Date | null; to: Date | null }>(() => ({
+    from: dateParam(searchParams.get("from")),
+    to: dateParam(searchParams.get("to")),
+  }));
 
   // Same default as the income statement: the whole fiscal calendar, adjustable.
   const defaultRange = useMemo(() => {

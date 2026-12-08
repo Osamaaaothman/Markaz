@@ -90,3 +90,4 @@ export * from "./fixed-assets/index.js";
 export * from "./banking/statement-parsers.js";
 export * from "./banking/bank-reconciliation.service.js";
 export * from "./sales/credit-control.js";
+export * from "./search/global-search.service.js";

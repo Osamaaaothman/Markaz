@@ -1460,7 +1460,8 @@
     "sections": {
       "pages": "Screens",
       "create": "Create",
-      "settings": "Settings"
+      "settings": "Settings",
+      "records": "Records"
     },
     "collapseSidebar": "Collapse menu",
     "expandSidebar": "Expand menu",
@@ -1470,7 +1471,19 @@
     "breadcrumb": "You are here",
     "toggleTheme": "Switch light / dark",
     "designSystem": "Design system",
-    "pendingCount": "{{count}} waiting for action"
+    "pendingCount": "{{count}} waiting for action",
+    "recordKinds": {
+      "party": "Customer / supplier",
+      "item": "Item",
+      "account": "Account",
+      "quotation": "Quotation",
+      "sales_order": "Sales order",
+      "sales_invoice": "Sales invoice",
+      "purchase_order": "Purchase order",
+      "supplier_invoice": "Supplier invoice",
+      "payment": "Payment",
+      "journal_entry": "Journal entry"
+    }
   },
   "authHero": {
     "titleA": "Your books,",
