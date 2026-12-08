@@ -63,7 +63,7 @@ export interface DepreciationRunDetail extends DepreciationRunSummary {
 }
 
 interface Computed {
-  readonly asset: Prisma.FixedAssetGetPayload<{ include: { category: true } }>;
+  readonly asset: Prisma.FixedAssetGetPayload<{ include: { category: true; usage: true } }>;
   readonly fromDate: Date;
   readonly toDate: Date;
   readonly days: number;
@@ -238,6 +238,10 @@ export class DepreciationRunService {
             throw new FixedAssetError("RUN_HAS_DISPOSED_ASSET", `Asset ${asset.number} has changed since this run; it cannot be reversed`);
           }
         }
+        const changed = await tx.fixedAssetEvent.findFirst({
+          where: { companyId: actor.companyId, OR: run.lines.map((l) => ({ assetId: l.assetId, effectiveDate: { gt: l.fromDate } })) },
+        });
+        if (changed) throw new FixedAssetError("RUN_HAS_ASSET_CHANGE", "An asset in this run was changed afterwards, on the strength of it; the run cannot be reversed");
         const period = await findOpenFiscalPeriod(tx, actor.companyId, run.runDate);
         if (!period) throw new FixedAssetError("NO_OPEN_PERIOD", "The run's month is no longer open, so it cannot be reversed");
         const original = await tx.journalEntryLine.findMany({ where: { journalEntryId: run.journalEntryId }, orderBy: { lineNumber: "asc" } });
@@ -310,8 +314,8 @@ export class DepreciationRunService {
 
   private candidates(db: TransactionClient | PrismaClient, companyId: string, runDate: Date) {
     return db.fixedAsset.findMany({
-      where: { companyId, status: "ACTIVE", category: { isDepreciable: true }, inServiceDate: { lte: runDate }, capitalizationJournalEntryId: { not: null } },
-      include: { category: true },
+      where: { companyId, status: "ACTIVE", category: { isDepreciable: true }, inServiceDate: { lte: runDate }, capitalizationJournalEntryId: { not: null }, pausedFrom: null },
+      include: { category: true, usage: true },
       orderBy: { number: "asc" },
     });
   }

@@ -51,6 +51,8 @@ export const FIXED_ASSET_CLASSES: readonly ClassSpec[] = [
 const MAPPING_SPECS: readonly { readonly key: AccountMappingKey; readonly account: AccountSpec }[] = [
   { key: "FIXED_ASSET_DISPOSAL_LOSS", account: { code: "4910203", parentCode: "49102", name: "Loss on Disposal of Fixed Assets", nameAr: "خسائر استبعاد الأصول الثابتة", type: "EXPENSE", isContra: false } },
   { key: "FIXED_ASSET_DISPOSAL_GAIN", account: { code: "4910103", parentCode: "49101", name: "Gain on Disposal of Fixed Assets", nameAr: "أرباح استبعاد الأصول الثابتة", type: "REVENUE", isContra: false } },
+  { key: "FIXED_ASSET_IMPAIRMENT_LOSS", account: { code: "4910204", parentCode: "49102", name: "Impairment Loss on Fixed Assets", nameAr: "خسائر انخفاض قيمة الأصول الثابتة", type: "EXPENSE", isContra: false } },
+  { key: "FIXED_ASSET_SALE_CLEARING", account: { code: "1112002", parentCode: "11120", name: "Fixed Asset Sale Clearing", nameAr: "حساب وسيط بيع الأصول الثابتة", type: "ASSET", isContra: false } },
   { key: "OPENING_BALANCE_EQUITY", account: { code: "3510102", parentCode: "35101", name: "Opening Balance Equity", nameAr: "حقوق ملكية الأرصدة الافتتاحية", type: "EQUITY", isContra: false } },
 ];
 

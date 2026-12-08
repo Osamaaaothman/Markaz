@@ -4,7 +4,7 @@ import type { IAccountingEngine, IAuditLogger, JournalLineInput, TransactionClie
 import { companyCurrency } from "../accounting/company-currency.util.js";
 import { findOpenFiscalPeriod } from "../accounting/fiscal-period.util.js";
 import type { AccountMappingService } from "../inventory/account-mapping.service.js";
-import { depreciationWindow, projectedSchedule, type ScheduleRow } from "./depreciation.js";
+import { depreciationWindow, projectedSchedule, type DepreciationMethod, type ScheduleRow } from "./depreciation.js";
 import {
   FixedAssetError,
   ZERO,
@@ -36,6 +36,11 @@ export interface FixedAssetDetailsInput {
   readonly location?: string | null;
   readonly serialNumber?: string | null;
   readonly barcode?: string | null;
+  readonly depreciationMethod?: DepreciationMethod;
+  readonly decliningRatePercent?: string | null;
+  readonly switchToStraightLine?: boolean;
+  readonly expectedUnits?: string | null;
+  readonly quantity?: number;
 }
 
 export interface OpeningAssetInput extends FixedAssetDetailsInput {
@@ -128,6 +133,8 @@ export interface FixedAssetDetail extends FixedAssetSummary {
     readonly disposalDate: string;
     readonly disposalType: string;
     readonly gainLoss: string;
+    readonly proceeds: string;
+    readonly salesInvoiceId: string | null;
     readonly finalDepreciationAmount: string;
     readonly reason: string;
     readonly journalEntryId: string;
@@ -158,6 +165,12 @@ export interface FixedAssetDetail extends FixedAssetSummary {
     readonly toCostCenter: string | null;
     readonly reason: string | null;
   }[];
+  readonly quantity: number;
+  readonly pausedFrom: string | null;
+  readonly decliningRatePercent: string | null;
+  readonly expectedUnits: string | null;
+  readonly events: readonly { readonly id: string; readonly type: string; readonly effectiveDate: string; readonly costDelta: string; readonly accumulatedDelta: string; readonly note: string | null; readonly journalEntryId: string | null }[];
+  readonly usage: readonly { readonly date: string; readonly units: string }[];
   readonly version: number;
 }
 
@@ -178,6 +191,7 @@ export interface AssetFromSupplierInvoiceInput {
   readonly cost: Prisma.Decimal;
   readonly currency: string;
   readonly journalEntryId: string;
+  readonly quantity?: Prisma.Decimal;
 }
 
 // Called by purchasing inside the supplier invoice's own transaction, after the invoice entry (which already debited the
@@ -209,6 +223,8 @@ export async function registerAssetFromSupplierInvoice(tx: TransactionClient, in
       currency: input.currency,
       supplierPartyId: input.supplierPartyId,
       sourceType: "SUPPLIER_INVOICE",
+      // Several units on one line stay one asset; "split" separates them with the cost shared exactly.
+      quantity: input.quantity?.isInteger() && input.quantity.greaterThan(1) ? input.quantity.toNumber() : 1,
       supplierInvoiceLineId: input.supplierInvoiceLineId,
       capitalizationJournalEntryId: input.journalEntryId,
       capitalizedAt: new Date(),
@@ -286,7 +302,9 @@ export class FixedAssetService {
         supplier: { select: { id: true, ref: true, name: true } },
         sourceAccount: { select: { id: true, code: true, name: true, nameAr: true } },
         supplierInvoiceLine: { select: { supplierInvoiceId: true } },
-        disposal: true,
+        disposals: { where: { reversedAt: null } },
+        events: { orderBy: [{ effectiveDate: "asc" }, { createdAt: "asc" }] },
+        usage: { orderBy: { usageDate: "asc" } },
         depreciationLines: { include: { run: { select: { id: true, number: true, periodYear: true, periodMonth: true, status: true, journalEntryId: true } } }, orderBy: { fromDate: "asc" } },
         transfers: { orderBy: [{ transferDate: "asc" }, { createdAt: "asc" }] },
       },
@@ -319,16 +337,24 @@ export class FixedAssetService {
       capitalizationJournalEntryId: row.capitalizationJournalEntryId,
       capitalizedAt: row.capitalizedAt?.toISOString() ?? null,
       supplierInvoiceId: row.supplierInvoiceLine?.supplierInvoiceId ?? null,
-      disposal: row.disposal
+      quantity: row.quantity,
+      pausedFrom: day(row.pausedFrom),
+      decliningRatePercent: row.decliningRatePercent?.toFixed(4) ?? null,
+      expectedUnits: row.expectedUnits?.toFixed(4) ?? null,
+      events: row.events.map((e) => ({ id: e.id, type: e.eventType, effectiveDate: day(e.effectiveDate)!, costDelta: money(e.costDelta), accumulatedDelta: money(e.accumulatedDelta), note: e.note, journalEntryId: e.journalEntryId })),
+      usage: row.usage.map((u) => ({ date: day(u.usageDate)!, units: u.units.toFixed(4) })),
+      disposal: row.disposals[0]
         ? {
-            id: row.disposal.id,
-            number: row.disposal.number,
-            disposalDate: day(row.disposal.disposalDate)!,
-            disposalType: row.disposal.disposalType,
-            gainLoss: money(row.disposal.gainLoss),
-            finalDepreciationAmount: money(row.disposal.finalDepreciationAmount),
-            reason: row.disposal.reason,
-            journalEntryId: row.disposal.journalEntryId,
+            id: row.disposals[0].id,
+            number: row.disposals[0].number,
+            disposalDate: day(row.disposals[0].disposalDate)!,
+            disposalType: row.disposals[0].disposalType,
+            gainLoss: money(row.disposals[0].gainLoss),
+            proceeds: money(row.disposals[0].proceeds),
+            salesInvoiceId: row.disposals[0].salesInvoiceId,
+            finalDepreciationAmount: money(row.disposals[0].finalDepreciationAmount),
+            reason: row.disposals[0].reason,
+            journalEntryId: row.disposals[0].journalEntryId,
           }
         : null,
       depreciationHistory: row.depreciationLines
@@ -629,7 +655,11 @@ export class FixedAssetService {
         acquisitionCost: cost,
         residualValue: residual,
         usefulLifeMonths,
-        depreciationMethod: category.depreciationMethod,
+        depreciationMethod: category.isDepreciable ? (input.depreciationMethod ?? (category.depreciationMethod as DepreciationMethod)) : "STRAIGHT_LINE",
+        decliningRatePercent: input.depreciationMethod === "DECLINING_BALANCE" && input.decliningRatePercent ? new Prisma.Decimal(input.decliningRatePercent) : null,
+        switchToStraightLine: input.switchToStraightLine ?? true,
+        expectedUnits: input.depreciationMethod === "UNITS_OF_PRODUCTION" && input.expectedUnits ? new Prisma.Decimal(input.expectedUnits) : null,
+        quantity: input.quantity ?? 1,
         openingAccumulatedDepreciation: ZERO,
         openingAsOfDate: null as Date | null,
         currency,

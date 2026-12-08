@@ -755,7 +755,9 @@
         "FIXED_ASSET_DISPOSAL_LOSS": "Loss on disposal of fixed assets",
         "FIXED_ASSET_DISPOSAL_GAIN": "Gain on disposal of fixed assets",
         "OPENING_BALANCE_EQUITY": "Opening balance equity",
-        "BANK_FEES_EXPENSE": "Bank fees expense"
+        "BANK_FEES_EXPENSE": "Bank fees expense",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Fixed asset impairment loss",
+        "FIXED_ASSET_SALE_CLEARING": "Fixed asset sale clearing"
       },
       "keyHints": {
         "CUSTOMER_LEDGER_PARENT": "An asset folder, not a postable account. Individual customer accounts are created under it.",
@@ -3450,7 +3452,17 @@
       "DISPOSAL_BEFORE_DEPRECIATED": "Depreciation is already posted past this date. Reverse that run first or choose a later date.",
       "DISPOSAL_BEFORE_ACQUISITION": "The disposal date cannot be before the asset entered the ledger.",
       "NOTHING_CHANGED": "The transfer changes nothing.",
-      "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping."
+      "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping.",
+      "METHOD_INPUT_REQUIRED": "Enter the declining rate or the expected units for this method.",
+      "NOT_DEPRECIATED_TO_DATE": "Post depreciation up to the month before the effective date first.",
+      "EFFECTIVE_NOT_MONTH_START": "A change takes effect on the first day of a month.",
+      "RUN_HAS_ASSET_CHANGE": "An asset in this run was changed afterwards, so the run cannot be reversed.",
+      "ASSET_PAUSED": "Resume depreciation on this asset first.",
+      "ASSET_NOT_PAUSED": "This asset is not paused.",
+      "AMOUNT_INVALID": "The amount must be above zero and within the book value.",
+      "SPLIT_QUANTITY_INVALID": "Split at least one unit and keep at least one.",
+      "NOT_UNITS_METHOD": "This asset is not depreciated by units.",
+      "SALE_REVERSAL_BLOCKED": "The month of the asset sale is closed."
     },
     "setup": {
       "bannerTitle": "Fixed assets is not fully set up yet",
@@ -3494,7 +3506,58 @@
         "STOPPED_REVERSED": "stopped: the run was reversed, post it by hand",
         "FAILED": "failed"
       }
-    }
+    },
+    "actions": {
+      "sell": "Sell",
+      "addCost": "Add cost",
+      "estimate": "Change estimate",
+      "impair": "Impairment",
+      "pause": "Pause",
+      "resume": "Resume",
+      "split": "Split units",
+      "usage": "Record usage",
+      "effectiveDate": "Effective from (first day of a month)",
+      "amount": "Amount",
+      "paidFrom": "Paid from",
+      "remainingMonths": "Remaining life in months (optional)",
+      "residual": "New residual value (optional)",
+      "note": "Note",
+      "mode": "After the pause",
+      "EXTEND": "Extend the life by the paused months",
+      "SPREAD": "Keep the end date",
+      "quantity": "Units to separate",
+      "usageDate": "Usage date",
+      "units": "Units used",
+      "customer": "Customer",
+      "saleDate": "Sale date",
+      "price": "Price before VAT",
+      "taxCode": "Tax code",
+      "sellHint": "Issues a tax invoice and takes the asset off the register in one step.",
+      "confirm": "Post",
+      "history": "Changes",
+      "pausedFrom": "Depreciation paused from {{date}}",
+      "viewInvoice": "View sales invoice",
+      "types": {
+        "ADDITION": "Cost added",
+        "ESTIMATE": "Estimate changed",
+        "IMPAIRMENT": "Impairment",
+        "PAUSE": "Paused",
+        "RESUME": "Resumed",
+        "SPLIT_OUT": "Units separated",
+        "SPLIT_IN": "Separated from"
+      }
+    },
+    "method": {
+      "label": "Method",
+      "STRAIGHT_LINE": "Straight line, by the day",
+      "DECLINING_BALANCE": "Declining balance",
+      "UNITS_OF_PRODUCTION": "Units of production",
+      "rate": "Yearly rate %",
+      "switch": "Switch to straight line when higher",
+      "expected": "Expected lifetime units",
+      "quantity": "Quantity of units"
+    },
+    "disposalTypes_SALE": "Sold"
   },
   "ai": {
     "panel": {

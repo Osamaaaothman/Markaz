@@ -27,7 +27,7 @@ function account(id, code, parentId, isPostable = false, type = "ASSET") {
 }
 
 test("the template is what the rules were measured on (guards the fixture)", () => {
-  assert.equal(chart.length, 297); // 278 from the guide + 19 fixed-asset accounts
+  assert.equal(chart.length, 299); // 278 from the guide + 19 fixed-asset accounts
   assert.ok(chart.some((a) => a.code === "11108" && a.parentId === "11"));
 });
 

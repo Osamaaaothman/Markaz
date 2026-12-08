@@ -8,3 +8,5 @@ export * from "./disposal.service.js";
 export * from "./fixed-asset-setup.service.js";
 export * from "./fixed-asset-reports.service.js";
 export * from "./depreciation-automation.service.js";
+export * from "./asset-change.service.js";
+export * from "./asset-sale.service.js";

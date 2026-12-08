@@ -2449,7 +2449,16 @@ model FixedAsset {
   location                       String?
   serialNumber                   String?   @map("serial_number")
   barcode                        String?
-  sourceType                     String    @default("MANUAL") @map("source_type") // MANUAL | OPENING | SUPPLIER_INVOICE
+  sourceType                     String    @default("MANUAL") @map("source_type") // MANUAL | OPENING | SUPPLIER_INVOICE | SPLIT
+  quantity                       Int       @default(1)
+  basisAccumulated               Decimal?  @map("basis_accumulated") @db.Decimal(19, 4)
+  basisAsOfDate                  DateTime? @map("basis_as_of_date") @db.Date
+  endDateOverride                DateTime? @map("end_date_override") @db.Date
+  pausedFrom                     DateTime? @map("paused_from") @db.Date
+  registerFrom                   DateTime? @map("register_from") @db.Date
+  decliningRatePercent           Decimal?  @map("declining_rate_percent") @db.Decimal(7, 4)
+  switchToStraightLine           Boolean   @default(true) @map("switch_to_straight_line")
+  expectedUnits                  Decimal?  @map("expected_units") @db.Decimal(19, 4)
   sourceAccountId                String?   @map("source_account_id")
   supplierInvoiceLineId          String?   @unique @map("supplier_invoice_line_id")
   capitalizationJournalEntryId   String?   @map("capitalization_journal_entry_id")
@@ -2469,7 +2478,9 @@ model FixedAsset {
   supplierInvoiceLine        SupplierInvoiceLine?  @relation(fields: [supplierInvoiceLineId], references: [id], onDelete: Restrict)
   capitalizationJournalEntry JournalEntry?         @relation("FixedAssetCapitalization", fields: [capitalizationJournalEntryId], references: [id])
   depreciationLines          DepreciationRunLine[]
-  disposal                   FixedAssetDisposal?
+  disposals                  FixedAssetDisposal[]
+  events                     FixedAssetEvent[]
+  usage                      FixedAssetUsage[]
   transfers                  FixedAssetTransfer[]
 
   @@unique([companyId, number])
@@ -2541,7 +2552,13 @@ model FixedAssetDisposal {
   id                      String   @id
   companyId               String   @map("company_id")
   number                  String
-  assetId                 String   @unique @map("asset_id")
+  assetId                 String   @map("asset_id")
+  proceeds                Decimal  @default(0) @db.Decimal(19, 4)
+  salesInvoiceId          String?  @unique @map("sales_invoice_id")
+  previousStatus          String   @default("ACTIVE") @map("previous_status")
+  previousDepreciatedThrough DateTime? @map("previous_depreciated_through") @db.Date
+  reversalJournalEntryId  String?  @map("reversal_journal_entry_id")
+  reversedAt              DateTime? @map("reversed_at")
   disposalDate            DateTime @map("disposal_date") @db.Date
   disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF
   costAtDisposal          Decimal  @map("cost_at_disposal") @db.Decimal(19, 4)
@@ -2986,4 +3003,36 @@ model DepreciationJobLog {
 
   @@unique([companyId, periodYear, periodMonth, outcome], map: "depreciation_job_logs_once_key")
   @@map("depreciation_job_logs")
+}
+
+model FixedAssetEvent {
+  id               String   @id
+  companyId        String   @map("company_id")
+  assetId          String   @map("asset_id")
+  eventType        String   @map("event_type")
+  effectiveDate    DateTime @map("effective_date") @db.Date
+  costDelta        Decimal  @default(0) @map("cost_delta") @db.Decimal(19, 4)
+  accumulatedDelta Decimal  @default(0) @map("accumulated_delta") @db.Decimal(19, 4)
+  journalEntryId   String?  @map("journal_entry_id")
+  note             String?
+  actorId          String   @map("actor_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  asset            FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, assetId])
+  @@map("fixed_asset_events")
+}
+
+model FixedAssetUsage {
+  id        String   @id
+  companyId String   @map("company_id")
+  assetId   String   @map("asset_id")
+  usageDate DateTime @map("usage_date") @db.Date
+  units     Decimal  @db.Decimal(19, 4)
+  actorId   String   @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  asset     FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([assetId, usageDate])
+  @@map("fixed_asset_usage")
 }

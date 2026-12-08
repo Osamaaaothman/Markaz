@@ -731,6 +731,18 @@
    "parentCode": "11120"
   },
   {
+   "code": "1112002",
+   "level": 4,
+   "name": "Fixed Asset Sale Clearing",
+   "nameAr": "حساب وسيط بيع الأصول الثابتة",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "11120",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
    "code": "11121",
    "level": 3,
    "name": "LC Control Account",
@@ -2534,6 +2546,18 @@
    "level": 4,
    "name": "Loss on Disposal of Fixed Assets",
    "nameAr": "خسائر استبعاد الأصول الثابتة",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "49102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "4910204",
+   "level": 4,
+   "name": "Impairment Loss on Fixed Assets",
+   "nameAr": "خسائر انخفاض قيمة الأصول الثابتة",
    "type": "EXPENSE",
    "normalBalance": "DEBIT",
    "isPostable": true,

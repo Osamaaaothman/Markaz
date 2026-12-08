@@ -4,6 +4,8 @@ import { SalesInvoiceIssueGuard } from "../compliance/sales-invoice-issue.guard.
 import { ComplianceModule } from "../compliance/compliance.module.js";
 import {
   AccountMappingService,
+  FixedAssetDisposalService,
+  SalesError,
   GoodsDeliveryNoteService,
   PrismaAccountingEngine,
   PrismaNumberingService,
@@ -52,8 +54,19 @@ import { EMAIL_TRANSPORT, MailModule } from "../notifications/mail.module.js";
     },
     {
       provide: SalesInvoiceService,
-      useFactory: (prisma: PrismaService, engine: IAccountingEngine, audit: IAuditLogger, guard: SalesInvoiceIssueGuard) =>
-        new SalesInvoiceService(prisma, engine, new AccountMappingService(prisma, audit), audit, guard.validate, guard.validateVoid),
+      useFactory: (prisma: PrismaService, engine: IAccountingEngine, audit: IAuditLogger, guard: SalesInvoiceIssueGuard) => {
+        const mappings = new AccountMappingService(prisma, audit);
+        const assetSales = new FixedAssetDisposalService(prisma, engine, mappings, audit);
+        return new SalesInvoiceService(prisma, engine, mappings, audit, guard.validate, guard.validateVoid, {
+          // REVIEW: returning a sold asset by credit note is refused; the asset and the invoice would stop agreeing.
+          beforeCreditNote: async (tx, companyId, salesInvoiceId) => {
+            if (await tx.fixedAssetDisposal.findFirst({ where: { companyId, salesInvoiceId, reversedAt: null } })) {
+              throw new SalesError("INVALID_RETURN", "This invoice sold a fixed asset; it cannot be returned by credit note");
+            }
+          },
+          afterVoid: (tx, salesInvoiceId, actor, correlationId) => assetSales.reverseSale(tx, salesInvoiceId, actor, correlationId),
+        });
+      },
       inject: [PrismaService, SALES_ENGINE, AUDIT_LOGGER, SalesInvoiceIssueGuard],
     },
     SalesInvoicePdfService,

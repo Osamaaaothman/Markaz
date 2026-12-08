@@ -47,7 +47,7 @@ export const ACCOUNT_MAPPING_KEYS = [
   // takes the book value of an asset brought in with its opening balance. Optional: only needed once those happen.
   "FIXED_ASSET_DISPOSAL_LOSS",
   // The gain when an asset is sold for more than its book value.
-  "FIXED_ASSET_DISPOSAL_GAIN",
+  "FIXED_ASSET_DISPOSAL_GAIN", "FIXED_ASSET_IMPAIRMENT_LOSS", "FIXED_ASSET_SALE_CLEARING",
   "OPENING_BALANCE_EQUITY",
 ] as const;
 export type AccountMappingKey = (typeof ACCOUNT_MAPPING_KEYS)[number];

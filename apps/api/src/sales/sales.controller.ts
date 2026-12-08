@@ -86,7 +86,7 @@ function sellerAddressOf(company: { streetName: string | null; additionalStreetN
 
 // Maps a sales rule that failed to an HTTP status. The body carries the rule's own code (and the
 // line it is about) so the screen can say exactly what went wrong; the error filter passes it through.
-async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
+export async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
