@@ -209,7 +209,7 @@ export class SalesController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<SalesOrderCreated> {
-    return mapSalesErrors(this.orders.createFromQuotation(id, dto.orderDate ? new Date(dto.orderDate) : new Date(), actor, correlationId, dto.lines));
+    return mapSalesErrors(this.orders.createFromQuotation(id, dto.orderDate ? new Date(dto.orderDate) : new Date(), actor, correlationId, dto.lines, dto.creditOverrideReason));
   }
 
   @Post("quotations/:id/reject")
@@ -325,7 +325,7 @@ export class SalesController {
   createOrder(@Body() dto: CreateSalesOrderDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @OptionalIdempotencyKey() submissionKey?: string): Promise<SalesOrderCreated> {
     return mapSalesErrors(
       this.orders.create(
-        { customerId: dto.customerId, orderDate: new Date(dto.orderDate), ...(dto.notes !== undefined ? { notes: dto.notes } : {}), lines: dto.lines },
+        { customerId: dto.customerId, orderDate: new Date(dto.orderDate), ...(dto.notes !== undefined ? { notes: dto.notes } : {}), lines: dto.lines, creditOverrideReason: dto.creditOverrideReason },
         actor,
         correlationId,
         submissionKey,
@@ -477,6 +477,7 @@ export class SalesController {
           ...(dto.egsUnitId !== undefined ? { egsUnitId: dto.egsUnitId } : {}),
           ...(dto.paymentMeansCode !== undefined ? { paymentMeansCode: dto.paymentMeansCode } : {}),
           lines: dto.lines,
+          creditOverrideReason: dto.creditOverrideReason,
         },
         actor,
         correlationId,

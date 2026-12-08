@@ -57,6 +57,11 @@ export class QuotationSelectionDto {
 }
 
 export class ConvertQuotationDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  creditOverrideReason?: string;
+
   // Omitted: everything still open on the quotation.
   @IsOptional()
   @IsArray()
@@ -71,6 +76,11 @@ export class ConvertQuotationDto {
 }
 
 export class CreateSalesOrderDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  creditOverrideReason?: string;
+
   @IsString()
   customerId!: string;
 
@@ -105,6 +115,11 @@ export class SalesInvoiceLineDto extends SalesLineDto {
 }
 
 export class CreateSalesInvoiceDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  creditOverrideReason?: string;
+
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
   @IsDateString({ strict: true })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
