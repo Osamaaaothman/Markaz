@@ -1,3 +1,4 @@
+import { AccountDrillLink } from "./AccountDrillLink";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Calendar } from "primereact/calendar";
@@ -104,7 +105,7 @@ export function TrialBalancePage(): React.JSX.Element {
               body={(line: TrialBalanceLine) => (
                 <span className="erp-table__account">
                   <span className="erp-table__account-code">{line.accountCode}</span>
-                  <span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span>
+                  <AccountDrillLink accountId={line.accountId} from={from} to={to}><span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span></AccountDrillLink>
                 </span>
               )}
             />

@@ -1455,7 +1455,8 @@
     "sections": {
       "pages": "الشاشات",
       "create": "إنشاء",
-      "settings": "الإعدادات"
+      "settings": "الإعدادات",
+      "records": "السجلات"
     },
     "collapseSidebar": "طيّ القائمة",
     "expandSidebar": "توسيع القائمة",
@@ -1465,7 +1466,19 @@
     "breadcrumb": "أنت هنا",
     "toggleTheme": "التبديل بين الفاتح والداكن",
     "designSystem": "نظام التصميم",
-    "pendingCount": "{{count}} بانتظار الإجراء"
+    "pendingCount": "{{count}} بانتظار الإجراء",
+    "recordKinds": {
+      "party": "عميل / مورد",
+      "item": "صنف",
+      "account": "حساب",
+      "quotation": "عرض سعر",
+      "sales_order": "أمر بيع",
+      "sales_invoice": "فاتورة مبيعات",
+      "purchase_order": "أمر شراء",
+      "supplier_invoice": "فاتورة مورد",
+      "payment": "سند",
+      "journal_entry": "قيد يومية"
+    }
   },
   "authHero": {
     "titleA": "حساباتك،",

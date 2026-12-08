@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "../../shared/api/client";
+import { documentPath } from "../../shared/lib/document-path";
+import { useDebouncedValue } from "../../shared/lib/use-debounced-value";
 import { usePermissions } from "../../shared/auth/use-permissions";
 import { useThemeStore } from "../../shared/theme/theme-store";
 import { CREATE_ACTIONS } from "./create-actions";
@@ -14,8 +18,17 @@ interface Command {
   readonly label: string;
   readonly hint?: string;
   readonly icon: string;
-  readonly section: "pages" | "create" | "settings";
+  readonly section: "pages" | "create" | "settings" | "records";
   readonly run: () => void;
+}
+
+const RECORD_ICONS: Readonly<Record<string, string>> = { party: "pi pi-users", item: "pi pi-box", account: "pi pi-sitemap" };
+
+function recordPath(kind: string, id: string): string {
+  if (kind === "party") return "/parties";
+  if (kind === "item") return "/inventory/items";
+  if (kind === "account") return `/accounting/account-statement?account=${encodeURIComponent(id)}`;
+  return documentPath(kind, id) ?? "/";
 }
 
 // A keyboard-first launcher (Ctrl+K or "/"): jump to any screen, start any document, flip a setting.
@@ -84,15 +97,31 @@ export function CommandPalette(): React.JSX.Element | null {
     return [...create, ...pages, ...settings];
   }, [t, i18n, navigate, can, canAny, toggleTheme]);
 
+  const term = useDebouncedValue(query.trim(), 250);
+  const { data: records } = useQuery({
+    queryKey: ["globalSearch", term],
+    queryFn: async () => (await apiClient.get<{ kind: string; id: string; title: string }[]>("/v1/search", { params: { q: term } })).data,
+    enabled: open && term.length >= 2,
+    staleTime: 10_000,
+  });
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q === "") return commands;
-    const matches = commands.filter((c) => `${c.label} ${c.hint ?? ""}`.toLowerCase().includes(q));
+    const found: Command[] = (records ?? []).map((r) => ({
+      id: `record:${r.kind}:${r.id}`,
+      label: r.title,
+      hint: t(`shell.recordKinds.${r.kind}`),
+      icon: RECORD_ICONS[r.kind] ?? "pi pi-file",
+      section: "records",
+      run: () => void navigate(recordPath(r.kind, r.id)),
+    }));
+    const matches = [...commands.filter((c) => `${c.label} ${c.hint ?? ""}`.toLowerCase().includes(q)), ...found];
     // Anything typed can also go straight to the AI assistant (it lands in the chat box for review).
     if (!assistantVisible) return matches;
     const ask: Command = { id: "ask-ai", label: t("ai.palette.ask", { q: query.trim() }), icon: "pi pi-sparkles", section: "create", run: () => useAiStore.getState().openPanel(query.trim()) };
     return matches.length > 0 ? [...matches, ask] : [ask];
-  }, [commands, query, assistantVisible, t]);
+  }, [commands, query, assistantVisible, t, records, navigate]);
 
   useEffect(() => {
     setActive(0);
