@@ -39,6 +39,8 @@ model DocumentDraft {
 // §4 note: "per tenant" here means per company/branch within one customer's own
 // deployment, not a cross-customer SaaS tenant).
 model Company {
+  creditCheckMode        String                  @default("OFF") @map("credit_check_mode")
+  creditOverdueDays      Int?                    @map("credit_overdue_days")
   aiProviderConfig       AiProviderConfig?
   aiConversations        AiConversation[]
   aiAccessTokens         AiAccessToken[]
@@ -443,6 +445,8 @@ model Account {
 // A person, company or employee an account can be kept for (custodian, supplier, customer...).
 // Master data, deactivated rather than deleted once referenced.
 model Party {
+  creditLimit            Decimal? @map("credit_limit") @db.Decimal(19, 4)
+  paymentTermDays        Int?     @map("payment_term_days")
   id                     String   @id
   companyId              String   @map("company_id")
   // Human-readable label (PRT-000041), unique per company; the UUID `id` stays the key.

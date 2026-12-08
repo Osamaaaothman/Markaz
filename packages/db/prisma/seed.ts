@@ -155,6 +155,9 @@ const PERMISSION_CATALOG = [
   // Bank reconciliation (docs/adr/0006-bank-reconciliation.md)
   { code: "bank_reconciliation:read", description: "View bank statements and reconciliation reports" },
   { code: "bank_reconciliation:manage", description: "Import bank statements, match them and post entries from unmatched lines" },
+  { code: "credit_control:read", description: "View credit limits, payment terms and customer exposure" },
+  { code: "credit_control:manage", description: "Set the credit policy, customer limits and payment terms" },
+  { code: "credit_limit:override", description: "Sell past a credit limit or to an overdue customer, with a reason" },
   // Fixed assets (outside official Tier 1 scope, built at the owner's request — docs/Planning/fixed-assets-plan.md)
   { code: "fixed_asset:read", description: "View the fixed asset register, schedules and reports" },
   { code: "fixed_asset:create", description: "Create and edit draft fixed assets" },
@@ -178,7 +181,7 @@ const PRESET_ROLES: Readonly<Record<string, Readonly<Record<string, readonly str
     account: ["read", "create", "update"], account_mapping: "*", tax_code: "*", party: "*", payment: "*", cash_expense: "*", customer_receipt: "*", supplier_payment: "*",
     supplier_invoice: ["read"], sales_invoice: ["read"], purchase_order: ["read"], goods_receipt: ["read"], stock: ["read"], item: ["read"],
     debit_note: "*", credit_note: "*", hr_payment: "*", payroll_run: ["read"], company: ["read"], attachment: "*", compliance: ["read"],
-    fixed_asset: "*", fixed_asset_category: "*", depreciation_run: "*", bank_reconciliation: "*",
+    fixed_asset: "*", fixed_asset_category: "*", depreciation_run: "*", bank_reconciliation: "*", credit_control: "*", credit_limit: "*",
   },
   Purchasing: {
     purchase_request: ["create", "read", "reject", "review"], purchase_order: ["create", "read", "cancel"], goods_receipt: "*", goods_return: "*",
@@ -188,6 +191,7 @@ const PRESET_ROLES: Readonly<Record<string, Readonly<Record<string, readonly str
     item: "*", warehouse: "*", stock: "*", goods_receipt: "*", stock_issue: "*", stock_count: "*", sales_delivery_note: "*", attachment: ["read", "create"],
   },
   Sales: {
+    credit_control: ["read"],
     quotation: "*", sales_order: "*", sales_delivery_note: "*", sales_invoice: "*", credit_note: "*", debit_note: "*", customer_receipt: "*", party: ["read", "create", "update"], item: ["read"], warehouse: ["read"], stock: ["read"], attachment: ["read", "create"],
   },
   // Only the AI assistant (asking, proposing changes, low-risk auto mode); give it to whoever may use the assistant.
