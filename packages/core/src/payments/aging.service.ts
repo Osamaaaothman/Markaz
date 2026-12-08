@@ -61,7 +61,7 @@ export class AgingService {
 
   async report(companyId: string, side: InvoiceSide, asOf: Date): Promise<AgingReport> {
     const asOfDay = asOf.toISOString().slice(0, 10);
-    const open = await loadOutstanding(this.prisma, companyId, side, { asOf });
+    const open = await loadOutstanding(this.prisma, companyId, side, { asOf, openOnly: true });
 
     const byParty = new Map<string, Record<AgingBucket | "onAccount", Prisma.Decimal>>();
     const slot = (partyId: string): Record<AgingBucket | "onAccount", Prisma.Decimal> => {

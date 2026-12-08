@@ -1,4 +1,5 @@
 -- Large synthetic company for report timings (WEAK-10): 3 years, 50k sales invoices (200k lines),
+-- 2.5k credit notes,
 -- 250k journal entries (1M lines), 35k receipts. THROWAWAY DATABASES ONLY (name must start with "perf").
 -- Run as the database owner: psql -v ON_ERROR_STOP=1 -d perf -f scripts/perf/seed.sql
 DO $$ BEGIN
@@ -38,6 +39,10 @@ SELECT 'si' || n, 'perfco', 'INVOICE', 'INV-' || n, 'c' || (1 + n % 2000), d::ti
 FROM (SELECT n, date '2024-01-01' + (n % 1095) AS d FROM generate_series(1, 50000) n) s;
 INSERT INTO sales_invoice_lines (id, sales_invoice_id, description, quantity, unit_price, net_amount, tax_code_id, tax_rate, tax_amount, line_number)
 SELECT 'sl' || n || '-' || l, 'si' || n, 'Line', 1, 100, 100, 'vat15', 15, 15, l FROM generate_series(1, 50000) n, generate_series(1, 4) l;
+
+INSERT INTO sales_invoices (id, company_id, document_type, number, customer_id, original_invoice_id, invoice_date, currency, total_net, total_tax, total_gross, journal_entry_id, actor_id, correlation_id)
+SELECT 'cn' || n, 'perfco', 'CREDIT_NOTE', 'CN-' || n, customer_id, id, invoice_date, 'SAR', 100, 15, 115, 'je' || (100000 + n), 'perf', 'perf'
+FROM (SELECT n FROM generate_series(1, 2500) n) s JOIN sales_invoices si ON si.id = 'si' || (35000 + n * 6);
 
 INSERT INTO payments (id, company_id, direction, number, party_id, payment_date, amount, currency, cash_account_id, method, journal_entry_id, actor_id, correlation_id)
 SELECT 'p' || n, 'perfco', 'RECEIPT', 'RCT-' || n, 'c' || (1 + n % 2000), date '2024-01-01' + (n % 1095), 460, 'SAR', 'a5', 'CASH', 'je' || (50000 + n), 'perf', 'perf'

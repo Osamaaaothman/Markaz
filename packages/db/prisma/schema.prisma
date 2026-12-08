@@ -1248,6 +1248,7 @@ model SupplierInvoice {
   @@unique([companyId, supplierId, supplierInvoiceNumber])
   @@index([companyId, supplierId])
   @@index([companyId, documentType])
+  @@index([originalInvoiceId])
   @@map("supplier_invoices")
 }
 
@@ -1595,6 +1596,7 @@ model SalesInvoice {
   @@unique([companyId, number])
   @@index([companyId, customerId])
   @@index([companyId, documentType])
+  @@index([originalInvoiceId])
   @@map("sales_invoices")
 }
 
