@@ -493,5 +493,11 @@
     "debit": "Debit",
     "credit": "Credit",
     "total": "Total"
+  },
+  "depreciationJob": {
+    "posted": "Depreciation for {{period}} was posted automatically.",
+    "skippedLocked": "Depreciation for {{period}} was not posted because the period is closed or missing. It will be caught up in the next open month.",
+    "stoppedReversed": "Automatic depreciation stopped at {{period}} because its run was reversed. Post that month by hand to resume.",
+    "failed": "Automatic depreciation for {{period}} failed ({{code}}). Open Depreciation runs to resolve it."
   }
 }

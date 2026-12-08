@@ -1,8 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import {
   AssetCategoryService,
-  DepreciationRunService,
+  DepreciationRunService, DepreciationAutomationService, type DepreciationSettings, type DepreciationJobLogEntry,
   FixedAssetDisposalService,
   FixedAssetError,
   FixedAssetReportsService,
@@ -38,7 +38,7 @@ import {
   AsOfQueryDto,
   CapitalizeAssetDto,
   CreateAssetCategoryDto,
-  DepreciationPeriodDto,
+  DepreciationPeriodDto, DepreciationSettingsDto,
   DisposalPreviewQueryDto,
   DisposeAssetDto,
   FixedAssetDetailsDto,
@@ -94,6 +94,7 @@ export class FixedAssetsController {
     private readonly documents: CompanyDocumentService,
     private readonly prisma: PrismaService,
     private readonly setup: FixedAssetSetupService,
+    private readonly automation: DepreciationAutomationService,
     @Inject(PERMISSION_SERVICE) private readonly permissions: IPermissionService,
   ) {}
 
@@ -269,6 +270,18 @@ export class FixedAssetsController {
   }
 
   // ── Depreciation runs ───────────────────────────────────────────────────────
+
+  @Get("depreciation-settings")
+  @RequirePermission("depreciation_run", "read")
+  async depreciationSettings(@CurrentUser() actor: CurrentUserPayload): Promise<{ settings: DepreciationSettings; log: DepreciationJobLogEntry[] }> {
+    return { settings: await this.automation.settings(actor.companyId), log: await this.automation.log(actor.companyId) };
+  }
+
+  @Put("depreciation-settings")
+  @RequirePermission("depreciation_run", "post")
+  saveDepreciationSettings(@Body() dto: DepreciationSettingsDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<DepreciationSettings> {
+    return this.automation.saveSettings({ autoEnabled: dto.autoEnabled, dayOfMonth: dto.dayOfMonth, notifyEmail: dto.notifyEmail ?? null, notifyLanguage: dto.notifyLanguage }, actor, correlationId);
+  }
 
   @Get("depreciation-runs")
   @RequirePermission("depreciation_run", "read")

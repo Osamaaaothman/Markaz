@@ -5,6 +5,7 @@ import {
   ChartOfAccountsService,
   FixedAssetSetupService,
   DepreciationRunService,
+  DepreciationAutomationService,
   FixedAssetDisposalService,
   FixedAssetReportsService,
   FixedAssetService,
@@ -48,6 +49,11 @@ import { FIXED_ASSETS_ENGINE, FIXED_ASSETS_NUMBERING } from "./fixed-assets.toke
       provide: DepreciationRunService,
       useFactory: (prisma: PrismaService, engine: IAccountingEngine, audit: IAuditLogger) => new DepreciationRunService(prisma, engine, audit),
       inject: [PrismaService, FIXED_ASSETS_ENGINE, AUDIT_LOGGER],
+    },
+    {
+      provide: DepreciationAutomationService,
+      useFactory: (prisma: PrismaService, runs: DepreciationRunService, audit: IAuditLogger) => new DepreciationAutomationService(prisma, runs, audit),
+      inject: [PrismaService, DepreciationRunService, AUDIT_LOGGER],
     },
     {
       provide: FixedAssetDisposalService,

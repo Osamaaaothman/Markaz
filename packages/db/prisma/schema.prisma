@@ -136,6 +136,8 @@ model Company {
   inventoryShortfalls      InventoryShortfall[]
   inventoryCostSettlements InventoryCostSettlement[]
   salesInvoiceVoids        SalesInvoiceVoid[]
+  depreciationSetting DepreciationSetting?
+  depreciationJobLogs DepreciationJobLog[]
 
   @@map("companies")
 }
@@ -2956,4 +2958,32 @@ model AiUsageDaily {
 
   @@id([companyId, userId, day])
   @@map("ai_usage_daily")
+}
+
+model DepreciationSetting {
+  companyId      String   @id @map("company_id")
+  autoEnabled    Boolean  @default(false) @map("auto_enabled")
+  dayOfMonth     Int      @default(1) @map("day_of_month")
+  notifyEmail    String?  @map("notify_email")
+  notifyLanguage String   @default("ar") @map("notify_language")
+  updatedBy      String   @map("updated_by")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  company        Company  @relation(fields: [companyId], references: [id])
+
+  @@map("depreciation_settings")
+}
+
+model DepreciationJobLog {
+  id          String   @id
+  companyId   String   @map("company_id")
+  periodYear  Int      @map("period_year")
+  periodMonth Int      @map("period_month")
+  outcome     String
+  runId       String?  @map("run_id")
+  errorCode   String?  @map("error_code")
+  createdAt   DateTime @default(now()) @map("created_at")
+  company     Company  @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, periodYear, periodMonth, outcome], map: "depreciation_job_logs_once_key")
+  @@map("depreciation_job_logs")
 }

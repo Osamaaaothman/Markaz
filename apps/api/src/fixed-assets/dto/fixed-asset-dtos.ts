@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, ValidateNested, IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, ValidateNested, IsBoolean, IsDateString, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
 import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../../i18n/server-i18n.js";
 import { IsDecimalString } from "../../common/decimal-string.validator.js";
 
@@ -293,6 +293,26 @@ export class FixedAssetsQueryDto {
   @Min(1)
   @Max(200)
   pageSize?: number;
+}
+
+// ── Automatic depreciation ───────────────────────────────────────────────────
+
+export class DepreciationSettingsDto {
+  @IsBoolean()
+  autoEnabled!: boolean;
+
+  @IsInt()
+  @Min(1)
+  @Max(28)
+  dayOfMonth!: number;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  notifyEmail?: string | null;
+
+  @IsIn(SUPPORTED_DOCUMENT_LANGUAGES)
+  notifyLanguage!: SupportedDocumentLanguage;
 }
 
 // ── Depreciation runs ────────────────────────────────────────────────────────

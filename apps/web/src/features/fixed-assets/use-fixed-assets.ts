@@ -611,3 +611,33 @@ export function useReconciliationReport(asOf: string) {
     placeholderData: keepPreviousData,
   });
 }
+
+export interface DepreciationSettings {
+  readonly autoEnabled: boolean;
+  readonly dayOfMonth: number;
+  readonly notifyEmail: string | null;
+  readonly notifyLanguage: "ar" | "en";
+}
+
+export interface DepreciationJobLogEntry {
+  readonly id: string;
+  readonly periodYear: number;
+  readonly periodMonth: number;
+  readonly outcome: "POSTED" | "SKIPPED_LOCKED" | "STOPPED_REVERSED" | "FAILED";
+}
+
+export function useDepreciationAutomation(enabled: boolean) {
+  return useQuery({
+    queryKey: ["depreciationRuns", "automation"],
+    queryFn: async () => (await apiClient.get<{ settings: DepreciationSettings; log: DepreciationJobLogEntry[] }>("/v1/depreciation-settings")).data,
+    enabled,
+  });
+}
+
+export function useSaveDepreciationSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: DepreciationSettings) => (await apiClient.put<DepreciationSettings>("/v1/depreciation-settings", payload)).data,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["depreciationRuns", "automation"] }),
+  });
+}

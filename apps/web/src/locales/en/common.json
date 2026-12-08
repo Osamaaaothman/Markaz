@@ -3477,6 +3477,22 @@
       "registerDisabled": "Create an asset category first.",
       "openingDisabled": "An asset category and an opening balance equity account are needed first.",
       "disposeDisabled": "Map the account for losses on disposal first."
+    },
+    "automation": {
+      "title": "Automatic depreciation",
+      "hint": "Posts every completed month that is still missing, from the day you choose. A closed month is skipped and caught up in the next open one.",
+      "enabled": "Post depreciation automatically",
+      "day": "Day of the month (1–28)",
+      "email": "Notify this email (optional)",
+      "language": "Email language",
+      "log": "What the job did",
+      "logEmpty": "Nothing yet.",
+      "outcome": {
+        "POSTED": "posted",
+        "SKIPPED_LOCKED": "skipped: period closed or missing",
+        "STOPPED_REVERSED": "stopped: the run was reversed, post it by hand",
+        "FAILED": "failed"
+      }
     }
   },
   "ai": {
