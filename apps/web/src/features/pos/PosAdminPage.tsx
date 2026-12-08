@@ -31,7 +31,7 @@ interface Options {
   taxCodes: Option[];
 }
 
-type FieldKind = "text" | "decimal" | "date" | "bool" | "select";
+type FieldKind = "text" | "decimal" | "date" | "bool" | "select" | "multi";
 
 interface Field {
   name: string;
@@ -68,6 +68,16 @@ function RecordDialog({ title, fields, initial, onClose, onSave }: { title: stri
             <span>{t(`field.${field.name}`)}</span>
             {field.kind === "bool" ? (
               <input type="checkbox" checked={values[field.name] === true} onChange={(e) => set(field.name, e.target.checked)} />
+            ) : field.kind === "multi" ? (
+              <select
+                multiple
+                value={String(values[field.name] ?? "").split(",").filter(Boolean)}
+                onChange={(e) => set(field.name, Array.from(e.target.selectedOptions, (o) => o.value).join(","))}
+              >
+                {field.options?.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
             ) : field.kind === "select" ? (
               <select value={String(values[field.name] ?? "")} onChange={(e) => set(field.name, e.target.value)}>
                 <option value="">—</option>
@@ -118,10 +128,14 @@ function Registers({ options }: { options: Options }): React.JSX.Element {
     if (name === "blindClose" || name === "isActive") return { name, kind: "bool" };
     return { name, kind: name === "maxDiscountPercent" || name === "varianceNoteThreshold" ? "decimal" : "text" };
   });
+  fields.push({ name: "cashierIds", kind: "multi", options: options.users.map((u) => ({ value: u.id, label: u.email })) });
   const initial = (row: RegisterRow | "new"): Values =>
     row === "new"
       ? { blindClose: true, isActive: true, receiptWidth: "80", maxDiscountPercent: "0" }
-      : Object.fromEntries(REGISTER_FIELDS.map((f) => [f, scalar(row[f])]));
+      : {
+          ...Object.fromEntries(REGISTER_FIELDS.map((f) => [f, scalar(row[f])])),
+          cashierIds: Array.isArray(row["cashierIds"]) ? row["cashierIds"].join(",") : "",
+        };
 
   return (
     <>
@@ -143,8 +157,8 @@ function Registers({ options }: { options: Options }): React.JSX.Element {
           initial={initial(editing)}
           onClose={() => setEditing(null)}
           onSave={async (values) => {
-            const { receiptWidth, ...rest } = compact(values);
-            const body = { ...rest, receiptWidth: Number(receiptWidth ?? 80), ...(editing !== "new" ? { cashierIds: editing["cashierIds"] } : {}) };
+            const { receiptWidth, cashierIds, ...rest } = compact(values);
+            const body = { ...rest, receiptWidth: Number(receiptWidth ?? 80), cashierIds: String(cashierIds ?? "").split(",").filter(Boolean) };
             if (editing === "new") await apiClient.post("/v1/pos/registers", body);
             else await apiClient.put(`/v1/pos/registers/${editing.id}`, body);
             await list.refetch();

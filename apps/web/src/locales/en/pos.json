@@ -200,7 +200,8 @@
     "endsOn": "To date",
     "startTime": "From time (HH:MM)",
     "endTime": "To time (HH:MM)",
-    "weekdays": "Weekdays (0=Sunday … 6)"
+    "weekdays": "Weekdays (0=Sunday … 6)",
+    "cashierIds": "Cashiers (none selected = everyone)"
   },
   "offer": {
     "PERCENT": "Percent off",
