@@ -1,4 +1,4 @@
-| POS-26 Return without receipt | won't build (2026-12-08) | the original sale must be found || POS-11 NearPay | deferred (2026-12-08) | typed approval codes for now; port and adapter unwired |# POS status (branch `claude/pos-3a6e09`, not pushed)
+# POS status (branch `claude/pos-3a6e09`, not pushed)
 
 | Task | State | Note |
 |---|---|---|
@@ -12,7 +12,7 @@
 | POS-8 X/Z reports, dashboard | done | PDF and CSV |
 | POS-9 Catalogue cache | done | IndexedDB with delta refresh; no performance measurement on a large catalogue |
 | POS-10 Scale barcodes | done | one rule editable in the UI |
-| POS-11 NearPay | blocked | port and adapter written; credentials and package needed |
+| POS-11 NearPay | deferred (2026-12-08) | typed approval codes for now; port and adapter unwired |
 | POS-12 Multi-register | done | register per device, cashier assignment |
 | POS-13 E2E and hardware | partial | integration test of a whole shift; no hardware pass, no browser e2e suite |
 | POS-14 Offline signing | not built | decision A (online-only) |
@@ -27,6 +27,6 @@
 | POS-23 End-of-day email | done | queued through the outbox; delivery not tested |
 | POS-24 Kiosk / keyboard | partial | function keys and full screen; no locked kiosk mode |
 | POS-25 Digital receipt | partial | public link page; no printed QR of the link |
-| POS-26 Return without receipt | blocked | tax treatment |
+| POS-26 Return without receipt | won't build (2026-12-08) | the original sale must be found |
 | POS-R1..R3 Restaurant | not built | ADR-0007 (proposed) |
 | Price lists (NEXT-3) | other branch | till prices through `PosPriceProvider` |
