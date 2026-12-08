@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import {
   AssetCategoryService,
@@ -7,7 +7,10 @@ import {
   FixedAssetError,
   FixedAssetReportsService,
   FixedAssetService,
+  FixedAssetSetupService,
   UnmappedAccountError,
+  type FixedAssetReadiness,
+  type SetupPlan,
   type AssetCategorySummary,
   type DepreciationPreview,
   type DepreciationRunDetail,
@@ -17,6 +20,7 @@ import {
   type FixedAssetDetail,
   type FixedAssetListPage,
   type FixedAssetSummary,
+  type IPermissionService,
   type MovementReport,
   type PostedAssetResult,
   type ReconciliationReport,
@@ -27,6 +31,7 @@ import { localizedCompanyName } from "../common/company-name.js";
 import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { IdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { CompanyDocumentService } from "../documents/company-document.service.js";
+import { PERMISSION_SERVICE } from "../identity/identity.tokens.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import {
@@ -37,6 +42,7 @@ import {
   DisposalPreviewQueryDto,
   DisposeAssetDto,
   FixedAssetDetailsDto,
+  FixedAssetSetupDto,
   FixedAssetsQueryDto,
   MovementExportQueryDto,
   MovementQueryDto,
@@ -87,7 +93,34 @@ export class FixedAssetsController {
     private readonly reports: FixedAssetReportsService,
     private readonly documents: CompanyDocumentService,
     private readonly prisma: PrismaService,
+    private readonly setup: FixedAssetSetupService,
+    @Inject(PERMISSION_SERVICE) private readonly permissions: IPermissionService,
   ) {}
+
+  // ── Setup and readiness ─────────────────────────────────────────────────────
+
+  @Get("fixed-asset-setup/readiness")
+  @RequirePermission("fixed_asset", "read")
+  readiness(@CurrentUser() actor: CurrentUserPayload): Promise<FixedAssetReadiness> {
+    return this.setup.readiness(actor.companyId);
+  }
+
+  @Get("fixed-asset-setup")
+  @RequirePermission("fixed_asset_category", "manage")
+  setupPreview(@CurrentUser() actor: CurrentUserPayload): Promise<SetupPlan> {
+    return this.setup.preview(actor.companyId);
+  }
+
+  // Creates accounts, categories and mappings, so it needs the right to do each of those by hand too.
+  @Post("fixed-asset-setup")
+  @RequirePermission("fixed_asset_category", "manage")
+  async applySetup(@Body() dto: FixedAssetSetupDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<{ accounts: number; categories: number; mappings: number }> {
+    // The route guard checks one permission; the other two are checked here.
+    for (const [resource, action] of [["account", "create"], ["account_mapping", "update"]] as const) {
+      if (!(await this.permissions.can(actor.id, action, resource, actor.companyId))) throw new ForbiddenException();
+    }
+    return this.mapErrors(this.setup.apply(dto.classes, actor, correlationId));
+  }
 
   // ── Categories ──────────────────────────────────────────────────────────────
 

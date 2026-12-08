@@ -5,4 +5,5 @@ export * from "./asset-category.service.js";
 export * from "./fixed-asset.service.js";
 export * from "./depreciation-run.service.js";
 export * from "./disposal.service.js";
+export * from "./fixed-asset-setup.service.js";
 export * from "./fixed-asset-reports.service.js";

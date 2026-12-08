@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, ValidateNested, IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
 import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../../i18n/server-i18n.js";
 import { IsDecimalString } from "../../common/decimal-string.validator.js";
 
@@ -352,4 +352,25 @@ export class MovementExportQueryDto extends MovementQueryDto {
   @IsOptional()
   @IsIn(SUPPORTED_DOCUMENT_LANGUAGES)
   lang?: SupportedDocumentLanguage;
+}
+
+export class SetupClassDto {
+  @IsString()
+  @IsNotEmpty()
+  key!: string;
+
+  // Proposed by the system, edited by the user before applying. Not a tax rule.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1200)
+  usefulLifeMonths?: number;
+}
+
+export class FixedAssetSetupDto {
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => SetupClassDto)
+  classes!: SetupClassDto[];
 }

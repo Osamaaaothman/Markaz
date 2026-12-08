@@ -46,6 +46,8 @@ export const ACCOUNT_MAPPING_KEYS = [
   // Fixed assets: the loss when an asset leaves the register before it is fully written down, and the equity account that
   // takes the book value of an asset brought in with its opening balance. Optional: only needed once those happen.
   "FIXED_ASSET_DISPOSAL_LOSS",
+  // The gain when an asset is sold for more than its book value.
+  "FIXED_ASSET_DISPOSAL_GAIN",
   "OPENING_BALANCE_EQUITY",
 ] as const;
 export type AccountMappingKey = (typeof ACCOUNT_MAPPING_KEYS)[number];
@@ -158,6 +160,14 @@ export class AccountMappingService {
     });
 
     return { key, accountId: account.id, accountCode: account.code, accountName: account.name };
+  }
+
+  // Maps a key that is not mapped yet, inside a caller's transaction (the fixed-assets setup step, which has just
+  // created or checked the postable account). The caller writes the audit record.
+  async createInTx(tx: TransactionClient, key: AccountMappingKey, accountId: string, actor: AccountMappingActor): Promise<void> {
+    const account = await tx.account.findFirst({ where: { id: accountId, companyId: actor.companyId, isPostable: true }, select: { id: true } });
+    if (!account) throw new AccountMappingError("ACCOUNT_NOT_FOUND", "Account not found");
+    await tx.accountMapping.create({ data: { id: newId(), companyId: actor.companyId, key, accountId, updatedBy: actor.id } });
   }
 
   // Resolves a key to its mapped account id inside the caller's own transaction — used by the

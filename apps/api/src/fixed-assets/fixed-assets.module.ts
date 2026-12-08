@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import {
   AccountMappingService,
   AssetCategoryService,
+  ChartOfAccountsService,
+  FixedAssetSetupService,
   DepreciationRunService,
   FixedAssetDisposalService,
   FixedAssetReportsService,
@@ -30,6 +32,12 @@ import { FIXED_ASSETS_ENGINE, FIXED_ASSETS_NUMBERING } from "./fixed-assets.toke
       provide: AssetCategoryService,
       useFactory: (prisma: PrismaService, audit: IAuditLogger) => new AssetCategoryService(prisma, audit),
       inject: [PrismaService, AUDIT_LOGGER],
+    },
+    {
+      provide: FixedAssetSetupService,
+      useFactory: (prisma: PrismaService, audit: IAuditLogger, categories: AssetCategoryService) =>
+        new FixedAssetSetupService(prisma, audit, new ChartOfAccountsService(prisma, audit), categories, new AccountMappingService(prisma, audit)),
+      inject: [PrismaService, AUDIT_LOGGER, AssetCategoryService],
     },
     {
       provide: FixedAssetService,
