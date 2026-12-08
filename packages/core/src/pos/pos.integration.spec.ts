@@ -32,8 +32,11 @@ describeIfDb("Point of sale — a whole shift against a real database", () => {
   const companyId = newId();
   const cashier = { id: newId(), companyId };
   const manager = { id: newId(), companyId };
-  const permissions = { can: async (id: string): Promise<boolean> => id === manager.id };
-  const hasher = { hash: async (pin: string) => `h:${pin}`, verify: async (hash: string, pin: string) => hash === `h:${pin}` };
+  const permissions = { can: (id: string): Promise<boolean> => Promise.resolve(id === manager.id) };
+  const hasher = {
+    hash: (pin: string) => Promise.resolve(`h:${pin}`),
+    verify: (hash: string, pin: string) => Promise.resolve(hash === `h:${pin}`),
+  };
   const approvals = new PosApprovalService(prisma, permissions, hasher, audit);
   const setup = new PosSetupService(prisma, audit);
   const sessions = new PosSessionService(prisma, engine, mappings, approvals, audit);

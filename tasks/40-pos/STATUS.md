@@ -30,3 +30,26 @@
 | POS-26 Return without receipt | won't build (2026-12-08) | the original sale must be found |
 | POS-R1..R3 Restaurant | not built | ADR-0007 (proposed) |
 | Price lists (NEXT-3) | other branch | till prices through `PosPriceProvider` |
+
+
+## Resume point (paused 2026-12-08)
+
+**Next task:** no build step is half-done. Osama's review, then the hardware test (POS-5/POS-13,
+`apps/print-agent/README.md`) and the accountant's answers in `BLOCKERS.md` (POS-16 redemption, POS-17,
+over/short and rounding). After merge: production migration `20261210090000_pos`.
+
+**Branch not pushed:** the push was refused by the session's permission check.
+
+**Not verified in the browser:** return, close-shift, X report, held orders, customer, offers and settings
+dialogs. Customer display window not opened.
+
+**Tests:**
+
+| Check | Result |
+|---|---|
+| typecheck (all), boundaries, i18n parity | pass |
+| lint | first run failed on 3 errors in `pos.integration.spec.ts`; fixed, core lint passes. No second full lint run |
+| core | 442 / 442 |
+| shared 72, bots 37, ai 30, web 91, db 6, print-agent 3 | all pass |
+| api | 44 suites passed first time; 3 failed (local OpenSSL config path, one hook timeout), re-run: 28 passed, 2 skipped |
+| compliance zatca-sa | 1 failure first time (DB timeout under load); re-run 139 passed, 6 skipped |
