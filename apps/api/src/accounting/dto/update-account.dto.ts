@@ -1,4 +1,4 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
+import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
 import { ACCOUNT_COLORS, type AccountColor } from "@erp/shared";
 
 // A partial update limited to what may change safely on an account that may already have
@@ -24,4 +24,9 @@ export class UpdateAccountDto {
   @IsOptional()
   @IsIn(ACCOUNT_COLORS)
   color?: AccountColor | null;
+
+  // Refused (ACCOUNT_HAS_POSTINGS) once anything has been posted to the account.
+  @IsOptional()
+  @IsBoolean()
+  isContra?: boolean;
 }

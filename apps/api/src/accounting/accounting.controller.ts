@@ -139,7 +139,7 @@ export class AccountingController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<ChartOfAccountEntry> {
-    return this.mapChartErrors(this.chartOfAccounts.update(id, dto, actor, correlationId));
+    return this.mapChartErrors(this.chartOfAccounts.update(id, { ...dto, isContra: dto.isContra ?? undefined }, actor, correlationId));
   }
 
   // Moves an account, with everything under it, to another group of the same type (or to the top level).
@@ -206,6 +206,7 @@ export class AccountingController {
         case "DUPLICATE_CODE":
           throw new ConflictException(error.message);
         case "ACCOUNT_IN_USE":
+        case "ACCOUNT_HAS_POSTINGS":
         case "ACCOUNT_MAPPED":
         case "HAS_ACTIVE_CHILDREN":
         case "BALANCE_NOT_ZERO":

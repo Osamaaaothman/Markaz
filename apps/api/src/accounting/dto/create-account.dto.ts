@@ -28,6 +28,11 @@ export class CreateAccountDto {
   @IsBoolean()
   isPostable!: boolean;
 
+  // The account sits on the opposite side of its type (accumulated depreciation). Left out: taken from the parent.
+  @IsOptional()
+  @IsBoolean()
+  isContra?: boolean;
+
   @IsOptional()
   @IsString()
   parentId?: string;

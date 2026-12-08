@@ -204,6 +204,8 @@ interface AccountTemplateEntry {
   readonly normalBalance: "DEBIT" | "CREDIT";
   readonly isPostable: boolean;
   readonly parentCode?: string;
+  // Added to a chart created now, never silently into a chart a company already has (the setup wizard does that).
+  readonly freshOnly?: boolean;
 }
 
 // The template is data, not code (docs/05-ACCOUNTING-INTEGRITY-RULES.md §4) — it lives
@@ -217,8 +219,10 @@ const CHART_OF_ACCOUNTS_TEMPLATE = (
 
 async function seedChartOfAccounts(companyId: string): Promise<void> {
   const codeToId = new Map<string, string>();
+  const isFresh = (await prisma.account.count({ where: { companyId } })) === 0;
   // Parents first (the template is ordered that way), then children.
   for (const entry of CHART_OF_ACCOUNTS_TEMPLATE) {
+    if (entry.freshOnly && !isFresh) continue;
     const parentId = entry.parentCode ? codeToId.get(entry.parentCode) : undefined;
     if (entry.parentCode && !parentId) {
       throw new Error(`Template account ${entry.code}: parent ${entry.parentCode} not seeded before it`);
@@ -234,6 +238,7 @@ async function seedChartOfAccounts(companyId: string): Promise<void> {
         nameAr: entry.nameAr,
         type: entry.type,
         normalBalance: entry.normalBalance,
+        isContra: entry.normalBalance !== (entry.type === "ASSET" || entry.type === "EXPENSE" ? "DEBIT" : "CREDIT"),
         isPostable: entry.isPostable,
         ...(parentId ? { parentId } : {}),
       },

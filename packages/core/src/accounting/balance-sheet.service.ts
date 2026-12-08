@@ -73,7 +73,9 @@ export class BalanceSheetService {
     for (const row of rows) {
       const debit = toScaledBigInt(row.debit_total);
       const credit = toScaledBigInt(row.credit_total);
-      const net = row.normal_balance === "DEBIT" ? debit - credit : credit - debit;
+      // Signed by the section, not by the account: a contra account (accumulated depreciation) shows negative and
+      // reduces its group total.
+      const net = row.type === "ASSET" ? debit - credit : credit - debit;
       const line: BalanceSheetLine = {
         accountId: row.account_id,
         accountCode: row.code,

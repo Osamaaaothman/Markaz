@@ -782,6 +782,18 @@
    "detailAccountsInSource": 7
   },
   {
+   "code": "121010401",
+   "level": 5,
+   "name": "Machinery - Cost",
+   "nameAr": "الآلات - التكلفة",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "1210104",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
    "code": "1210107",
    "level": 4,
    "name": "Office Equipment",
@@ -793,6 +805,18 @@
    "detailAccountsInSource": 3
   },
   {
+   "code": "121010701",
+   "level": 5,
+   "name": "Computers & IT Equipment",
+   "nameAr": "أجهزة الحاسب وتقنية المعلومات",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "1210107",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
    "code": "1210103",
    "level": 4,
    "name": "Furniture",
@@ -802,6 +826,18 @@
    "isPostable": false,
    "parentCode": "12101",
    "detailAccountsInSource": 1
+  },
+  {
+   "code": "121010301",
+   "level": 5,
+   "name": "Furniture - Cost",
+   "nameAr": "الأثاث - التكلفة",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "1210103",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
   },
   {
    "code": "1210105",
@@ -848,6 +884,42 @@
    "detailAccountsInSource": 1
   },
   {
+   "code": "1210102",
+   "level": 4,
+   "name": "Buildings",
+   "nameAr": "المباني",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "12101",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "1210109",
+   "level": 4,
+   "name": "Vehicles",
+   "nameAr": "السيارات",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "12101",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "121010101",
+   "level": 5,
+   "name": "Land - Cost",
+   "nameAr": "الأراضي - التكلفة",
+   "type": "ASSET",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "1210101",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
    "code": "12102",
    "level": 3,
    "name": "Accumulated Depreciation",
@@ -857,6 +929,66 @@
    "isPostable": false,
    "parentCode": "12",
    "note": "Contra-asset: normal balance is credit although the type is asset."
+  },
+  {
+   "code": "1210201",
+   "level": 4,
+   "name": "Accumulated Depreciation - Buildings",
+   "nameAr": "مجمع إهلاك المباني",
+   "type": "ASSET",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "12102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "1210202",
+   "level": 4,
+   "name": "Accumulated Depreciation - Vehicles",
+   "nameAr": "مجمع إهلاك السيارات",
+   "type": "ASSET",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "12102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "1210203",
+   "level": 4,
+   "name": "Accumulated Depreciation - Furniture",
+   "nameAr": "مجمع إهلاك الأثاث",
+   "type": "ASSET",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "12102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "1210204",
+   "level": 4,
+   "name": "Accumulated Depreciation - Computers",
+   "nameAr": "مجمع إهلاك أجهزة الحاسب",
+   "type": "ASSET",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "12102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "1210205",
+   "level": 4,
+   "name": "Accumulated Depreciation - Machinery",
+   "nameAr": "مجمع إهلاك الآلات",
+   "type": "ASSET",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "12102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
   },
   {
    "code": "13",
@@ -1947,6 +2079,18 @@
    "detailAccountsInSource": 1
   },
   {
+   "code": "3510102",
+   "level": 4,
+   "name": "Opening Balance Equity",
+   "nameAr": "حقوق ملكية الأرصدة الافتتاحية",
+   "type": "EQUITY",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "35101",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
    "code": "4",
    "level": 1,
    "name": "Revenue",
@@ -2354,6 +2498,18 @@
    "detailAccountsInSource": 2
   },
   {
+   "code": "4910103",
+   "level": 4,
+   "name": "Gain on Disposal of Fixed Assets",
+   "nameAr": "أرباح استبعاد الأصول الثابتة",
+   "type": "REVENUE",
+   "normalBalance": "CREDIT",
+   "isPostable": true,
+   "parentCode": "49101",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
    "code": "49102",
    "level": 3,
    "name": "Miscellaneous Expenses",
@@ -2372,6 +2528,18 @@
    "normalBalance": "DEBIT",
    "isPostable": true,
    "parentCode": "49102"
+  },
+  {
+   "code": "4910203",
+   "level": 4,
+   "name": "Loss on Disposal of Fixed Assets",
+   "nameAr": "خسائر استبعاد الأصول الثابتة",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "49102",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
   },
   {
    "code": "5",
@@ -2886,6 +3054,66 @@
    "normalBalance": "DEBIT",
    "isPostable": false,
    "parentCode": "61"
+  },
+  {
+   "code": "6110901",
+   "level": 4,
+   "name": "Depreciation Expense - Buildings",
+   "nameAr": "مصروف إهلاك المباني",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "61109",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "6110902",
+   "level": 4,
+   "name": "Depreciation Expense - Vehicles",
+   "nameAr": "مصروف إهلاك السيارات",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "61109",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "6110903",
+   "level": 4,
+   "name": "Depreciation Expense - Furniture",
+   "nameAr": "مصروف إهلاك الأثاث",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "61109",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "6110904",
+   "level": 4,
+   "name": "Depreciation Expense - Computers",
+   "nameAr": "مصروف إهلاك أجهزة الحاسب",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "61109",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
+  },
+  {
+   "code": "6110905",
+   "level": 4,
+   "name": "Depreciation Expense - Machinery",
+   "nameAr": "مصروف إهلاك الآلات",
+   "type": "EXPENSE",
+   "normalBalance": "DEBIT",
+   "isPostable": true,
+   "parentCode": "61109",
+   "freshOnly": true,
+   "note": "REVIEW: added for the fixed-assets module; code and name to be confirmed by the accountant."
   }
  ]
 }

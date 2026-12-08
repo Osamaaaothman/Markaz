@@ -379,6 +379,8 @@ model Account {
   nameAr        String?  @map("name_ar") // Arabic display name; the English `name` stays the fallback
   type          String // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
   normalBalance String   @map("normal_balance") // DEBIT | CREDIT
+  // A contra account carries the opposite normal balance of its type (accumulated depreciation is a CREDIT asset).
+  isContra      Boolean  @default(false) @map("is_contra")
   parentId      String?  @map("parent_id")
   isPostable    Boolean  @default(true) @map("is_postable")
   isActive      Boolean  @default(true) @map("is_active")

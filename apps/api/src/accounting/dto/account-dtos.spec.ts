@@ -27,6 +27,12 @@ describe("CreateAccountDto", () => {
 });
 
 describe("UpdateAccountDto", () => {
+  it("takes the contra flag but never a raw normal balance", async () => {
+    expect(await fieldsWithErrors(UpdateAccountDto, { isContra: true })).toEqual([]);
+    expect(await fieldsWithErrors(CreateAccountDto, { ...validCreate, isContra: true })).toEqual([]);
+    expect(await fieldsWithErrors(UpdateAccountDto, { normalBalance: "CREDIT" })).toEqual(["normalBalance"]);
+  });
+
   it("lets null clear the Arabic name, the party link and the colour", async () => {
     expect(await fieldsWithErrors(UpdateAccountDto, { nameAr: null, partyId: null, color: null })).toEqual([]);
   });
