@@ -30,7 +30,7 @@ import {
 import { normalizePaymentAmount } from "./payment-amount";
 
 const DECIMAL = /^\d{1,15}(\.\d{1,4})?$/;
-const KNOWN_ERRORS = new Set(["OVER_ALLOCATED", "ALLOCATION_EXCEEDS_PAYMENT", "CASH_ACCOUNT_INVALID", "NO_OPEN_PERIOD", "INVOICE_NOT_FOUND", "DUPLICATE_ALLOCATION", "PARTY_KIND_INVALID", "COUNTER_ACCOUNT_INVALID", "ALLOCATION_NOT_ALLOWED"]);
+const KNOWN_ERRORS = new Set(["OVER_ALLOCATED", "ALLOCATION_EXCEEDS_PAYMENT", "CASH_ACCOUNT_INVALID", "NO_OPEN_PERIOD", "INVOICE_NOT_FOUND", "DUPLICATE_ALLOCATION", "PARTY_KIND_INVALID", "COUNTER_ACCOUNT_INVALID", "ALLOCATION_NOT_ALLOWED", "BANK_FEE_INVALID", "ACCOUNT_NOT_MAPPED"]);
 const trim = (v: string): string => (v.includes(".") ? v.replace(/\.?0+$/, "") : v);
 
 // Choose a party role or a ledger account for either direction. Customer receipts and supplier
@@ -53,8 +53,10 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
   const [method, setMethod] = useState<PaymentMethod>("BANK_TRANSFER");
   const [reference, setReference] = useState("");
   const [allocations, setAllocations] = useState<Record<string, string>>({});
+  const [bankFee, setBankFee] = useState("");
+  const [bankFeeTax, setBankFeeTax] = useState("");
 
-  const draft = useDocumentDraft(direction === "RECEIPT" ? "customer_receipt" : "supplier_payment", { partyId, counterpartyKind, counterAccountId, date, amount, cashAccountId, method, reference, allocations }, (saved) => { setPartyId(saved.partyId); setCounterpartyKind(saved.counterpartyKind ?? (direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER")); setCounterAccountId(saved.counterAccountId ?? ""); setDate(saved.date); setAmount(saved.amount); setCashAccountId(saved.cashAccountId); setMethod(saved.method); setReference(saved.reference); setAllocations(saved.allocations); }, Boolean(partyId || counterAccountId || amount || reference || cashAccountId));
+  const draft = useDocumentDraft(direction === "RECEIPT" ? "customer_receipt" : "supplier_payment", { partyId, counterpartyKind, counterAccountId, date, amount, cashAccountId, method, reference, allocations, bankFee, bankFeeTax }, (saved) => { setBankFee(saved.bankFee ?? ""); setBankFeeTax(saved.bankFeeTax ?? ""); setPartyId(saved.partyId); setCounterpartyKind(saved.counterpartyKind ?? (direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER")); setCounterAccountId(saved.counterAccountId ?? ""); setDate(saved.date); setAmount(saved.amount); setCashAccountId(saved.cashAccountId); setMethod(saved.method); setReference(saved.reference); setAllocations(saved.allocations); }, Boolean(partyId || counterAccountId || amount || reference || cashAccountId));
   const create = useCreatePayment(direction, draft.id);
 
   const canAllocate = (counterpartyKind === "CUSTOMER" && direction === "RECEIPT") || (counterpartyKind === "SUPPLIER" && direction === "PAYMENT");
@@ -74,8 +76,13 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
   const paymentAmount = amount || (allocated.isPositive() ? trim(allocated.toDecimalString(4)) : "");
   const amountValid = DECIMAL.test(paymentAmount) && /[1-9]/.test(paymentAmount);
   const remaining = amountValid ? Money.of(paymentAmount, currency).subtract(allocated) : null;
+  const takesBankFee = direction === "PAYMENT" && method === "BANK_TRANSFER";
+  const money = (v: string): Money => Money.of(DECIMAL.test(v) ? v : "0", currency);
+  const feeValid = !takesBankFee || ([bankFee, bankFeeTax].every((v) => v === "" || DECIMAL.test(v)) && money(bankFeeTax).compareTo(money(bankFee)) <= 0);
+  const hasFee = takesBankFee && money(bankFee).isPositive();
+  const totalFromBank = money(paymentAmount).add(money(bankFee)).add(money(bankFeeTax)).toDecimalString(4);
   const needsCounterAccount = counterpartyKind === "ACCOUNT" || counterpartyKind === "EMPLOYEE";
-  const valid = (counterpartyKind === "ACCOUNT" || partyId !== "") && (!needsCounterAccount || counterAccounts.some((a) => a.id === counterAccountId)) && bankAccounts.some((a) => a.id === cashAccountId) && amountValid && (!canAllocate || (!invoicesLoading && !invoicesError)) && (open ?? []).every(allocationOk) && remaining !== null && !remaining.isNegative();
+  const valid = feeValid && (counterpartyKind === "ACCOUNT" || partyId !== "") && (!needsCounterAccount || counterAccounts.some((a) => a.id === counterAccountId)) && bankAccounts.some((a) => a.id === cashAccountId) && amountValid && (!canAllocate || (!invoicesLoading && !invoicesError)) && (open ?? []).every(allocationOk) && remaining !== null && !remaining.isNegative();
 
   const edit = (change: () => void): void => {
     change();
@@ -108,6 +115,7 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
         amount: paymentAmount,
         cashAccountId,
         method,
+        ...(hasFee ? { bankFee, ...(money(bankFeeTax).isPositive() ? { bankFeeTax } : {}) } : {}),
         ...(reference.trim() ? { reference: reference.trim() } : {}),
         allocations: Object.entries(canAllocate ? allocations : {})
           .filter(([id, v]) => open?.some((invoice) => invoice.id === id) && DECIMAL.test(v) && /[1-9]/.test(v))
@@ -217,6 +225,21 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
             <InputText id="payRef" value={reference} onChange={(e) => setReference(e.target.value)} />
           </div>
         </div>
+
+        {takesBankFee ? (
+          <div className="erp-form__row">
+            <div className="erp-field">
+              <label htmlFor="payBankFee">{t("payments.bankFee")}</label>
+              <InputText id="payBankFee" dir="ltr" inputMode="decimal" placeholder="0.00" value={bankFee} onChange={(e) => edit(() => setBankFee(normalizePaymentAmount(e.target.value)))} />
+            </div>
+            <div className="erp-field">
+              <label htmlFor="payBankFeeTax">{t("payments.bankFeeTax")}</label>
+              <InputText id="payBankFeeTax" dir="ltr" inputMode="decimal" placeholder="0.00" value={bankFeeTax} onChange={(e) => edit(() => setBankFeeTax(normalizePaymentAmount(e.target.value)))} className={feeValid ? "" : "p-invalid"} />
+              {feeValid ? null : <small className="erp-auth-card__error">{t("payments.errors.BANK_FEE_INVALID")}</small>}
+              {hasFee && amountValid ? <small className="erp-field__hint">{t("payments.totalFromBank")}: {formatMoney(totalFromBank, currency)}</small> : null}
+            </div>
+          </div>
+        ) : null}
 
         {partyId && canAllocate ? (
           <>

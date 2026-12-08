@@ -3,12 +3,14 @@ import type { PaymentDetail } from "@erp/core";
 import { Money, tafqeetAmount } from "@erp/shared";
 import { renderReportShell } from "../../accounting/exports/report-document.util.js";
 import { escapeHtml } from "../../common/html-escape.js";
+import { voucherJournalHtml, type VoucherJournal } from "./voucher-journal.js";
 import { getDocumentTranslator, type SupportedDocumentLanguage } from "../../i18n/server-i18n.js";
 
 // A printable receipt or supplier payment voucher, in Arabic (RTL) or English (LTR).
 // Not a ZATCA e-document; that is handled by the compliance pack.
 export async function paymentToPdfHtml(params: {
   readonly payment: PaymentDetail;
+  readonly journal: VoucherJournal;
   readonly language: SupportedDocumentLanguage;
   readonly companyName: string;
   readonly issuedBy?: string | null;
@@ -76,6 +78,13 @@ export async function paymentToPdfHtml(params: {
   .pmt-footer { margin-block-start: 24pt; padding-block-start: 6pt; border-block-start: 1px solid #ddd; font-size: 7.5pt; color: #aaa; text-align: center; }
   `;
 
+  const fee = Money.of(payment.bankFee, cur);
+  const feeRows = fee.isZero()
+    ? ""
+    : `<tr><th>${escapeHtml(t("payment.bankFee"))}</th><td class="amount">${money(payment.bankFee)}</td></tr>
+    <tr><th>${escapeHtml(t("payment.bankFeeTax"))}</th><td class="amount">${money(payment.bankFeeTax)}</td></tr>
+    <tr><th>${escapeHtml(t("payment.totalFromBank"))}</th><td class="amount">${money(Money.of(payment.amount, cur).add(fee).add(Money.of(payment.bankFeeTax, cur)).toDecimalString(4))}</td></tr>`;
+
   const allocationsSection =
     payment.allocations.length > 0
       ? `<h3 style="font-size:10pt; margin-block: 14pt 4pt;">${escapeHtml(t("payment.settledInvoices"))}</h3>
@@ -108,10 +117,12 @@ ${allocationsSection}
     <tr><th>${escapeHtml(t("payment.settled"))}</th><td class="amount">${money(payment.allocated)}</td></tr>
     <tr><th>${escapeHtml(t("payment.onAccount"))}</th><td class="amount">${money(payment.unallocated)}</td></tr>
     <tr class="grand-total"><th>${escapeHtml(t("payment.total"))}</th><td class="amount">${money(payment.amount)}</td></tr>
+    ${feeRows}
   </table>
 </div>
 <p class="amount-words">${escapeHtml(t("payment.inWords"))}: ${escapeHtml(tafqeetAmount(payment.amount, cur, params.language))}</p>
-${payment.notes ? `<p class="pmt-notes">${escapeHtml(payment.notes)}</p>` : ""}`,
+${payment.notes ? `<p class="pmt-notes">${escapeHtml(payment.notes)}</p>` : ""}
+${voucherJournalHtml(params.journal, params.language, t)}`,
     footerHtml: issuedFooter(params, { issuedBy: t("document.issuedBy"), issuedAt: t("document.issuedAt"), notice: t("payment.computerGenerated") }),
   });
 }

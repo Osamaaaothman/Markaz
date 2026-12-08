@@ -42,7 +42,7 @@ const PAYMENTS_ENGINE = Symbol("IAccountingEngine (payments)");
     },
     {
       provide: CashExpenseService,
-      useFactory: (prisma: PrismaService, engine: IAccountingEngine, audit: IAuditLogger) => new CashExpenseService(prisma, engine, audit),
+      useFactory: (prisma: PrismaService, engine: IAccountingEngine, audit: IAuditLogger) => new CashExpenseService(prisma, engine, new AccountMappingService(prisma, audit), audit),
       inject: [PrismaService, PAYMENTS_ENGINE, AUDIT_LOGGER],
     },
     {

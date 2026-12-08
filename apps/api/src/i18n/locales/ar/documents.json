@@ -226,7 +226,10 @@
       "CHEQUE": "شيك",
       "CARD": "بطاقة",
       "OTHER": "أخرى"
-    }
+    },
+    "bankFee": "رسوم التحويل البنكي",
+    "bankFeeTax": "ضريبة الرسوم",
+    "totalFromBank": "إجمالي المخصوم من البنك"
   },
   "cashExpense": {
     "title": "سند مصروف نقدي",
@@ -240,7 +243,9 @@
     "amount": "المبلغ",
     "total": "الإجمالي",
     "inWords": "المبلغ كتابةً",
-    "computerGenerated": "هذا مستند صادر من النظام ولا يحتاج إلى توقيع يدوي."
+    "computerGenerated": "هذا مستند صادر من النظام ولا يحتاج إلى توقيع يدوي.",
+    "net": "الصافي",
+    "tax": "الضريبة"
   },
   "purchaseOrder": {
     "title": "أمر شراء",
@@ -480,5 +485,12 @@
       "depreciationClosing": "مجمع الإهلاك آخر المدة",
       "netBookValueClosing": "صافي القيمة الدفترية"
     }
+  },
+  "voucherJournal": {
+    "title": "قيد اليومية",
+    "account": "الحساب",
+    "debit": "مدين",
+    "credit": "دائن",
+    "total": "الإجمالي"
   }
 }

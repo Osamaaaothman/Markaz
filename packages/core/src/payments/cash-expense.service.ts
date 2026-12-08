@@ -1,8 +1,9 @@
 import { Prisma, type PrismaClient } from "@erp/db";
-import { newId } from "@erp/shared";
+import { newId, splitTax, type ExpenseTaxMode } from "@erp/shared";
 import type { IAccountingEngine, IAuditLogger, JournalLineInput } from "../contracts.js";
 import { companyCurrency } from "../accounting/company-currency.util.js";
 import { findOpenFiscalPeriod, fiscalYearKeyFor } from "../accounting/fiscal-period.util.js";
+import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { allocateDocumentNumber } from "../reference.js";
 
 export class CashExpenseError extends Error {
@@ -14,7 +15,8 @@ export class CashExpenseError extends Error {
       | "EXPENSE_ACCOUNT_INVALID"
       | "NO_OPEN_PERIOD"
       | "LINES_EMPTY"
-      | "COST_CENTER_INVALID",
+      | "COST_CENTER_INVALID"
+      | "TAX_CODE_INVALID",
     message: string,
   ) {
     super(message);
@@ -25,7 +27,10 @@ export class CashExpenseError extends Error {
 export interface CashExpenseLineInput {
   readonly costCenterId?: string | undefined;
   readonly expenseAccountId: string;
+  // What was typed: includes the VAT when taxMode is INCLUSIVE, excludes it otherwise.
   readonly amount: string;
+  readonly taxMode?: ExpenseTaxMode | undefined;
+  readonly taxCodeId?: string | undefined;
   readonly costCenterRef?: string | undefined;
   readonly description?: string | undefined;
 }
@@ -72,6 +77,10 @@ export interface CashExpenseLineDetail {
   readonly expenseAccountName: string;
   readonly expenseAccountNameAr: string | null;
   readonly amount: string;
+  readonly taxMode: ExpenseTaxMode;
+  readonly taxRate: string;
+  readonly taxAmount: string;
+  readonly total: string;
   readonly costCenterRef: string | null;
   readonly description: string | null;
 }
@@ -122,12 +131,13 @@ function toSummary(row: {
 }
 
 // A small cash outlay straight to an expense: no supplier, no invoice, nothing to allocate later.
-//   Dr expense account, Cr the petty-cash or bank account the money came out of     (the full amount)
+//   Dr expense account (net), Dr input VAT, Cr the petty-cash or bank account the money came out of (total paid)
 // Posted the moment it is recorded — there is nothing to reconcile afterwards the way a payment can be.
 export class CashExpenseService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly engine: IAccountingEngine,
+    private readonly accountMappings: AccountMappingService,
     private readonly audit: IAuditLogger,
   ) {}
 
@@ -139,27 +149,38 @@ export class CashExpenseService {
 
       if (input.lines.length < 1) throw new CashExpenseError("LINES_EMPTY", "Add at least one expense line");
 
-      const lines: { expenseAccountId: string; amount: Prisma.Decimal; costCenterId: string | null; costCenterRef: string | null; description: string | null }[] = [];
+      const currency = await companyCurrency(tx, actor.companyId);
+      const lines: { expenseAccountId: string; amount: Prisma.Decimal; taxMode: ExpenseTaxMode; taxCodeId: string | null; taxRate: Prisma.Decimal; taxAmount: Prisma.Decimal; costCenterId: string | null; costCenterRef: string | null; description: string | null }[] = [];
       for (const line of input.lines) {
         const expense = await tx.account.findFirst({ where: { id: line.expenseAccountId, companyId: actor.companyId } });
         if (!expense) throw new CashExpenseError("EXPENSE_ACCOUNT_NOT_FOUND", "The expense account was not found");
         if (!expense.isPostable || expense.type !== "EXPENSE") throw new CashExpenseError("EXPENSE_ACCOUNT_INVALID", "Choose a postable expense account");
         const center = line.costCenterId ? await tx.costCenter.findFirst({ where: { id: line.costCenterId, companyId: actor.companyId, isActive: true } }) : null;
         if (line.costCenterId && !center) throw new CashExpenseError("COST_CENTER_INVALID", "Choose an active cost center in this company");
+        const taxMode = line.taxMode ?? "NONE";
+        if ((taxMode === "NONE") !== !line.taxCodeId) throw new CashExpenseError("TAX_CODE_INVALID", "Choose a tax code for a taxed line only");
+        const taxCode = line.taxCodeId ? await tx.taxCode.findFirst({ where: { id: line.taxCodeId, companyId: actor.companyId, isActive: true } }) : null;
+        if (line.taxCodeId && !taxCode) throw new CashExpenseError("TAX_CODE_INVALID", "Choose an active tax code in this company");
+        const taxRate = taxCode?.rate ?? new Prisma.Decimal(0);
+        const split = splitTax(line.amount, taxRate.toFixed(4), taxMode, currency);
         lines.push({
           expenseAccountId: expense.id,
-          amount: new Prisma.Decimal(line.amount),
+          amount: new Prisma.Decimal(split.net),
+          taxMode,
+          taxCodeId: taxCode?.id ?? null,
+          taxRate,
+          taxAmount: new Prisma.Decimal(split.tax),
           costCenterId: center?.id ?? null,
           costCenterRef: center ? `${center.code} — ${center.name}` : blankToNull(line.costCenterRef),
           description: blankToNull(line.description),
         });
       }
 
-      const total = lines.reduce((sum, line) => sum.add(line.amount), new Prisma.Decimal(0));
+      const tax = lines.reduce((sum, line) => sum.add(line.taxAmount), new Prisma.Decimal(0));
+      const total = lines.reduce((sum, line) => sum.add(line.amount), tax);
 
       const period = await findOpenFiscalPeriod(tx, actor.companyId, input.expenseDate);
       if (!period) throw new CashExpenseError("NO_OPEN_PERIOD", "No open fiscal period covers the expense date");
-      const currency = await companyCurrency(tx, actor.companyId);
 
       const journalLines: JournalLineInput[] = [
         ...lines.map((line) => ({
@@ -168,6 +189,7 @@ export class CashExpenseService {
           ...(line.costCenterId ? { costCenterId: line.costCenterId } : {}),
           description: line.description ?? "Cash expense",
         })),
+        ...(tax.isZero() ? [] : [{ accountId: await this.accountMappings.resolve(tx, actor.companyId, "VAT_INPUT"), debit: tax.toFixed(4), description: "Input VAT" }]),
         { accountId: cash.id, credit: total.toFixed(4), description: "Cash expense" },
       ];
 
@@ -219,6 +241,10 @@ export class CashExpenseService {
           cashExpenseId: expenseId,
           expenseAccountId: line.expenseAccountId,
           amount: line.amount,
+          taxMode: line.taxMode,
+          taxCodeId: line.taxCodeId,
+          taxRate: line.taxRate,
+          taxAmount: line.taxAmount,
           costCenterRef: line.costCenterRef,
           costCenterId: line.costCenterId,
           description: line.description,
@@ -255,6 +281,10 @@ export class CashExpenseService {
         expenseAccountName: line.expenseAccount.name,
         expenseAccountNameAr: line.expenseAccount.nameAr,
         amount: line.amount.toFixed(4),
+        taxMode: line.taxMode as ExpenseTaxMode,
+        taxRate: line.taxRate.toFixed(4),
+        taxAmount: line.taxAmount.toFixed(4),
+        total: line.amount.plus(line.taxAmount).toFixed(4),
         costCenterRef: line.costCenterRef,
         description: line.description,
       })),

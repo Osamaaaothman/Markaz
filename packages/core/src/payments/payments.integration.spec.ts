@@ -556,4 +556,26 @@ describeIfDb("Payments and allocation — real database", () => {
     expect((await allowed.trail("sales_invoice", first.id, actor)).nodes.map((n) => n.id)).toEqual([first.id]);
     await expect(trail.trail("sales_invoice", first.id, { ...actor, companyId: newId() })).rejects.toThrow("NOT_FOUND");
   });
+
+  it("books a transfer fee and its VAT with the payment, and reverses all of it", async () => {
+    acc.fees = (await prisma.account.create({ data: { id: newId(), ref: `FEES-${companyId}`, companyId, code: "5300", name: "Bank fees", type: "EXPENSE", normalBalance: "DEBIT" } })).id;
+    const base = { direction: "PAYMENT" as const, partyId: supplierId, paymentDate: today, amount: "100", cashAccountId: acc.bank!, method: "BANK_TRANSFER" as const, allocations: [] };
+    await expect(payments.create({ ...base, bankFee: "10", bankFeeTax: "1.5" }, actor, cid(), newId())).rejects.toMatchObject({ key: "BANK_FEES_EXPENSE" });
+    await mappings.set("BANK_FEES_EXPENSE", acc.fees, actor, cid());
+    await expect(payments.create({ ...base, bankFee: "1", bankFeeTax: "2" }, actor, cid(), newId())).rejects.toMatchObject({ code: "BANK_FEE_INVALID" });
+    await expect(payments.create({ ...base, direction: "RECEIPT", partyId: customerId, bankFee: "1" }, actor, cid(), newId())).rejects.toMatchObject({ code: "BANK_FEE_INVALID" });
+
+    const before = { bank: await balance(acc.bank!), ap: await balance(acc.ap!), vat: await balance(acc.vatIn!) };
+    const paid = await payments.create({ ...base, bankFee: "10", bankFeeTax: "1.5" }, actor, cid(), newId());
+    expect(await payments.get(paid.id, companyId)).toMatchObject({ amount: "100.0000", bankFee: "10.0000", bankFeeTax: "1.5000" });
+    expect(await balance(acc.bank!)).toBeCloseTo(before.bank - 111.5, 4);
+    expect(await balance(acc.ap!)).toBeCloseTo(before.ap + 100, 4);
+    expect(await balance(acc.fees)).toBeCloseTo(10, 4);
+    expect(await balance(acc.vatIn!)).toBeCloseTo(before.vat + 1.5, 4);
+
+    await payments.reverse({ paymentId: paid.id, reversalDate: today }, actor, cid(), newId());
+    expect(await balance(acc.bank!)).toBeCloseTo(before.bank, 4);
+    expect(await balance(acc.fees)).toBeCloseTo(0, 4);
+    expect(await balance(acc.vatIn!)).toBeCloseTo(before.vat, 4);
+  });
 });

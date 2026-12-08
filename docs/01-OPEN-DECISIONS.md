@@ -1114,3 +1114,15 @@ Code: `SalesInvoiceService.voidRejectedInvoice` (packages/core/src/sales), guard
 - Refused for now (Known Gaps): an invoice with payments, credit or debit notes against it (undo
   those first), an invoice whose sale created an inventory shortfall (provisional cost), and an
   invoice whose fiscal period is closed.
+
+## Voucher VAT assumptions (2026-12-03) — to confirm with the accountant
+
+Built on these defaults, approved by Osama for implementation:
+
+1. VAT on bank transfer fees and on cash expenses is fully recoverable and posts to the `VAT_INPUT` account.
+2. A bank transfer fee is borne by the company; it never changes what the supplier is considered paid.
+3. Cash expense VAT is rounded half-up to the currency's minor unit, per line (supplier invoices keep four decimals).
+4. Reversing a payment also reverses the fee and its VAT, even though a bank may not refund them.
+
+Known gap: a cash expense line does not record the vendor's VAT number or invoice number, which an input VAT
+claim normally needs.

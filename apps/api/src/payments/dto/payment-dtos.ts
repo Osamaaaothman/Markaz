@@ -1,3 +1,4 @@
+import { EXPENSE_TAX_MODES, type ExpenseTaxMode } from "@erp/shared";
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested } from "class-validator";
 import { PAYMENT_METHODS, PAYMENT_COUNTERPARTY_KINDS, type PaymentCounterpartyKind, type PaymentDirection, type PaymentMethod } from "@erp/core";
@@ -37,6 +38,14 @@ export class CreatePaymentDto {
 
   @IsIn(PAYMENT_METHODS)
   method!: PaymentMethod;
+
+  @IsOptional()
+  @IsDecimalString({ positive: true })
+  bankFee?: string;
+
+  @IsOptional()
+  @IsDecimalString({ positive: true })
+  bankFeeTax?: string;
 
   @IsOptional()
   @IsString()
@@ -106,6 +115,15 @@ export class CreateCashExpenseLineDto {
 
   @IsDecimalString({ positive: true })
   amount!: string;
+
+  @IsOptional()
+  @IsIn(EXPENSE_TAX_MODES)
+  taxMode?: ExpenseTaxMode;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  taxCodeId?: string;
 
   @IsOptional()
   @IsString()

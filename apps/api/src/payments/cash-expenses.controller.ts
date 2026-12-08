@@ -4,6 +4,7 @@ import {
   AttachmentService,
   CashExpenseError,
   CashExpenseService,
+  UnmappedAccountError,
   type CashExpenseDetail,
   type CashExpenseListPage,
   type CashExpenseResult,
@@ -13,6 +14,7 @@ import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { IdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { CompanyDocumentService } from "../documents/company-document.service.js";
+import { loadVoucherJournal } from "./exports/voucher-journal.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../i18n/server-i18n.js";
 import { localizedCompanyName } from "../common/company-name.js";
@@ -23,6 +25,7 @@ async function mapCashExpenseErrors<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
+    if (error instanceof UnmappedAccountError) throw new BadRequestException({ message: error.message, code: "ACCOUNT_NOT_MAPPED" });
     if (!(error instanceof CashExpenseError)) throw error;
     const body = { message: error.message, code: error.code };
     switch (error.code) {
@@ -100,6 +103,7 @@ export class CashExpensesController {
       actor.companyId,
       language,
       await cashExpenseToPdfHtml({
+        journal: await loadVoucherJournal(this.prisma, actor.companyId, expense.journalEntryId),
         expense,
         language,
         companyName: localizedCompanyName(company, language),
@@ -131,6 +135,8 @@ export class CashExpensesController {
           lines: dto.lines.map((l) => ({
             expenseAccountId: l.expenseAccountId,
             amount: l.amount,
+            ...(l.taxMode !== undefined ? { taxMode: l.taxMode } : {}),
+            ...(l.taxCodeId !== undefined ? { taxCodeId: l.taxCodeId } : {}),
             ...(l.costCenterId !== undefined ? { costCenterId: l.costCenterId } : {}),
             ...(l.costCenterRef !== undefined ? { costCenterRef: l.costCenterRef } : {}),
             ...(l.description !== undefined ? { description: l.description } : {}),
