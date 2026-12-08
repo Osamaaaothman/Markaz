@@ -3,6 +3,7 @@ import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
+import { ChartOfAccountsService, type AccountType } from "../accounting/chart-of-accounts.service.js";
 import { TrialBalanceService } from "../accounting/trial-balance.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { SupplierInvoiceError, SupplierInvoiceService } from "../purchasing/supplier-invoice.service.js";
@@ -23,6 +24,7 @@ describeIfDb("Fixed assets — real database", () => {
   const trialBalance = new TrialBalanceService(prisma);
   const mappings = new AccountMappingService(prisma, audit);
   const categories = new AssetCategoryService(prisma, audit);
+  const chart = new ChartOfAccountsService(prisma, audit);
   const assets = new FixedAssetService(prisma, engine, mappings, audit);
   // "Today" pinned to the end of 2026 so every month of 2026 can be run.
   const runs = new DepreciationRunService(prisma, engine, audit, () => new Date(Date.UTC(2026, 11, 31)));
@@ -41,12 +43,14 @@ describeIfDb("Fixed assets — real database", () => {
     for (let m = 1; m <= 12; m++) {
       await prisma.fiscalPeriod.create({ data: { id: newId(), companyId, fiscalYearId: fy.id, periodNumber: m, startDate: d(2026, m, 1), endDate: new Date(Date.UTC(2026, m, 0)) } });
     }
-    const make = async (code: string, type: string, normalBalance?: string): Promise<string> =>
-      (await prisma.account.create({ data: { id: newId(), ref: `T-${code}-${companyId.slice(-6)}`, companyId, code, name: code, type, normalBalance: normalBalance ?? (type === "ASSET" || type === "EXPENSE" ? "DEBIT" : "CREDIT") } })).id;
+    // Through the same service the API uses, never a raw insert: a test that builds its own accounts
+    // can pass while no customer is able to create them (see account-fixtures.spec.ts).
+    const make = async (code: string, type: AccountType, isContra = false): Promise<string> =>
+      (await chart.create({ code, name: code, type, isPostable: true, isContra }, actor, cid())).id;
     const acc = {
       bank: await make("1010", "ASSET"),
       vehicles: await make("1210", "ASSET"),
-      vehiclesAcc: await make("1219", "ASSET", "CREDIT"),
+      vehiclesAcc: await make("1219", "ASSET", true),
       land: await make("1220", "ASSET"),
       depExpense: await make("6210", "EXPENSE"),
       loss: await make("6290", "EXPENSE"),
@@ -300,8 +304,8 @@ describeIfDb("Fixed assets — real database", () => {
   });
   it("buys an asset on a supplier invoice: VAT to input VAT, net to the asset account, asset registered and depreciating", async () => {
     const t = await company();
-    const payable = await prisma.account.create({ data: { id: newId(), ref: `T-AP-${t.companyId.slice(-6)}`, companyId: t.companyId, code: "2110", name: "AP", type: "LIABILITY", normalBalance: "CREDIT" } });
-    const vat = await prisma.account.create({ data: { id: newId(), ref: `T-VAT-${t.companyId.slice(-6)}`, companyId: t.companyId, code: "1170", name: "VAT in", type: "ASSET", normalBalance: "DEBIT" } });
+    const payable = await chart.create({ code: "2110", name: "AP", type: "LIABILITY", isPostable: true }, t.actor, cid());
+    const vat = await chart.create({ code: "1170", name: "VAT in", type: "ASSET", isPostable: true }, t.actor, cid());
     await mappings.set("ACCOUNTS_PAYABLE", payable.id, t.actor, cid());
     await mappings.set("VAT_INPUT", vat.id, t.actor, cid());
     const tax = await prisma.taxCode.create({ data: { id: newId(), companyId: t.companyId, code: "S15", name: "Standard", rate: "15", treatment: "STANDARD" } });

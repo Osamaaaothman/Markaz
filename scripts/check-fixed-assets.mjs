@@ -51,6 +51,7 @@ function fixture(path, url) {
   if (path === "/v1/employees/all") return [{ id: "emp-1", ref: "EMP-000001", name: "Ahmad Ali", nameAr: "أحمد علي" }];
   if (path === "/v1/cost-centers") return [];
   if (path === "/v1/parties") return { data: [{ id: "sup-1", ref: "PRT-000010", name: "Abdul Latif Jameel", nameAr: null, kind: "COMPANY" }], pageInfo: { hasMore: false, nextCursor: null } };
+  if (path === "/v1/fixed-asset-setup/readiness") return { ready: true, canRegister: true, canRegisterOpening: true, canDispose: true, items: [] };
   if (path === "/v1/fixed-asset-categories") return categories;
   if (path === "/v1/fixed-assets") return { items: assets, total: 2, page: 1, pageSize: 25, totals: { acquisitionCost: "120000.0000", accumulatedDepreciation: "17700.0000", netBookValue: "102300.0000" } };
   if (path === "/v1/fixed-assets/fa-1") return detail;
