@@ -30,7 +30,9 @@
     "i18n:parity": "node scripts/check-i18n-parity.mjs",
     "prepare": "husky",
     "postinstall": "npm run generate --workspace=@erp/db",
-    "test:paths": "node scripts/check-test-paths.mjs"
+    "test:paths": "node scripts/check-test-paths.mjs",
+    "review:check": "node scripts/review-register.mjs",
+    "i18n:keys": "node scripts/check-i18n-keys.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.6.1",

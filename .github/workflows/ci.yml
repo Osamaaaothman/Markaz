@@ -109,6 +109,14 @@ jobs:
       - name: i18n locale key parity
         run: npm run i18n:parity
 
+      # Every key the web app asks for must exist in the locale files.
+      - name: Missing translation keys
+        run: npm run i18n:keys
+
+      # CLAUDE.md section 6: every REVIEW marker is listed with a proposed answer.
+      - name: Review register
+        run: npm run review:check
+
       # @nestjs/platform-express hard-pins a vulnerable multer (advisories
       # GHSA-wc9g-mqfw-jrwm and siblings) — forced to a patched version via the
       # root package.json "overrides" field rather than waiting on upstream.
