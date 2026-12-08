@@ -4,6 +4,10 @@ module.exports = {
   rootDir: "src",
   testRegex: ".*\\.spec\\.ts$",
   moduleNameMapper: {
+    "^@erp/integrations-contract$": "<rootDir>/../../../packages/integrations/contract/src/index.ts",
+    "^@erp/integrations-contract/testing$": "<rootDir>/../../../packages/integrations/contract/src/testing/index.ts",
+    "^@erp/integrations-runtime$": "<rootDir>/../../../packages/integrations/runtime/src/index.ts",
+    "^@erp/license-format$": "<rootDir>/../../../packages/license-format/src/index.ts",
     "^(\\.{1,2}/.*)\\.js$": "$1",
     // See the matching comment in packages/core/jest.config.cjs — @erp/* packages
     // publish compiled ESM dist/ output for real runtime use; tests redirect to

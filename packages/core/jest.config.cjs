@@ -8,6 +8,10 @@ module.exports = {
   testTimeout: 60_000,
   testRegex: ".*\\.spec\\.ts$",
   moduleNameMapper: {
+    "^@erp/integrations-contract$": "<rootDir>/../../integrations/contract/src/index.ts",
+    "^@erp/integrations-contract/testing$": "<rootDir>/../../integrations/contract/src/testing/index.ts",
+    "^@erp/integrations-runtime$": "<rootDir>/../../integrations/runtime/src/index.ts",
+    "^@erp/license-format$": "<rootDir>/../../license-format/src/index.ts",
     // Source imports use explicit ".js" extensions (required by NodeNext module
     // resolution at runtime), but ts-jest resolves against the .ts source files —
     // this strips the extension back off so Jest's resolver finds them.

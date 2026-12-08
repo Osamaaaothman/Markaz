@@ -6,7 +6,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "packages/compliance/*"
+    "packages/compliance/*",
+    "packages/integrations/*"
   ],
   "engines": {
     "node": ">=22"

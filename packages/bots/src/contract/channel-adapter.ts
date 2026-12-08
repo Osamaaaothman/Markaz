@@ -1,3 +1,4 @@
+import type { CredentialFieldSpec } from "@erp/integrations-contract";
 import type { ChatTarget, InboundEvent, InboundFileRef, ProviderId, SentMessageRef } from "./inbound.js";
 import type { BotMessage, FormSpec, OutboundFile, PromptSpec } from "./ui-kit.js";
 
@@ -22,19 +23,9 @@ export interface AdapterCapabilities {
 
 export type Transport = "webhook" | "polling";
 
-export type CredentialFieldKind = "secret" | "text" | "select";
-
-// Drives the settings form. Labels and help are translation keys of the web app (namespace
-// "bots"); the server never sends display text for these.
-export interface CredentialFieldSpec {
-  readonly key: string;
-  readonly kind: CredentialFieldKind;
-  readonly labelKey: string;
-  readonly helpKey: string;
-  readonly required: boolean;
-  readonly pattern?: string;
-  readonly options?: ReadonlyArray<{ readonly value: string; readonly labelKey: string }>;
-}
+// The form-field type is shared with the add-on platform (@erp/integrations-contract). Labels and help
+// are translation keys of the web app; the server never sends display text for these.
+export type { CredentialFieldKind, CredentialFieldSpec } from "@erp/integrations-contract";
 
 // Decrypted credentials plus Hub-generated internals (e.g. the Telegram webhook secret). Lives
 // only in memory for the duration of one call; never logged, never returned by the API.

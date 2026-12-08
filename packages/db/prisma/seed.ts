@@ -113,6 +113,8 @@ const PERMISSION_CATALOG = [
   { code: "sales_delivery_note:read", description: "View goods delivery notes" },
   { code: "bot_connection:read", description: "View chat bot connections, linked accounts and delivery history" },
   { code: "bot_connection:manage", description: "Connect, configure, disable and remove chat bots" },
+  { code: "addon:read", description: "View add-ons, their connections and sync health" },
+  { code: "addon:manage", description: "Install a licence, connect add-ons, rotate keys and go live" },
   { code: "ai_assistant:use", description: "Use the AI assistant to ask questions (read only)" },
   { code: "ai_assistant:interact", description: "Let the AI assistant propose changes for review" },
   { code: "ai_assistant:auto", description: "Let the AI assistant run low-risk changes without review" },
