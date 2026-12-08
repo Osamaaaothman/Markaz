@@ -100,3 +100,11 @@ export function usePostStockCount() {
     },
   });
 }
+
+export function useStockCountMissingAccounts() {
+  return useQuery({
+    queryKey: ["stockCounts", "missingAccounts"],
+    queryFn: async () => (await apiClient.get<{ missing: readonly string[] }>("/v1/stock-counts/missing-accounts")).data.missing,
+    staleTime: 0,
+  });
+}

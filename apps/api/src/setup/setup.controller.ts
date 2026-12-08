@@ -1,5 +1,5 @@
 import { Body, Controller, ForbiddenException, Get, Inject, Post } from "@nestjs/common";
-import { MappingSuggestionService, SetupStatusService, type ApplySuggestionResult, type IPermissionService, type MappingSuggestion, type SetupStatus } from "@erp/core";
+import { MappingSuggestionService, SetupStatusService, type ApplySuggestionResult, type IPermissionService, type MappingSuggestion, type Readiness, type SetupStatus } from "@erp/core";
 import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decorator.js";
 import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
@@ -19,6 +19,12 @@ export class SetupController {
   @RequirePermission("account_mapping", "read")
   getStatus(@CurrentUser() actor: CurrentUserPayload): Promise<SetupStatus> {
     return this.status.status(actor.companyId);
+  }
+
+  @Get("readiness")
+  @RequirePermission("account_mapping", "read")
+  getReadiness(@CurrentUser() actor: CurrentUserPayload): Promise<Readiness> {
+    return this.status.readiness(actor.companyId);
   }
 
   @Get("mapping-suggestions")

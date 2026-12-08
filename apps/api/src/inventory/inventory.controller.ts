@@ -376,6 +376,16 @@ export class InventoryController {
     return this.stockCounts.list(actor.companyId, query);
   }
 
+  // Accounts a count posting needs that are not linked yet. Declared before ":id". Keys only, so a stock user who may
+  // not read the account mapping can still be told why posting is unavailable.
+  @Get("stock-counts/missing-accounts")
+  @RequirePermission("stock_count", "read")
+  async stockCountMissingAccounts(@CurrentUser() actor: CurrentUserPayload): Promise<{ readonly missing: readonly string[] }> {
+    const entries = await this.accountMappings.list(actor.companyId);
+    const needed: readonly string[] = ["INVENTORY", "COUNT_GAIN", "COUNT_LOSS"];
+    return { missing: entries.filter((e) => needed.includes(e.key) && e.accountId === null).map((e) => e.key) };
+  }
+
   @Get("stock-counts/:id")
   @RequirePermission("stock_count", "read")
   async getStockCount(@Param("id") id: string, @CurrentUser() actor: CurrentUserPayload): Promise<StockCountDetail> {

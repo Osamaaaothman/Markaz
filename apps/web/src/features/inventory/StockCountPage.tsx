@@ -21,7 +21,8 @@ import { formatCalendarDate, toDateOnlyIsoString } from "../../shared/lib/format
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { useAllItems } from "./use-items";
 import { useAllWarehouses } from "./use-warehouses";
-import { useRecordStockCount, usePostStockCount, useStockCounts, type StockCountSummary } from "./use-stock-counts";
+import { MissingCountAccounts } from "./MissingCountAccounts";
+import { useRecordStockCount, usePostStockCount, useStockCountMissingAccounts, useStockCounts, type StockCountSummary } from "./use-stock-counts";
 
 const lineSchema = z.object({
   itemId: z.string().min(1, "required"),
@@ -44,6 +45,7 @@ export function StockCountPage(): React.JSX.Element {
   const { data: warehouses } = useAllWarehouses();
   const { data: items } = useAllItems();
   const postCount = usePostStockCount();
+  const { data: missing = [] } = useStockCountMissingAccounts();
   const { data: counts, isPending, isError, refetch } = useStockCounts(false);
   const [postingId, setPostingId] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInfo | null>(null);
@@ -217,6 +219,7 @@ export function StockCountPage(): React.JSX.Element {
             })()}
           </p>
         ) : null}
+        <MissingCountAccounts missing={missing} />
         {postCount.isError ? <p className="erp-auth-card__error">{t("inventory.stockCount.postError")}</p> : null}
         {recordCount.isSuccess ? <p className="erp-field__hint">{t("inventory.stockCount.recordedSuccess", { number: recordCount.data?.number })}</p> : null}
 
@@ -251,7 +254,7 @@ export function StockCountPage(): React.JSX.Element {
             style={{ width: "8rem" }}
             body={(row: StockCountSummary) =>
               row.isPosted ? null : (
-                <Button label={t("inventory.stockCount.post")} size="small" text onClick={() => onPost(row.id)} loading={postingId === row.id && postCount.isPending} />
+                <Button label={t("inventory.stockCount.post")} size="small" text disabled={missing.length > 0} onClick={() => onPost(row.id)} loading={postingId === row.id && postCount.isPending} />
               )
             }
           />

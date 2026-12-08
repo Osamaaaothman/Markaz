@@ -715,7 +715,9 @@
       "draft": "مسودة",
       "post": "ترحيل",
       "item": "الصنف",
-      "expectedQuantity": "المتوقع"
+      "expectedQuantity": "المتوقع",
+      "missingAccounts": "يلزم ربط هذه الحسابات قبل الترحيل: {{accounts}}",
+      "linkAccounts": "ربط الحسابات"
     },
     "accountMapping": {
       "title": "ربط حسابات المخزون",
@@ -2585,7 +2587,58 @@
     "apply": "تطبيق المحدد ({{count}})",
     "noSuggestions": "لا توجد اقتراحات: كل ما يمكن اقتراحه مربوط، أو أن دليلك ليس القياسي. اربط الباقي يدوياً.",
     "applied": "طُبّق {{applied}} وتُخطّي {{skipped}} (لم يعد ينطبق).",
-    "applyError": "تعذّر تطبيق الاقتراحات."
+    "applyError": "تعذّر تطبيق الاقتراحات.",
+    "explain": {
+      "INVENTORY": "قيمة المخزون الموجود لديك.",
+      "GRNI": "بضاعة استُلمت قبل وصول فاتورة المورد.",
+      "PROJECT_ISSUE_EXPENSE": "تكلفة المواد المصروفة لمشروع.",
+      "COUNT_LOSS": "يُستخدم عندما يجد الجرد أقل مما في الدفاتر.",
+      "COUNT_GAIN": "يُستخدم عندما يجد الجرد أكثر مما في الدفاتر.",
+      "ACCOUNTS_PAYABLE": "ما عليك للموردين.",
+      "VAT_INPUT": "ضريبة المشتريات المدفوعة.",
+      "PURCHASE_PRICE_VARIANCE": "الفرق بين سعر أمر الشراء وسعر فاتورة المورد.",
+      "BANK_FEES_EXPENSE": "رسوم البنك على التحويلات.",
+      "ACCOUNTS_RECEIVABLE": "ما لك عند العملاء.",
+      "SALES_REVENUE": "إيراد فواتير المبيعات.",
+      "VAT_OUTPUT": "ضريبة المبيعات المحصلة.",
+      "COST_OF_GOODS_SOLD": "تكلفة المخزون المباع.",
+      "SALARY_EXPENSE": "إجمالي الرواتب في المسير.",
+      "GOSI_EMPLOYER_EXPENSE": "حصة الشركة من التأمينات الاجتماعية.",
+      "GOSI_PAYABLE": "تأمينات مستحقة حتى سدادها.",
+      "NET_PAY_PAYABLE": "صافي رواتب مستحقة حتى صرفها.",
+      "SALARY_ADVANCES_RECEIVABLE": "سلف لم تُسترد بعد.",
+      "EOSB_EXPENSE": "تكلفة مكافأة نهاية الخدمة.",
+      "EOSB_PAYABLE": "مكافآت نهاية خدمة مستحقة.",
+      "EMPLOYEE_ADVANCES_PARENT": "مجلد حساب سلفة كل موظف.",
+      "EMPLOYEE_SALARY_PAYABLE_PARENT": "مجلد حساب راتب كل موظف.",
+      "EMPLOYEE_EOSB_PARENT": "مجلد حساب نهاية خدمة كل موظف.",
+      "CUSTOMER_LEDGER_PARENT": "مجلد يُفتح فيه حساب لكل عميل جديد.",
+      "SUPPLIER_LEDGER_PARENT": "مجلد يُفتح فيه حساب لكل مورد جديد.",
+      "CASH_ACCOUNTS_PARENT": "مجلد الصناديق النقدية.",
+      "BANK_ACCOUNTS_PARENT": "مجلد الحسابات البنكية.",
+      "FIXED_ASSET_DISPOSAL_LOSS": "يُستخدم عند استبعاد أصل قبل اكتمال إهلاكه.",
+      "OPENING_BALANCE_EQUITY": "الطرف المقابل للأصول التي كنت تملكها قبل استخدام النظام."
+    },
+    "readiness": {
+      "title": "جاهزية الأقسام",
+      "card": "بعض الأقسام غير جاهزة للاستخدام بعد",
+      "open": "إكمال الإعداد",
+      "ready": "جاهز",
+      "notReady": "ناقص",
+      "modules": {
+        "SALES": "المبيعات",
+        "PURCHASES": "المشتريات",
+        "INVENTORY": "المخزون",
+        "PAYMENTS": "المدفوعات",
+        "FIXED_ASSETS": "الأصول الثابتة",
+        "PAYROLL": "الرواتب"
+      },
+      "requirements": {
+        "TAX_CODES": "رموز الضريبة",
+        "WAREHOUSE": "مستودع",
+        "ASSET_CATEGORY": "فئة أصول"
+      }
+    }
   },
   "drafts": {
     "title": "مسوداتي",

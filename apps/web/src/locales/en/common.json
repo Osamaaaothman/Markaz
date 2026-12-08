@@ -715,7 +715,9 @@
       "draft": "Draft",
       "post": "Post",
       "item": "Item",
-      "expectedQuantity": "Expected"
+      "expectedQuantity": "Expected",
+      "missingAccounts": "Posting needs these accounts linked first: {{accounts}}",
+      "linkAccounts": "Link accounts"
     },
     "accountMapping": {
       "title": "Inventory account mapping",
@@ -2585,7 +2587,58 @@
     "apply": "Apply the {{count}} ticked",
     "noSuggestions": "No proposals: everything that can be proposed is already linked, or your chart is not the standard one. Link the rest by hand.",
     "applied": "{{applied}} applied, {{skipped}} skipped (no longer applicable).",
-    "applyError": "Could not apply the proposals."
+    "applyError": "Could not apply the proposals.",
+    "explain": {
+      "INVENTORY": "Value of the stock you hold.",
+      "GRNI": "Goods received before the supplier invoice arrives.",
+      "PROJECT_ISSUE_EXPENSE": "Cost of materials issued to a project.",
+      "COUNT_LOSS": "Used when a stock count finds less than the books show.",
+      "COUNT_GAIN": "Used when a stock count finds more than the books show.",
+      "ACCOUNTS_PAYABLE": "What you owe suppliers.",
+      "VAT_INPUT": "VAT paid on purchases.",
+      "PURCHASE_PRICE_VARIANCE": "Difference between the order price and the supplier invoice price.",
+      "BANK_FEES_EXPENSE": "Charges the bank takes on transfers.",
+      "ACCOUNTS_RECEIVABLE": "What customers owe you.",
+      "SALES_REVENUE": "Revenue from sales invoices.",
+      "VAT_OUTPUT": "VAT charged on sales.",
+      "COST_OF_GOODS_SOLD": "Cost of the stock you sold.",
+      "SALARY_EXPENSE": "Gross salaries in payroll.",
+      "GOSI_EMPLOYER_EXPENSE": "The company share of social insurance.",
+      "GOSI_PAYABLE": "Social insurance owed until paid.",
+      "NET_PAY_PAYABLE": "Net salaries owed until paid.",
+      "SALARY_ADVANCES_RECEIVABLE": "Salary advances not yet repaid.",
+      "EOSB_EXPENSE": "End-of-service cost.",
+      "EOSB_PAYABLE": "End-of-service amounts owed.",
+      "EMPLOYEE_ADVANCES_PARENT": "Folder for each employee advance account.",
+      "EMPLOYEE_SALARY_PAYABLE_PARENT": "Folder for each employee salary account.",
+      "EMPLOYEE_EOSB_PARENT": "Folder for each employee end-of-service account.",
+      "CUSTOMER_LEDGER_PARENT": "Folder where each new customer gets an account.",
+      "SUPPLIER_LEDGER_PARENT": "Folder where each new supplier gets an account.",
+      "CASH_ACCOUNTS_PARENT": "Folder holding the cash boxes.",
+      "BANK_ACCOUNTS_PARENT": "Folder holding the bank accounts.",
+      "FIXED_ASSET_DISPOSAL_LOSS": "Used when an asset is scrapped before it is fully depreciated.",
+      "OPENING_BALANCE_EQUITY": "Balancing side for assets you owned before using this system."
+    },
+    "readiness": {
+      "title": "Readiness by module",
+      "card": "Some modules are not ready to use yet",
+      "open": "Finish setup",
+      "ready": "Ready",
+      "notReady": "Missing",
+      "modules": {
+        "SALES": "Sales",
+        "PURCHASES": "Purchases",
+        "INVENTORY": "Inventory",
+        "PAYMENTS": "Payments",
+        "FIXED_ASSETS": "Fixed assets",
+        "PAYROLL": "Payroll"
+      },
+      "requirements": {
+        "TAX_CODES": "Tax codes",
+        "WAREHOUSE": "A warehouse",
+        "ASSET_CATEGORY": "An asset category"
+      }
+    }
   },
   "drafts": {
     "title": "My drafts",

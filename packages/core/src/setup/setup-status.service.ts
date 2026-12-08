@@ -25,9 +25,14 @@ const REQUIRED_KEYS = ACCOUNT_MAPPING_KEYS.filter((k) => !k.startsWith("EMPLOYEE
 const EMPLOYEE_KEYS = ACCOUNT_MAPPING_KEYS.filter((k) => k.startsWith("EMPLOYEE_"));
 
 import { isWpsSettingsUsable } from "../hr/wps-file.js";
+import { moduleReadiness, type Readiness } from "./module-readiness.js";
 
 export class SetupStatusService {
   constructor(private readonly prisma: PrismaClient) {}
+
+  readiness(companyId: string): Promise<Readiness> {
+    return moduleReadiness(this.prisma, companyId);
+  }
 
   async status(companyId: string): Promise<SetupStatus> {
     const [mapped, taxCodes, warehouses, nextYear, company, allowanceTypes, approvals] = await Promise.all([

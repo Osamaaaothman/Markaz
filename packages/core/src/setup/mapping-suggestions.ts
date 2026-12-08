@@ -8,8 +8,7 @@ import { ACCOUNT_MAPPING_KEYS, AccountMappingService, GROUP_MAPPING_KEYS, type A
 // accountant should check them before the first real posting. Nothing is applied without that confirmation.
 //
 // The seeded chart is mostly folders (group accounts) with no postable account inside, so most suggestions say "create this account
-// under that folder, then map it". Keys without a sensible folder in the chart (cost of goods sold, price variance, project issue
-// expense, count loss/gain, GOSI employer expense, end-of-service expense) have no suggestion on purpose: they are for the accountant.
+// under that folder, then map it". Every key a module resolves at runtime has a proposal, so nothing fails at first use.
 
 interface Rule {
   // MAP_EXISTING: map the postable account with this code. MAP_FOLDER: map this folder (the three per-employee keys).
@@ -38,6 +37,19 @@ const RULES: Readonly<Partial<Record<AccountMappingKey, Rule>>> = {
   EMPLOYEE_ADVANCES_PARENT: { action: "MAP_FOLDER", code: "1111201" },
   EMPLOYEE_SALARY_PAYABLE_PARENT: { action: "MAP_FOLDER", code: "2111101" },
   EMPLOYEE_EOSB_PARENT: { action: "MAP_FOLDER", code: "2111102" },
+  CUSTOMER_LEDGER_PARENT: { action: "MAP_FOLDER", code: "1110901" },
+  SUPPLIER_LEDGER_PARENT: { action: "MAP_FOLDER", code: "2110601" },
+  // REVIEW: the choice of folder (and therefore of statement line) for each of the keys below needs an accountant.
+  COUNT_GAIN: { action: "CREATE_UNDER", code: "49101", name: "Stock count gain", nameAr: "أرباح فروقات الجرد" },
+  COUNT_LOSS: { action: "CREATE_UNDER", code: "49102", name: "Stock count loss", nameAr: "خسائر فروقات الجرد" },
+  FIXED_ASSET_DISPOSAL_LOSS: { action: "CREATE_UNDER", code: "49102", name: "Loss on disposal of fixed assets", nameAr: "خسائر استبعاد الأصول الثابتة" },
+  OPENING_BALANCE_EQUITY: { action: "CREATE_UNDER", code: "33101", name: "Opening balance equity", nameAr: "حقوق ملكية الأرصدة الافتتاحية" },
+  COST_OF_GOODS_SOLD: { action: "CREATE_UNDER", code: "51102", name: "Cost of goods sold", nameAr: "تكلفة البضاعة المباعة" },
+  PURCHASE_PRICE_VARIANCE: { action: "CREATE_UNDER", code: "51102", name: "Purchase price variance", nameAr: "فروقات أسعار الشراء" },
+  PROJECT_ISSUE_EXPENSE: { action: "CREATE_UNDER", code: "5110101", name: "Materials issued to projects", nameAr: "مواد مصروفة للمشاريع" },
+  BANK_FEES_EXPENSE: { action: "CREATE_UNDER", code: "6110702", name: "Bank fees", nameAr: "عمولات ورسوم بنكية" },
+  GOSI_EMPLOYER_EXPENSE: { action: "CREATE_UNDER", code: "61101", name: "Social insurance expense", nameAr: "مصروف التأمينات الاجتماعية" },
+  EOSB_EXPENSE: { action: "CREATE_UNDER", code: "61101", name: "End-of-service expense", nameAr: "مصروف مكافأة نهاية الخدمة" },
 };
 
 export interface MappingSuggestion {
@@ -84,7 +96,10 @@ export class MappingSuggestionService {
       if (rule.action === "MAP_EXISTING" && !target.isPostable) continue;
       if (rule.action !== "MAP_EXISTING" && target.isPostable) continue;
       if (rule.action === "MAP_FOLDER" && GROUP_MAPPING_KEYS[key] !== target.type) continue;
-      if (rule.action === "CREATE_UNDER") {
+      const existing = rule.action === "CREATE_UNDER" ? accounts.find((a) => a.parentId === target.id && a.name === rule.name && a.isPostable && a.isActive) : undefined;
+      if (existing) {
+        out.push({ key, action: "MAP_EXISTING", folderCode: target.code, folderName: target.name, folderNameAr: target.nameAr, accountCode: existing.code, accountName: existing.name, accountNameAr: existing.nameAr });
+      } else if (rule.action === "CREATE_UNDER") {
         const code = suggestNextChildCode(accounts, target.id);
         if (code === null) continue;
         out.push({ key, action: rule.action, folderCode: target.code, folderName: target.name, folderNameAr: target.nameAr, accountCode: code, accountName: rule.name!, accountNameAr: rule.nameAr ?? null });
