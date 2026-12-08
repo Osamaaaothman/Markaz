@@ -1,3 +1,4 @@
+import { InvoiceEmailButton } from "./InvoiceEmailButton";
 import { complianceIssueErrorKey } from "../compliance/issue-error-key";
 import { useAllWarehouses } from "../inventory/use-warehouses";
 import { downloadCsv } from "../../shared/lib/export-csv";
@@ -397,6 +398,7 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
             value={t(`sales.invoices.types.${invoice.documentType}`)}
             severity={documentTypeSeverity(invoice.documentType)}
           />
+          {invoice.voidedAt ? null : <InvoiceEmailButton invoiceId={invoice.id} canSend={can("sales_invoice:create")} />}
           <AttachmentsButton
             ownerType="SALES_INVOICE"
             ownerId={invoice.id}

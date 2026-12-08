@@ -493,5 +493,9 @@
     "debit": "Debit",
     "credit": "Credit",
     "total": "Total"
+  },
+  "invoiceEmail": {
+    "subject": "Invoice {{number}} from {{company}}",
+    "body": "Please find attached invoice {{number}} from {{company}}."
   }
 }

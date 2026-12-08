@@ -137,6 +137,7 @@ model Company {
   inventoryCostSettlements InventoryCostSettlement[]
   salesInvoiceVoids        SalesInvoiceVoid[]
 
+  emailAttempts SalesInvoiceEmailAttempt[]
   @@map("companies")
 }
 
@@ -1593,6 +1594,7 @@ model SalesInvoice {
   zatcaRecord        ZatcaInvoiceRecord?
   voidRecord         SalesInvoiceVoid?
 
+  emailAttempts SalesInvoiceEmailAttempt[]
   @@unique([companyId, number])
   @@index([companyId, customerId])
   @@index([companyId, documentType])
@@ -2320,6 +2322,30 @@ model ZatcaSubmissionAttempt {
 
   @@index([companyId, recordId, startedAt])
   @@map("zatca_submission_attempts")
+}
+
+// Invoices sent by email; see SalesInvoiceEmailService.
+model SalesInvoiceEmailAttempt {
+  id             String    @id
+  companyId      String    @map("company_id")
+  salesInvoiceId String    @map("sales_invoice_id")
+  requestKey     String    @map("request_key")
+  recipient      String
+  language       String
+  status         String
+  provider       String?
+  providerId     String?   @map("provider_id")
+  errorCode      String?   @map("error_code")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(3)
+  createdBy      String    @map("created_by")
+
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, requestKey])
+  @@index([companyId, salesInvoiceId])
+  @@map("sales_invoice_email_attempts")
 }
 
 // Outgoing quotation correspondence. Provider acceptance is distinct from delivery.

@@ -1234,7 +1234,30 @@
     },
     "item": "Item (or service)",
     "priceLocked": "Price is fixed by the linked sales order.",
-    "unitCost": "Cost: {{cost}}"
+    "unitCost": "Cost: {{cost}}",
+    "invoiceEmail": {
+      "button": "Email",
+      "title": "Email this invoice",
+      "to": "Recipient",
+      "send": "Send",
+      "check": "Check delivery",
+      "statuses": {
+        "SENDING": "Sending",
+        "ACCEPTED": "Accepted by the provider",
+        "DELIVERED": "Delivered",
+        "BOUNCED": "Bounced",
+        "COMPLAINED": "Marked as spam",
+        "DELAYED": "Delayed",
+        "FAILED": "Failed",
+        "UNKNOWN": "Unknown — check with the provider"
+      },
+      "errors": {
+        "EMAIL_NOT_CONFIGURED": "Email is not set up on this installation.",
+        "INVOICE_NOT_ACCEPTED": "The tax authority has not accepted this invoice yet.",
+        "EMAIL_DELIVERY_UNCERTAIN": "The result is unknown. Check with the provider before sending again.",
+        "generic": "The invoice could not be sent."
+      }
+    }
   },
   "payments": {
     "title": "Payments",

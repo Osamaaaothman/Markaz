@@ -7,6 +7,7 @@ A proposed answer is a suggestion, not a confirmation.
 
 | ID | Where | Question | Proposed answer | Sign-off |
 |---|---|---|---|---|
+| 1ae4a82b | `apps/api/src/sales/sales-invoice-email.service.ts:24` | a simplified invoice that is signed but not yet reported is refused here; confirm whether it may be emailed within the reporting window. | Accountant: confirm against the reporting rules; keep refusing until then. | OPEN |
 | cdd6980f | `apps/api/src/ai/ai-chat.service.ts:141` | in-memory, so it is per API process. With several API replicas, "running" and stop() only see turns on the same process — fine for the single-container deployment we ship. | Owner: keep while one API container is shipped; move the stop signal to Redis before running replicas. | OPEN |
 | 125cd917 | `apps/api/src/bots/bots-runtime.host.ts:21` | this is a deliberate exception to "the worker is a separate process" (docs/02 §6); BOTS_RUNTIME=off turns the workers off on replicas that should only serve HTTP. | Owner: accept for single-container installs; run a separate worker with BOTS_RUNTIME=off on web replicas when scaling. | OPEN |
 | 60e1da06 | `apps/api/src/compliance/compliance-admin.service.ts:65` | `additionalStreetName` and `additionalNumber` are optional here; whether the Schematron demands the plot/additional number for a seller address was not confirmed (no access to the rules in this session). | Developer: keep optional until the Simulation compliance check; make required if it rejects the seller address. | OPEN |
