@@ -21,6 +21,7 @@
     "tagline": "محاسبة، كما ينبغي"
   },
   "nav": {
+    "addons": "الإضافات",
     "dashboard": "الرئيسية",
     "chartOfAccounts": "دليل الحسابات",
     "trialBalance": "ميزان المراجعة",

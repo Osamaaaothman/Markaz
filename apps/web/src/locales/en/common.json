@@ -21,6 +21,7 @@
     "tagline": "Accounting, done right"
   },
   "nav": {
+    "addons": "Add-ons",
     "dashboard": "Dashboard",
     "chartOfAccounts": "Chart of accounts",
     "trialBalance": "Trial balance",

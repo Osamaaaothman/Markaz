@@ -1,3 +1,4 @@
+import { ExternalReferences } from "../addons/ExternalReferences";
 import { complianceIssueErrorKey } from "../compliance/issue-error-key";
 import { useAllWarehouses } from "../inventory/use-warehouses";
 import { downloadCsv } from "../../shared/lib/export-csv";
@@ -482,6 +483,7 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
           ) : null}
         </div>
       </div>
+      <ExternalReferences entityType="sales_invoice" entityId={invoice.id} />
       <div className="erp-form__row">
         <div className="erp-field">
           <label>{t("purchasing.invoices.invoiceDate")}</label>

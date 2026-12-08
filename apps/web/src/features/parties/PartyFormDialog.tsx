@@ -1,3 +1,4 @@
+import { ExternalReferences } from "../addons/ExternalReferences";
 import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -180,6 +181,7 @@ export function PartyFormDialog({
       className="erp-dialog erp-dialog--wide"
       modal
     >
+      {party ? <ExternalReferences entityType="party" entityId={party.id} /> : null}
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="erp-form">
         <div className="erp-field">
           <label htmlFor="partyName">{t("parties.name")}</label>

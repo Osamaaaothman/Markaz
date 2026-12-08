@@ -1,0 +1,119 @@
+{
+  "title": "Add-ons",
+  "subtitle": "Connect outside services to your books.",
+  "empty": "No add-ons are available in this installation.",
+  "contactUs": "Contact us to activate",
+  "vendorDocs": "{{vendor}} documentation",
+  "references": "External references:",
+  "secretStored": "Stored ({{hint}}) — type to replace",
+  "catalog": { "fake-gateway": { "name": "Test payment gateway", "description": "A development add-on that imitates a payment gateway. No money moves." } },
+  "fields": {
+    "apiKey": "API key",
+    "apiKeyHelp": "From the provider's dashboard. Use a test key first.",
+    "webhookSecret": "Webhook secret",
+    "webhookSecretHelp": "Used to check that notifications really come from the provider.",
+    "linkExpiryDays": "Payment link validity (days)",
+    "linkExpiryDaysHelp": "Optional. A whole number of days."
+  },
+  "cardState": { "notPurchased": "Not purchased", "readOnly": "Expired — read only", "notConnected": "Not connected", "degraded": "Needs attention", "notTested": "Not tested", "live": "Live", "sandbox": "Test mode" },
+  "actions": {
+    "connect": "Connect",
+    "manage": "Manage",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "done": "Done",
+    "retry": "Try again",
+    "copy": "Copy",
+    "saveAndTest": "Save and test",
+    "saveKeys": "Save keys",
+    "test": "Test connection",
+    "syncNow": "Sync now",
+    "newWebhookUrl": "Create a new notification address",
+    "goLive": "Go live",
+    "backToSandbox": "Back to test mode",
+    "disconnect": "Disconnect"
+  },
+  "connect": {
+    "title": "Connect {{name}}",
+    "sandboxFirst": "Start with the provider's test keys. You go live later from the checklist.",
+    "dataSharing": "I agree that the data this service needs is sent to {{vendor}}.",
+    "testOk": "The connection works.",
+    "testFailed": "The connection test failed. Check the keys.",
+    "mappings": "Set the accounts this add-on needs"
+  },
+  "inbound": {
+    "title": "How updates arrive",
+    "WEBHOOK_AND_POLLING": "Instant notifications, with periodic checks as a backup",
+    "POLLING_ONLY": "Periodic checks only",
+    "pollingOnlyNote": "Updates are fetched by periodic checks.",
+    "webhookUrl": "Paste this address into the provider's notification settings:",
+    "noPublicUrl": "This installation has no public address, so updates are fetched by periodic checks only."
+  },
+  "tabs": { "health": "Health", "keys": "Keys", "goLive": "Go live" },
+  "environment": { "SANDBOX": "Test keys", "PRODUCTION": "Live keys" },
+  "health": {
+    "lastSuccess": "Last successful contact",
+    "lastError": "Last error",
+    "lastTest": "Last successful test: {{when}}",
+    "never": "Never",
+    "none": "None",
+    "syncRuns": "Periodic checks",
+    "events": "Notifications received",
+    "noRuns": "No checks yet.",
+    "noEvents": "No notifications yet.",
+    "items": "Found {{seen}}, handled {{handled}}"
+  },
+  "status": { "PENDING": "Waiting", "PROCESSED": "Processed", "IGNORED": "Ignored", "FAILED": "Failed", "REJECTED": "Rejected", "RUNNING": "Running", "SUCCEEDED": "Succeeded" },
+  "goLive": {
+    "passed": "Passed",
+    "failed": "Not passed",
+    "manual": { "vendorAccountActivated": "The provider has activated my live account" },
+    "auto": {
+      "entitled": "The add-on is licensed",
+      "liveKeys": "Live keys are saved",
+      "liveTest": "The live keys passed a connection test",
+      "mappings": "The required accounts are set",
+      "sandboxRun": "A test-mode run succeeded"
+    }
+  },
+  "confirm": {
+    "title": "Please confirm",
+    "goLive": "From now on this connection uses real data and real money. Continue?",
+    "sandbox": "Switch this connection back to test mode?",
+    "disconnect": "Disconnect this add-on? The stored keys are removed.",
+    "newWebhookUrl": "The old address stops working at once. Continue?"
+  },
+  "license": {
+    "install": "Install a licence",
+    "save": "Install",
+    "expiring": "Licence ends {{when}}",
+    "status": { "VALID": "A valid licence is installed.", "MISSING": "No licence is installed.", "INVALID": "The installed licence is not valid. Add-ons are blocked.", "DEVELOPMENT": "Development mode: add-ons are enabled without a licence." }
+  },
+  "feedback": { "done": "Done", "copied": "Copied" },
+  "errors": {
+    "UNKNOWN": "Something went wrong. Try again.",
+    "ADDON_NOT_ENTITLED": "Your licence does not include this add-on.",
+    "ADDON_READ_ONLY": "The licence has expired; this add-on is read only.",
+    "CONNECTION_EXISTS": "This add-on is already connected.",
+    "INVALID_FIELDS": "Some fields are missing or wrong.",
+    "KEY_ENVIRONMENT_MISMATCH": "These keys belong to the other mode (test or live).",
+    "ENCRYPTION_KEY_MISSING": "Keys cannot be stored: the server encryption key is not set. Contact support.",
+    "SECRETS_UNREADABLE": "The stored keys cannot be read. Enter them again.",
+    "VERSION_CONFLICT": "Someone else changed this connection. Reload and try again.",
+    "GO_LIVE_BLOCKED": "The checklist is not complete.",
+    "LICENSE_INVALID": "This licence is not valid for this installation."
+  },
+  "vendorErrors": {
+    "AUTH_FAILED": "The provider rejected the keys",
+    "RATE_LIMITED": "The provider asked us to slow down",
+    "VENDOR_DOWN": "The provider is unavailable",
+    "TIMEOUT": "The provider did not answer in time",
+    "INVALID_REQUEST": "The provider rejected the request",
+    "NOT_FOUND": "The provider could not find the item",
+    "CONFLICT": "The provider reported a conflict",
+    "QUOTA_EXCEEDED": "The provider's usage limit is reached",
+    "KEY_ENVIRONMENT_MISMATCH": "The keys belong to the other mode",
+    "UNSUPPORTED": "The provider does not support this",
+    "UNEXPECTED_RESPONSE": "The provider sent an unexpected answer"
+  }
+}
