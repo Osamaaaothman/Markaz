@@ -53,6 +53,7 @@ export * from "./sales/unit-codes.js";
 // Payments
 export * from "./payments/outstanding.js";
 export * from "./payments/payment.service.js";
+export * from "./payments/payment-accounts.js";
 export * from "./payments/cash-expense.service.js";
 export * from "./payments/aging.util.js";
 export * from "./payments/aging.service.js";

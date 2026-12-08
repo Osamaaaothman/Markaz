@@ -17,6 +17,7 @@ import { PurchasingModule } from "./purchasing/purchasing.module.js";
 import { HrModule } from "./hr/hr.module.js";
 import { FixedAssetsModule } from "./fixed-assets/fixed-assets.module.js";
 import { SalesModule } from "./sales/sales.module.js";
+import { PosModule } from "./pos/pos.module.js";
 import { JobsModule } from "./jobs/jobs.module.js";
 import { SetupModule } from "./setup/setup.module.js";
 import { AuditModule } from "./audit/audit.module.js";
@@ -56,6 +57,7 @@ import { HttpExceptionFilter } from "./common/http-exception.filter.js";
     HrModule,
     FixedAssetsModule,
     SalesModule,
+    PosModule,
     PaymentsModule,
     DashboardModule,
     SetupModule,
