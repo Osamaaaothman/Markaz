@@ -35,6 +35,7 @@ import {
   type SalesInvoiceSummary,
 } from "./use-sales";
 import { AttachmentsButton } from "../attachments/AttachmentsButton";
+import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
 import { ZatcaInvoicePanel, ZatcaStatusBadge } from "../compliance/ZatcaInvoicePanel";
 import { useInvoiceRecord, useInvoiceStatuses } from "../compliance/use-compliance";
 import { InputTextarea } from "primereact/inputtextarea";
@@ -427,6 +428,15 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
               )
             }
           />
+          <JournalEntryLinkButton entryId={invoice.journalEntryId} />
+          {can("journal_entry:read") ? (
+            <Button
+              label={t("sales.invoices.printJournal")}
+              icon="pi pi-print"
+              outlined
+              onClick={() => void exportReport(`/v1/sales-invoices/${invoice.id}/journal/pdf`, { lang: i18n.language }, `${invoice.number}-journal`, "print")}
+            />
+          ) : null}
           {invoice.documentType === "INVOICE" && !invoice.voidedAt && zatcaRecord?.status === "REJECTED" ? (
             <PermissionButton
               allowed={can("sales_invoice:void_rejected")}
@@ -481,6 +491,14 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
           <label>{t("purchasing.invoices.dueDate")}</label>
           <span>{invoice.dueDate ? formatCalendarDate(invoice.dueDate, i18n.language) : "—"}</span>
         </div>
+        {invoice.salesOrder ? <div className="erp-field">
+          <label>{t("documents.salesOrder")}</label>
+          <Link className="erp-button-link" to={`/sales/orders/${invoice.salesOrder.id}`}>{invoice.salesOrder.number}</Link>
+        </div> : null}
+        {invoice.goodsDeliveryNote ? <div className="erp-field">
+          <label>{t("sales.invoices.sourceDeliveryNote")}</label>
+          <Link className="erp-button-link" to={`/sales/delivery-notes/${invoice.goodsDeliveryNote.id}`}>{invoice.goodsDeliveryNote.number}</Link>
+        </div> : null}
         {invoice.actualDeliveryDate ? <div className="erp-field">
           <label>{t("sales.invoices.actualDeliveryDate")}</label>
           <span>{formatCalendarDate(invoice.actualDeliveryDate, i18n.language)}</span>

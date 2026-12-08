@@ -16,6 +16,7 @@ import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { CreatedDialog, type CreatedInfo } from "../../shared/ui/CreatedDialog";
 import { exportReport } from "../accounting/export-report";
+import { useAllWarehouses } from "../inventory/use-warehouses";
 import {
   useCreateGoodsDeliveryNote,
   useGoodsDeliveryNote,
@@ -81,6 +82,7 @@ export function GoodsDeliveryNotesPage(): React.JSX.Element {
             <Column header={t("sales.customer")} body={(r: GoodsDeliveryNoteSummary) => localizedName({ name: r.customerName, nameAr: r.customerNameAr }, i18n.language)} />
             <Column header={t("documents.salesOrder")} style={{ width: "12rem" }} body={(r: GoodsDeliveryNoteSummary) => r.salesOrderNumber} />
             <Column header={t("sales.deliveryNotes.date")} style={{ width: "9rem" }} body={(r: GoodsDeliveryNoteSummary) => formatCalendarDate(r.deliveryDate, i18n.language)} />
+            <Column header={t("sales.deliveryNotes.warehouse")} body={(r: GoodsDeliveryNoteSummary) => (r.warehouseName ? localizedName({ name: r.warehouseName, nameAr: r.warehouseNameAr }, i18n.language) : "—")} />
             <Column header={t("sales.deliveryNotes.driverName")} body={(r: GoodsDeliveryNoteSummary) => r.driverName ?? "—"} />
             <Column header={t("sales.deliveryNotes.receiverName")} body={(r: GoodsDeliveryNoteSummary) => r.receiverName ?? "—"} />
             <Column header={t("inventory.stockCount.lineCount")} align="right" style={{ width: "6rem" }} body={(r: GoodsDeliveryNoteSummary) => r.lineCount} />
@@ -100,6 +102,7 @@ export function GoodsDeliveryNoteDetailPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const { can } = usePermissions();
   const { data: note, isPending, isError, refetch } = useGoodsDeliveryNote(id);
 
   if (isPending) return <PageSkeleton />;
@@ -124,6 +127,7 @@ export function GoodsDeliveryNoteDetailPage(): React.JSX.Element {
         <div className="erp-page__header-actions">
           <Button label={t("actions.exportPdf")} icon="pi pi-file-pdf" outlined onClick={() => void exportReport(`/v1/goods-delivery-notes/${note.id}/pdf`, { lang: i18n.language }, note.number, "pdf")} />
           <Button label={t("actions.print")} icon="pi pi-print" outlined onClick={() => void exportReport(`/v1/goods-delivery-notes/${note.id}/pdf`, { lang: i18n.language }, note.number, "print")} />
+          <PermissionButton allowed={can("sales_invoice:create")} label={t("sales.deliveryNotes.createInvoice")} icon="pi pi-receipt" onClick={() => void navigate(`/sales/invoices/new?order=${note.salesOrderId}&deliveryNote=${note.id}`)} />
         </div>
       </div>
 
@@ -139,6 +143,10 @@ export function GoodsDeliveryNoteDetailPage(): React.JSX.Element {
               {note.salesOrderNumber}
             </button>
           </dd>
+        </div>
+        <div>
+          <dt>{t("sales.deliveryNotes.warehouse")}</dt>
+          <dd>{note.warehouseName ? localizedName({ name: note.warehouseName, nameAr: note.warehouseNameAr }, i18n.language) : "—"}</dd>
         </div>
         <div>
           <dt>{t("sales.deliveryNotes.driverName")}</dt>
@@ -178,6 +186,8 @@ export function GoodsDeliveryNoteFormPage(): React.JSX.Element {
   const pickableOrders = (ordersData?.pages.flatMap((p) => p.data) ?? []).filter((o) => o.status !== "CANCELLED");
 
   const [date, setDate] = useState<Date>(new Date());
+  const [warehouseId, setWarehouseId] = useState("");
+  const { data: warehouses } = useAllWarehouses();
   const [driverName, setDriverName] = useState("");
   const [receiverName, setReceiverName] = useState("");
   const [notes, setNotes] = useState("");
@@ -226,6 +236,8 @@ export function GoodsDeliveryNoteFormPage(): React.JSX.Element {
     const quantity = l.deliveryQuantity;
     return QTY.test(quantity) && /[1-9]/.test(quantity) ? [{ salesOrderLineId: l.id, quantity }] : [];
   });
+  // Goods leave a warehouse; a note made only of services needs none.
+  const needsWarehouse = deliverableLines.some((l) => l.itemId !== null);
   const hasBadInput = deliverableLines.some((l) => {
     const q = l.deliveryQuantity;
     return q !== "" && q !== "0" && !QTY.test(q);
@@ -246,6 +258,20 @@ export function GoodsDeliveryNoteFormPage(): React.JSX.Element {
             <label htmlFor="dnDate">{t("sales.deliveryNotes.date")}</label>
             <Calendar inputId="dnDate" value={date} onChange={(e) => e.value && setDate(e.value)} dateFormat="yy-mm-dd" />
           </div>
+          {needsWarehouse ? (
+            <div className="erp-field">
+              <label htmlFor="dnWarehouse">{t("sales.deliveryNotes.warehouse")}</label>
+              <Dropdown
+                inputId="dnWarehouse"
+                value={warehouseId || null}
+                onChange={(e) => setWarehouseId((e.value as string | null) ?? "")}
+                options={(warehouses ?? []).filter((w) => w.isActive).map((w) => ({ label: `${w.code} — ${localizedName(w, i18n.language)}`, value: w.id }))}
+                placeholder={t("returns.chooseWarehouse")}
+                filter
+                className={warehouseId === "" ? "p-invalid" : ""}
+              />
+            </div>
+          ) : null}
           <div className="erp-field">
             <label htmlFor="dnDriver">{t("sales.deliveryNotes.driverName")}</label>
             <InputText id="dnDriver" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
@@ -289,13 +315,14 @@ export function GoodsDeliveryNoteFormPage(): React.JSX.Element {
           <Button
             type="button"
             label={t("sales.deliveryNotes.post")}
-            disabled={chosen.length === 0 || hasBadInput}
+            disabled={chosen.length === 0 || hasBadInput || (needsWarehouse && warehouseId === "")}
             loading={create.isPending}
             onClick={() =>
               create.mutate(
                 {
                   salesOrderId: order.id,
                   deliveryDate: toDateOnlyIsoString(date),
+                  ...(needsWarehouse && warehouseId ? { warehouseId } : {}),
                   ...(driverName.trim() ? { driverName: driverName.trim() } : {}),
                   ...(receiverName.trim() ? { receiverName: receiverName.trim() } : {}),
                   ...(notes.trim() ? { notes: notes.trim() } : {}),

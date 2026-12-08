@@ -20,6 +20,8 @@ export interface SalesLineView {
   readonly taxAmount: string;
   readonly invoicedQuantity?: string;
   readonly deliveredQuantity?: string;
+  // Quotations only: how much has already gone onto sales orders.
+  readonly convertedQuantity?: string;
 }
 
 export interface SalesLinePayload {
@@ -115,6 +117,24 @@ export function useQuotationAction(id: string, action: "reject" | "cancel" | "co
   return useMutation({
     mutationFn: async () =>
       (await apiClient.post<{ id: string }>(`/v1/quotations/${id}/${action}`, {})).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["quotations"] });
+      void qc.invalidateQueries({ queryKey: ["salesOrders"] });
+    },
+  });
+}
+
+export interface QuotationSelection {
+  readonly quotationLineId: string;
+  readonly quantity: string;
+}
+
+// Creates a sales order from all or part of an open quotation.
+export function useConvertQuotation(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (lines: readonly QuotationSelection[]) =>
+      (await apiClient.post<{ id: string; number: string }>(`/v1/quotations/${id}/convert`, { lines })).data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["quotations"] });
       void qc.invalidateQueries({ queryKey: ["salesOrders"] });
@@ -266,6 +286,9 @@ export interface GoodsDeliveryNoteSummary {
   readonly driverName: string | null;
   readonly receiverName: string | null;
   readonly lineCount: number;
+  readonly warehouseId: string | null;
+  readonly warehouseName: string | null;
+  readonly warehouseNameAr: string | null;
 }
 
 export interface GoodsDeliveryNoteDetail extends GoodsDeliveryNoteSummary {
@@ -313,6 +336,7 @@ export interface GoodsDeliveryNoteLinePayload {
 export interface CreateGoodsDeliveryNotePayload {
   readonly salesOrderId: string;
   readonly deliveryDate: string;
+  readonly warehouseId?: string;
   readonly driverName?: string;
   readonly receiverName?: string;
   readonly notes?: string;
@@ -360,6 +384,9 @@ export interface SalesInvoiceSummary {
 }
 
 export interface SalesInvoiceDetail extends SalesInvoiceSummary {
+  readonly journalEntryId: string;
+  readonly salesOrder: { readonly id: string; readonly number: string } | null;
+  readonly goodsDeliveryNote: { readonly id: string; readonly number: string } | null;
   readonly stockCostStatus?: "FINAL" | "PROVISIONAL" | "PENDING";
   readonly notes: string | null;
   readonly customerVatNumber: string | null;
@@ -426,6 +453,7 @@ export function useSalesInvoice(id: string) {
 export interface CreateSalesInvoicePayload {
   readonly actualDeliveryDate?: string;
   readonly customerId: string;
+  readonly goodsDeliveryNoteId?: string;
   readonly invoiceDate: string;
   readonly dueDate?: string;
   readonly notes?: string;

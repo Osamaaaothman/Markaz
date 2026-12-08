@@ -1121,7 +1121,8 @@
           "popupBlocked": "Allow popups for this site and try again."
         },
         "subject": "Email subject"
-      }
+      },
+      "ordered": "Ordered"
     },
     "orders": {
       "title": "Sales orders",
@@ -1139,7 +1140,11 @@
         "PARTIALLY_INVOICED": "Partly invoiced",
         "INVOICED": "Invoiced",
         "CANCELLED": "Cancelled"
-      }
+      },
+      "fromQuotation": "Sales order from quotation",
+      "fromQuotationHint": "Tick the lines to order and adjust the quantities. Whatever is left stays open on the quotation for a later order.",
+      "stillOpen": "Still open",
+      "orderNow": "Order now"
     },
     "deliveryNotes": {
       "title": "Goods delivery notes",
@@ -1151,7 +1156,9 @@
       "notes": "Notes",
       "deliverNow": "Deliver now",
       "post": "Save delivery note",
-      "nothingOutstanding": "Everything on this order has already been delivered."
+      "nothingOutstanding": "Everything on this order has already been delivered.",
+      "warehouse": "Delivery warehouse",
+      "createInvoice": "Create invoice"
     },
     "invoices": {
       "title": "Sales invoices",
@@ -1209,10 +1216,19 @@
         "CASH": "Cash",
         "BANK_TRANSFER": "Bank transfer",
         "CARD": "Card"
-      }
+      },
+      "fromDeliveryNote": "Invoicing delivery note {{note}} of order {{order}}.",
+      "sourceOrder": "Sales order",
+      "noSourceOrder": "No sales order (direct invoice)",
+      "sourceOrderHint": "Pick a sales order to invoice what is left on it, or one of its delivery notes to invoice what was handed over.",
+      "sourceDeliveryNote": "Delivery note",
+      "wholeOrder": "Everything left on the order",
+      "noDeliveryNotes": "This order has no delivery notes.",
+      "printJournal": "Print journal entry"
     },
     "item": "Item (or service)",
-    "priceLocked": "Price is fixed by the linked sales order."
+    "priceLocked": "Price is fixed by the linked sales order.",
+    "unitCost": "Cost: {{cost}}"
   },
   "payments": {
     "title": "Payments",

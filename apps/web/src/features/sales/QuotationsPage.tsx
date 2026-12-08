@@ -113,6 +113,7 @@ function QuotationDialog({ id, onHide }: { id: string | null; onHide: () => void
           <div className="erp-row-actions">
             <p style={{ margin: 0 }}>{localizedName({ name: data.customerName, nameAr: data.customerNameAr }, i18n.language)}</p>
             <div className="erp-page__header-actions">
+              <Button label={t("actions.print")} icon="pi pi-print" outlined onClick={() => void exportReport(`/v1/quotations/${data.id}/pdf`, { lang: i18n.language }, data.number, "print")} />
               <Button label={t("sales.quotations.downloadPdf")} icon="pi pi-file-pdf" outlined onClick={() => void exportReport(`/v1/quotations/${data.id}/pdf`, { lang: i18n.language }, data.number, "pdf")} />
               <PermissionButton allowed={can("quotation:create")} label={t("sales.quotations.email.sendButton")} icon="pi pi-send" onClick={() => setEmailOpen(true)} />
             </div>
@@ -122,6 +123,7 @@ function QuotationDialog({ id, onHide }: { id: string | null; onHide: () => void
           <DataGrid value={[...data.lines]} className="erp-table" size="small" showGridlines>
             <Column header={t("sales.description")} body={(l: SalesLineView) => l.description} />
             <Column header={t("purchasing.quantity")} align="right" body={(l: SalesLineView) => l.quantity} />
+            <Column header={t("sales.quotations.ordered")} align="right" body={(l: SalesLineView) => l.convertedQuantity ?? "0.0000"} />
             <Column header={t("purchasing.unitPrice")} align="right" body={(l: SalesLineView) => formatMoney(l.unitPrice, data.currency)} />
             <Column header={t("purchasing.invoices.net")} align="right" body={(l: SalesLineView) => formatMoney(l.netAmount, data.currency)} />
             <Column header={t("purchasing.invoices.tax")} align="right" body={(l: SalesLineView) => formatMoney(l.taxAmount, data.currency)} />
@@ -135,6 +137,11 @@ function QuotationDialog({ id, onHide }: { id: string | null; onHide: () => void
             </span>
           </div>
           {reject.isError || cancel.isError ? <p className="erp-auth-card__error">{t("sales.errors.generic")}</p> : null}
+          {data.status === "OPEN" && data.salesOrderId ? (
+            <div className="erp-form__actions">
+              <Button label={t("sales.quotations.openOrder")} text onClick={() => void navigate(`/sales/orders/${data.salesOrderId}`)} />
+            </div>
+          ) : null}
           {data.status === "OPEN" ? (
             <div className="erp-form__actions">
               <PermissionButton allowed={can("quotation:update")} label={t("sales.quotations.reject")} severity="danger" outlined loading={reject.isPending} onClick={() => reject.mutate(undefined, { onSuccess: onHide })} />

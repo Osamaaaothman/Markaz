@@ -28,8 +28,11 @@ import {
   useCreateQuotation,
   useCreateSalesInvoice,
   useCreateSalesOrder,
+  useGoodsDeliveryNote,
+  useGoodsDeliveryNotes,
   useSalesInvoice,
   useSalesOrder,
+  useSalesOrders,
   type SalesLinePayload,
 } from "./use-sales";
 
@@ -75,7 +78,12 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [restoredOrderId, setRestoredOrderId] = useState<string | null>(null);
-  const orderId = mode === "invoice" ? restoredOrderId ?? params.get("order") : null;
+  // An invoice can start from a sales order, and from one of its delivery notes (what was handed
+  // over), either from the link on those pages or by picking them here.
+  const [pickedOrderId, setPickedOrderId] = useState<string | null>(null);
+  const [pickedNoteId, setPickedNoteId] = useState<string | null>(null);
+  const orderId = mode === "invoice" ? restoredOrderId ?? pickedOrderId ?? params.get("order") : null;
+  const deliveryNoteId = orderId ? pickedNoteId ?? (orderId === params.get("order") ? params.get("deliveryNote") : null) : null;
   const { data: currentUser } = useCurrentUser();
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
   const { data: items } = useAllItems();
@@ -84,6 +92,11 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
   const stockLevels = stockQuery.isError ? undefined : stockQuery.data;
   const { data: taxCodes } = useTaxCodes(false);
   const { data: order } = useSalesOrder(orderId);
+  const { data: deliveryNote } = useGoodsDeliveryNote(deliveryNoteId);
+  const ordersQuery = useSalesOrders(null);
+  const invoiceableOrders = (ordersQuery.data?.pages.flatMap((p) => p.data) ?? []).filter((o) => o.status === "OPEN" || o.status === "PARTIALLY_INVOICED");
+  const notesQuery = useGoodsDeliveryNotes(mode === "invoice" ? orderId : null);
+  const orderNotes = orderId ? (notesQuery.data?.pages.flatMap((p) => p.data) ?? []) : [];
   // Correcting an invoice ZATCA rejected (and that was voided): start from a copy of it.
   const copyFromId = mode === "invoice" && !params.get("draft") ? params.get("copyFrom") ?? "" : "";
   const { data: copyFrom } = useSalesInvoice(copyFromId);
@@ -93,8 +106,8 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
   const { data: complianceOverview } = useComplianceOverview();
   const activeEgsUnits = useMemo(() => (complianceOverview?.egsUnits ?? []).filter((u) => u.isActive), [complianceOverview]);
   const [egsUnitId, setEgsUnitId] = useState("");
-  // UNCL4461 payment means code for the ZATCA XML (10=cash, 42=bank transfer, 48=card);
-  // invoice-only, defaulting to bank transfer like the backend column.
+  // UNCL4461 payment means code for the ZATCA XML. No longer asked on the form (users found it
+  // unnecessary); kept only so a draft saved before that change restores unchanged.
   const [paymentMeansCode, setPaymentMeansCode] = useState("42");
 
 
@@ -109,8 +122,8 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
   const [secondDate, setSecondDate] = useState<Date | null>(null); // valid until / due date
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<readonly LineState[]>([]);
-  const draft = useDocumentDraft(mode === "quotation" ? "quotation" : mode === "order" ? "sales_order" : "sales_invoice", { customerId, date, secondDate, actualDeliveryDate, notes, lines, egsUnitId, paymentMeansCode, orderId }, (saved) => {
-    setCustomerId(saved.customerId); setDate(saved.date); setSecondDate(saved.secondDate); setActualDeliveryDate(saved.actualDeliveryDate ?? null); setNotes(saved.notes); setLines(saved.lines); setEgsUnitId(saved.egsUnitId); setPaymentMeansCode(saved.paymentMeansCode ?? "42"); setRestoredOrderId(saved.orderId);
+  const draft = useDocumentDraft(mode === "quotation" ? "quotation" : mode === "order" ? "sales_order" : "sales_invoice", { customerId, date, secondDate, actualDeliveryDate, notes, lines, egsUnitId, paymentMeansCode, orderId, deliveryNoteId }, (saved) => {
+    setCustomerId(saved.customerId); setDate(saved.date); setSecondDate(saved.secondDate); setActualDeliveryDate(saved.actualDeliveryDate ?? null); setNotes(saved.notes); setLines(saved.lines); setEgsUnitId(saved.egsUnitId); setPaymentMeansCode(saved.paymentMeansCode ?? "42"); setRestoredOrderId(saved.orderId); setPickedNoteId(saved.deliveryNoteId ?? null);
   }, customerId !== "" || notes !== "" || lines.some((l) => l.itemId || l.description || l.unitPrice));
   const createQuotation = useCreateQuotation(draft.id);
   const createOrder = useCreateSalesOrder(draft.id);
@@ -127,13 +140,21 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
     if (lines.length === 0 && !orderId && !copyFromId && defaultTaxId) setLines([blankLine()]);
   }, [defaultTaxId]);
 
-  // Starting an invoice from an order: copy what is still to invoice.
+  // Starting an invoice from an order: copy what is still to invoice. From a delivery note: only
+  // what that note handed over (never more than is still to invoice), leaving its warehouse.
   useEffect(() => {
     if (params.get("draft") || !order || !defaultTaxId) return;
+    if (deliveryNoteId && deliveryNote?.id !== deliveryNoteId) return;
+    const delivered = new Map<string, Money>();
+    for (const line of deliveryNoteId && deliveryNote ? deliveryNote.lines : []) {
+      delivered.set(line.salesOrderLineId, (delivered.get(line.salesOrderLineId) ?? Money.zero(currency)).add(Money.of(line.quantity, currency)));
+    }
     setCustomerId(order.customerId);
     setLines(
       order.lines.flatMap((l) => {
-        const left = Money.of(l.quantity, currency).subtract(Money.of(l.invoicedQuantity ?? "0", currency));
+        const open = Money.of(l.quantity, currency).subtract(Money.of(l.invoicedQuantity ?? "0", currency));
+        const handed = delivered.get(l.id);
+        const left = deliveryNoteId ? (handed && handed.compareTo(open) < 0 ? handed : handed ? open : Money.zero(currency)) : open;
         if (!left.isPositive()) return [];
         return [
           {
@@ -143,14 +164,14 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
             quantity: trimZeros(left.toDecimalString(4)),
             unitPrice: trimZeros(l.unitPrice),
             taxCodeId: l.taxCodeId,
-            // No warehouse is preselected: the person picks where each stocked line leaves from.
-            warehouseId: "",
+            // From a delivery note the goods leave its warehouse; otherwise the person picks it.
+            warehouseId: l.itemId && deliveryNote?.id === deliveryNoteId ? deliveryNote?.warehouseId ?? "" : "",
             salesOrderLineId: l.id,
           },
         ];
       }),
     );
-  }, [order?.id, defaultTaxId]);
+  }, [order?.id, defaultTaxId, deliveryNoteId, deliveryNote?.id]);
 
   useEffect(() => {
     if (!copyFrom || copyFrom.documentType !== "INVOICE" || !defaultTaxId) return;
@@ -189,6 +210,18 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
     const quantity = pool.reduce((sum, stock) => sum.add(Money.of(stock.quantity, currency)), Money.zero(currency));
     const value = pool.reduce((sum, stock) => sum.add(Money.of(stock.value, currency)), Money.zero(currency));
     return quantity.isPositive() && Money.of(line.unitPrice, currency).multiply(quantity.toDecimalString(4)).compareTo(value) < 0;
+  };
+
+  // What the item costs the company (weighted average, per warehouse that holds it), shown while
+  // pricing a quotation or order so a price is not set blind.
+  const unitCostLabel = (line: LineState): string | null => {
+    if (!line.itemId) return null;
+    const costs = [...new Set((stockLevels ?? []).filter((stock) => stock.itemId === line.itemId && Money.of(stock.quantity, currency).isPositive()).map((stock) => stock.averageUnitCost))];
+    if (costs.length === 0) return null;
+    const sorted = costs.map((c) => Money.of(c, currency)).sort((a, b) => a.compareTo(b));
+    const low = formatMoney(sorted[0]!.toDecimalString(4), currency);
+    const high = formatMoney(sorted[sorted.length - 1]!.toDecimalString(4), currency);
+    return t("sales.unitCost", { cost: low === high ? low : `${low} – ${high}` });
   };
 
   const lineValid = (l: LineState): boolean =>
@@ -253,7 +286,7 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
 
     if (mode === "quotation") createQuotation.mutate({ ...common, quotationDate: dateIso, ...(secondIso ? { validUntil: secondIso } : {}) }, { onSuccess: done });
     else if (mode === "order") createOrder.mutate({ ...common, orderDate: dateIso }, { onSuccess: done });
-    else createInvoice.mutate({ ...common, invoiceDate: dateIso, ...(actualDeliveryDate ? { actualDeliveryDate: toDateOnlyIsoString(actualDeliveryDate) } : {}), ...(secondIso ? { dueDate: secondIso } : {}), ...(egsUnitId ? { egsUnitId } : {}), paymentMeansCode }, { onSuccess: done });
+    else createInvoice.mutate({ ...common, ...(deliveryNoteId ? { goodsDeliveryNoteId: deliveryNoteId } : {}), invoiceDate: dateIso, ...(actualDeliveryDate ? { actualDeliveryDate: toDateOnlyIsoString(actualDeliveryDate) } : {}), ...(secondIso ? { dueDate: secondIso } : {}), ...(egsUnitId ? { egsUnitId } : {}), paymentMeansCode }, { onSuccess: done });
   };
 
   const err = (mutation.error as { response?: { status?: number; data?: { error?: { code?: string; details?: { lineNumber?: number }[] } } } } | null)?.response;
@@ -268,7 +301,7 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
       <div className="erp-page__header">
         <div>
           <h1 className="erp-page__title">{t(`${prefix}.newTitle`)}</h1>
-          <p className="erp-page__subtitle">{order ? t("sales.invoices.fromOrder", { number: order.number }) : t(`${prefix}.newSubtitle`)}</p>
+          <p className="erp-page__subtitle">{order ? (deliveryNote && deliveryNote.id === deliveryNoteId ? t("sales.invoices.fromDeliveryNote", { order: order.number, note: deliveryNote.number }) : t("sales.invoices.fromOrder", { number: order.number })) : t(`${prefix}.newSubtitle`)}</p>
         </div>
       </div>
 
@@ -276,6 +309,48 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
 
       <DraftBar draft={draft} />
       <div className="erp-form">
+        {mode === "invoice" && !copyFromId ? (
+          <div className="erp-form__row">
+            <div className="erp-field">
+              <label htmlFor="sdSourceOrder">{t("sales.invoices.sourceOrder")}</label>
+              <Dropdown
+                inputId="sdSourceOrder"
+                value={orderId}
+                onChange={(e) => {
+                  const next = (e.value as string | null) ?? null;
+                  mutation.reset();
+                  setRestoredOrderId(null);
+                  setPickedOrderId(next);
+                  setPickedNoteId(null);
+                  if (!next) setLines(defaultTaxId ? [blankLine()] : []);
+                }}
+                options={[
+                  ...(order && !invoiceableOrders.some((o) => o.id === order.id) ? [order] : []),
+                  ...invoiceableOrders,
+                ].map((o) => ({ label: `${o.number} — ${localizedName({ name: o.customerName, nameAr: o.customerNameAr }, i18n.language)}`, value: o.id }))}
+                filter
+                showClear
+                placeholder={t("sales.invoices.noSourceOrder")}
+                emptyMessage={t("status.empty")}
+              />
+              <small className="erp-field__hint">{t("sales.invoices.sourceOrderHint")}</small>
+            </div>
+            {orderId ? (
+              <div className="erp-field">
+                <label htmlFor="sdSourceNote">{t("sales.invoices.sourceDeliveryNote")}</label>
+                <Dropdown
+                  inputId="sdSourceNote"
+                  value={deliveryNoteId}
+                  onChange={(e) => { mutation.reset(); setPickedNoteId((e.value as string | null) ?? null); }}
+                  options={orderNotes.map((n) => ({ label: `${n.number} — ${n.deliveryDate}`, value: n.id }))}
+                  showClear
+                  placeholder={t("sales.invoices.wholeOrder")}
+                  emptyMessage={t("sales.invoices.noDeliveryNotes")}
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="erp-form__row erp-form__row--top">
           <div className="erp-field">
             <label htmlFor="sdCustomer">{t("sales.customer")}</label>
@@ -296,21 +371,6 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
             <Calendar inputId="sdSupplyDate" value={actualDeliveryDate} onChange={(e) => setActualDeliveryDate((e.value as Date | null) ?? null)} dateFormat="yy-mm-dd" showButtonBar />
             <small className="erp-field__hint">{t("sales.invoices.actualDeliveryDateHint")}</small>
           </div> : null}
-          {mode === "invoice" ? (
-            <div className="erp-field">
-              <label htmlFor="sdPaymentMethod">{t("sales.invoices.paymentMethod")}</label>
-              <Dropdown
-                inputId="sdPaymentMethod"
-                value={paymentMeansCode}
-                onChange={(e) => setPaymentMeansCode(e.value as string)}
-                options={[
-                  { value: "10", label: t("sales.invoices.paymentMethods.CASH") },
-                  { value: "42", label: t("sales.invoices.paymentMethods.BANK_TRANSFER") },
-                  { value: "48", label: t("sales.invoices.paymentMethods.CARD") },
-                ]}
-              />
-            </div>
-          ) : null}
           {egsUnitChoiceNeeded ? (
             <div className="erp-field">
               <label htmlFor="sdEgsUnit">{t("sales.invoices.egsUnit")}</label>
@@ -347,7 +407,7 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
                 <LineField label={t("sales.description")}><InputText placeholder={t("sales.description")} value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} disabled={l.salesOrderLineId !== ""} /></LineField>
               ) : null}
               <LineField label={t("purchasing.quantity")} hint={l.itemId ? <StockHint {...stock} scope={mode === "invoice" ? "warehouse" : "company"} /> : undefined}><InputText dir="ltr" placeholder={t("purchasing.quantity")} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className={`erp-lines__amount${DECIMAL.test(l.quantity) ? "" : " p-invalid"}`} /></LineField>
-              <LineField label={t("purchasing.unitPrice")} hint={l.salesOrderLineId ? t("sales.priceLocked") : belowCost(l) ? <span className="erp-field__warning">{t("sales.errors.BELOW_COST")}</span> : undefined}><InputText
+              <LineField label={t("purchasing.unitPrice")} hint={l.salesOrderLineId ? t("sales.priceLocked") : belowCost(l) ? <span className="erp-field__warning">{t("sales.errors.BELOW_COST")}</span> : mode !== "invoice" ? unitCostLabel(l) ?? undefined : undefined}><InputText
                 dir="ltr"
                 placeholder={t("purchasing.unitPrice")}
                 value={l.unitPrice}

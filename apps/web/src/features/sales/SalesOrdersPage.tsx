@@ -7,7 +7,9 @@ import { Column } from "primereact/column";
 import { selectFilter } from "../../shared/ui/column-filters";
 import { DataGrid } from "../../shared/ui/DataGrid";
 import { Dialog } from "primereact/dialog";
+import { DataTable } from "primereact/datatable";
 import { Dropdown } from "primereact/dropdown";
+import { InputText } from "primereact/inputtext";
 import { Tag } from "primereact/tag";
 import { usePermissions } from "../../shared/auth/use-permissions";
 import { formatCalendarDate } from "../../shared/lib/format-date";
@@ -18,7 +20,8 @@ import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { exportReport } from "../accounting/export-report";
 import {
   useCancelSalesOrder,
-  useQuotationAction,
+  useConvertQuotation,
+  useQuotation,
   useQuotations,
   useSalesOrder,
   useSalesOrders,
@@ -51,7 +54,7 @@ export function SalesOrdersPage(): React.JSX.Element {
         <div className="erp-page__header-actions">
           <PermissionButton
             allowed={can("sales_order:create")}
-            label={t("sales.quotations.convert")}
+            label={t("sales.orders.fromQuotation")}
             icon={i18n.dir() === "rtl" ? "pi pi-arrow-left" : "pi pi-arrow-right"}
             outlined
             onClick={() => setConvertOpen(true)}
@@ -96,30 +99,48 @@ export function SalesOrdersPage(): React.JSX.Element {
   );
 }
 
-// Starts a sales order from an OPEN quotation the customer accepted: the lines come straight from
-// the quotation, nothing to re-enter here.
+// Starts a sales order from an OPEN quotation the customer accepted. Every line still open on the
+// quotation is listed; untick a line or lower its quantity to order only part of it. What is left
+// stays open on the quotation for a later order.
 function ConvertQuotationDialog({ visible, onHide }: { visible: boolean; onHide: () => void }): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [quotationId, setQuotationId] = useState("");
+  const [picks, setPicks] = useState<Record<string, { included: boolean; quantity: string }>>({});
   const { data } = useQuotations("OPEN");
-  const convert = useQuotationAction(quotationId, "convert");
+  const { data: quotation } = useQuotation(quotationId || null);
+  const convert = useConvertQuotation(quotationId);
   const quotations = data?.pages.flatMap((p) => p.data) ?? [];
 
   const reset = (): void => {
     setQuotationId("");
+    setPicks({});
     convert.reset();
   };
 
+  // Editable values belong to the row: PrimeReact memoizes cells against row data.
+  const rows = (quotation?.id === quotationId ? quotation.lines : [])
+    .map((l) => {
+      const open = remainingOf(l.quantity, l.convertedQuantity);
+      const pick = picks[l.id] ?? { included: true, quantity: open };
+      return { ...l, open, included: pick.included, orderQuantity: pick.quantity };
+    })
+    .filter((l) => l.open !== "0");
+  const chosen = rows.filter((l) => l.included);
+  const lineValid = (l: (typeof rows)[number]): boolean => QTY.test(l.orderQuantity) && /[1-9]/.test(l.orderQuantity) && Number(l.orderQuantity) <= Number(l.open);
+  const valid = chosen.length > 0 && chosen.every(lineValid);
+  const setPick = (id: string, open: string, patch: Partial<{ included: boolean; quantity: string }>): void =>
+    setPicks((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { included: true, quantity: open }), ...patch } }));
+
   return (
-    <Dialog header={t("sales.quotations.convert")} visible={visible} onHide={onHide} onShow={reset} className="erp-dialog" modal style={{ width: "min(32rem, 96vw)" }}>
+    <Dialog header={t("sales.orders.fromQuotation")} visible={visible} onHide={onHide} onShow={reset} className="erp-dialog erp-dialog--wide" modal style={{ width: "min(56rem, 96vw)" }}>
       <div className="erp-form">
         <div className="erp-field">
           <label htmlFor="convertQuotation">{t("sales.quotations.title")}</label>
           <Dropdown
             inputId="convertQuotation"
             value={quotationId || null}
-            onChange={(e) => setQuotationId((e.value as string | null) ?? "")}
+            onChange={(e) => { setQuotationId((e.value as string | null) ?? ""); setPicks({}); convert.reset(); }}
             options={quotations.map((q: QuotationSummary) => ({
               label: `${q.number} — ${localizedName({ name: q.customerName, nameAr: q.customerNameAr }, i18n.language)} — ${formatMoney(q.totalGross, q.currency)}`,
               value: q.id,
@@ -129,20 +150,69 @@ function ConvertQuotationDialog({ visible, onHide }: { visible: boolean; onHide:
             emptyMessage={t("status.empty")}
           />
         </div>
+        {quotationId && rows.length > 0 ? (
+          <>
+            <p className="erp-field__hint">{t("sales.orders.fromQuotationHint")}</p>
+            <DataTable value={rows} dataKey="id" className="erp-table" size="small" showGridlines>
+              <Column
+                header=""
+                style={{ width: "2.5rem" }}
+                body={(l: (typeof rows)[number]) => (
+                  <input type="checkbox" aria-label={l.description} checked={l.included} onChange={(e) => setPick(l.id, l.open, { included: e.target.checked })} />
+                )}
+              />
+              <Column header={t("sales.description")} body={(l: (typeof rows)[number]) => l.description} />
+              <Column header={t("purchasing.quantity")} align="right" style={{ width: "7rem" }} body={(l: (typeof rows)[number]) => trimQty(l.quantity)} />
+              <Column header={t("sales.orders.stillOpen")} align="right" style={{ width: "7rem" }} body={(l: (typeof rows)[number]) => l.open} />
+              <Column header={t("purchasing.unitPrice")} align="right" style={{ width: "9rem" }} body={(l: (typeof rows)[number]) => formatMoney(l.unitPrice, quotation?.currency ?? "")} />
+              <Column
+                header={t("sales.orders.orderNow")}
+                style={{ width: "9rem" }}
+                body={(l: (typeof rows)[number]) => (
+                  <InputText
+                    dir="ltr"
+                    inputMode="decimal"
+                    aria-label={`${t("sales.orders.orderNow")}: ${l.description}`}
+                    style={{ width: "100%" }}
+                    disabled={!l.included}
+                    value={l.orderQuantity}
+                    className={l.included && !lineValid(l) ? "p-invalid" : ""}
+                    onChange={(e) => setPick(l.id, l.open, { quantity: e.target.value })}
+                  />
+                )}
+              />
+            </DataTable>
+          </>
+        ) : null}
         {convert.isError ? <p className="erp-auth-card__error">{t("sales.errors.generic")}</p> : null}
         <div className="erp-form__actions">
           <Button type="button" label={t("actions.cancel")} text onClick={onHide} />
           <Button
             type="button"
-            label={t("sales.quotations.convert")}
-            disabled={quotationId === ""}
+            label={t("sales.orders.fromQuotation")}
+            disabled={quotationId === "" || !valid}
             loading={convert.isPending}
-            onClick={() => convert.mutate(undefined, { onSuccess: (created) => { onHide(); void navigate(`/sales/orders/${created.id}`); } })}
+            onClick={() =>
+              convert.mutate(
+                chosen.map((l) => ({ quotationLineId: l.id, quantity: l.orderQuantity })),
+                { onSuccess: (created) => { onHide(); void navigate(`/sales/orders/${created.id}`); } },
+              )
+            }
           />
         </div>
       </div>
     </Dialog>
   );
+}
+
+const QTY = /^\d{1,15}(\.\d{1,4})?$/;
+const trimQty = (value: string): string => (value.includes(".") ? value.replace(/\.?0+$/, "") : value);
+
+// Quantity still open on a quotation line, as a plain decimal string ("6", "2.5"). Display and
+// input prefill only; the server checks the bound with exact decimals.
+function remainingOf(quantity: string, converted: string | undefined): string {
+  const left = Number(quantity) - Number(converted ?? "0");
+  return left > 0 ? String(Number(left.toFixed(4))) : "0";
 }
 
 export function SalesOrderDetailPage(): React.JSX.Element {
