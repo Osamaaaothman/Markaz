@@ -27,7 +27,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "boundaries": "depcruise --config .dependency-cruiser.cjs apps packages",
+    "boundaries": "depcruise --config .dependency-cruiser.cjs \"apps/*/src\" \"packages/*/src\" \"packages/*/*/src\"",
     "i18n:parity": "node scripts/check-i18n-parity.mjs",
     "prepare": "husky",
     "postinstall": "npm run generate --workspace=@erp/db"

@@ -24,6 +24,8 @@ import { AttachmentsModule } from "./attachments/attachments.module.js";
 import { ComplianceModule } from "./compliance/compliance.module.js";
 import { AiModule } from "./ai/ai.module.js";
 import { BotsModule } from "./bots/bots.module.js";
+import { AddonsModule } from "./addons/addons.module.js";
+import { redactHookUrl } from "./addons/redact-hook-url.js";
 import { JwtAuthGuard } from "./auth/jwt-auth.guard.js";
 import { PermissionGuard } from "./identity/permission.guard.js";
 import { HttpExceptionFilter } from "./common/http-exception.filter.js";
@@ -40,6 +42,12 @@ import { HttpExceptionFilter } from "./common/http-exception.filter.js";
         // endpoints, monetary amounts, or PII. Redaction rules grow alongside the
         // first real financial endpoint that needs them (M2+).
         redact: ["req.headers.authorization", "req.headers.cookie", "req.body.password"],
+        serializers: {
+          req: (req: { url?: string; query?: unknown; params?: unknown }) => {
+            if (!req.url?.includes("/v1/hooks/")) return req;
+            return { ...req, url: redactHookUrl(req.url), query: undefined, params: undefined };
+          },
+        },
       },
     }),
     PrismaModule,
@@ -64,6 +72,7 @@ import { HttpExceptionFilter } from "./common/http-exception.filter.js";
     ComplianceModule,
     AiModule,
     BotsModule,
+    AddonsModule,
   ],
   controllers: [HealthController],
   providers: [

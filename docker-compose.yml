@@ -89,6 +89,10 @@ services:
       CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-markaz}
       ZATCA_ENVIRONMENT: ${ZATCA_ENVIRONMENT:-sandbox}
       ZATCA_KEY_ENCRYPTION_KEY: ${ZATCA_KEY_ENCRYPTION_KEY:-}
+      # Paid add-ons (docs/adr/0006). All optional.
+      INTEGRATIONS_KEY_ENCRYPTION_KEY: ${INTEGRATIONS_KEY_ENCRYPTION_KEY:-}
+      LICENSE_DEPLOYMENT_ID: ${LICENSE_DEPLOYMENT_ID:-}
+      ADDONS_PUBLIC_API_URL: ${ADDONS_PUBLIC_API_URL:-}
       # AI assistant (docs/Planning/ai-assistant-plan.md). The provider is normally set in Settings → AI.
       AI_CREDENTIALS_ENCRYPTION_KEY: ${AI_CREDENTIALS_ENCRYPTION_KEY:-}
       AI_PROVIDER: ${AI_PROVIDER:-}
@@ -139,6 +143,10 @@ services:
       LICENSE_MASTER_KEY: ${LICENSE_MASTER_KEY:-}
       ZATCA_ENVIRONMENT: ${ZATCA_ENVIRONMENT:-sandbox}
       ZATCA_KEY_ENCRYPTION_KEY: ${ZATCA_KEY_ENCRYPTION_KEY:-}
+      # Paid add-ons (docs/adr/0006). All optional.
+      INTEGRATIONS_KEY_ENCRYPTION_KEY: ${INTEGRATIONS_KEY_ENCRYPTION_KEY:-}
+      LICENSE_DEPLOYMENT_ID: ${LICENSE_DEPLOYMENT_ID:-}
+      ADDONS_PUBLIC_API_URL: ${ADDONS_PUBLIC_API_URL:-}
     depends_on:
       db:
         condition: service_healthy

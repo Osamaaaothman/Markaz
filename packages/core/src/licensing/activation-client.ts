@@ -6,6 +6,8 @@ export interface ActivationCheckinResult {
   readonly outcome: "SUCCESS" | "UNREACHABLE" | "REJECTED";
   readonly seatsAllowed?: number;
   readonly seatsUsed?: number;
+  // Signed licence document (@erp/license-format); verified before it is stored.
+  readonly licenseDocument?: string;
 }
 
 export interface ActivationClientConfig {
@@ -46,11 +48,12 @@ export class ActivationServiceClient {
         return { outcome: "UNREACHABLE" };
       }
 
-      const body = (await response.json()) as { seatsAllowed?: number; seatsUsed?: number };
+      const body = (await response.json()) as { seatsAllowed?: number; seatsUsed?: number; licenseDocument?: unknown };
       return {
         outcome: "SUCCESS",
         ...(body.seatsAllowed !== undefined ? { seatsAllowed: body.seatsAllowed } : {}),
         ...(body.seatsUsed !== undefined ? { seatsUsed: body.seatsUsed } : {}),
+        ...(typeof body.licenseDocument === "string" ? { licenseDocument: body.licenseDocument } : {}),
       };
     } catch {
       // Network error, timeout, DNS failure — all treated as UNREACHABLE, never as

@@ -37,6 +37,37 @@ module.exports = {
       to: { path: "^(apps/api|packages/core|packages/modules|packages/db)/" },
     },
     {
+      name: "no-vendor-adapter-reaches-into-the-erp",
+      comment: "A vendor package sees only the contract, the runtime and shared (docs/adr/0006).",
+      severity: "error",
+      from: { path: "^packages/integrations/(?!contract/|runtime/)([^/]+)/" },
+      to: {
+        path: "^(apps/|packages/)|node_modules/(@nestjs|@prisma|\.prisma)/",
+        pathNot: "^packages/(integrations/(contract|runtime|$1)|shared)/",
+      },
+    },
+    {
+      name: "no-core-depends-on-a-vendor",
+      comment: "Core knows the ports, never an adapter.",
+      severity: "error",
+      from: { path: "^packages/core/" },
+      to: { path: "^packages/integrations/(?!contract/)" },
+    },
+    {
+      name: "only-registrations-import-vendors",
+      comment: "apps/api/src/addons/addon-registrations.ts is the single place vendors are named.",
+      severity: "error",
+      from: { path: "^apps/", pathNot: "^apps/api/src/addons/addon-registrations\.ts$|\.(spec|esm-test)\.ts$" },
+      to: { path: "^packages/integrations/(?!contract/|runtime/)|^packages/integrations/contract/(src|dist)/testing/" },
+    },
+    {
+      name: "no-web-imports-integrations",
+      comment: "The web app talks to the API only.",
+      severity: "error",
+      from: { path: "^apps/web/" },
+      to: { path: "^packages/(integrations|license-format)/" },
+    },
+    {
       name: "no-circular",
       comment: "Circular dependencies make module boundaries meaningless.",
       severity: "error",
@@ -48,7 +79,8 @@ module.exports = {
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "require"] },
-    // Inspect source, not Rollup's generated shared/lazy chunk graph.
-    exclude: { path: "(^|/)(node_modules|dist)/" },
+    // package.json scans src/ folders only. Imports resolving into another package's dist/ must stay
+    // visible to the rules, so dist is not followed rather than excluded.
+    doNotFollow: { path: "(^|/)(node_modules|dist)/" },
   },
 };
