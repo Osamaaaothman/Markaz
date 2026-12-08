@@ -16,8 +16,9 @@ import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
 import { CapitalizeDialog, DisposeDialog, EditInfoDialog, TransferDialog } from "./AssetActionDialogs";
 import { AssetStatusTag } from "./AssetStatusTag";
 import { SectionTabs } from "./SectionTabs";
-import { fixedAssetErrorKey, useDeleteDraftAsset, useFixedAsset, type FixedAssetDetail, type ScheduleRow, type TransferRow } from "./use-fixed-assets";
+import { fixedAssetErrorKey, useDeleteDraftAsset, useFixedAsset, useFixedAssetReadiness, type FixedAssetDetail, type ScheduleRow, type TransferRow } from "./use-fixed-assets";
 import "./fixed-assets.css";
+import { FixedAssetSetupBanner } from "./FixedAssetSetupBanner";
 
 const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
 type DialogName = "capitalize" | "transfer" | "dispose" | "info" | null;
@@ -45,6 +46,8 @@ export function FixedAssetDetailPage(): React.JSX.Element {
   const { can } = usePermissions();
   const { data: asset, isPending, isError, refetch } = useFixedAsset(id);
   const remove = useDeleteDraftAsset();
+  const readiness = useFixedAssetReadiness().data;
+  const disposeBlocked = readiness && !readiness.canDispose ? t("fixedAssets.setup.disposeDisabled") : undefined;
   const [dialog, setDialog] = useState<DialogName>(null);
   const [tab, setTab] = useState<DetailTab>("overview");
 
@@ -115,13 +118,17 @@ export function FixedAssetDetailPage(): React.JSX.Element {
             <>
               <PermissionButton allowed={can("fixed_asset:update")} label={t("fixedAssets.detail.editInfo")} icon="pi pi-pencil" text onClick={() => setDialog("info")} />
               <PermissionButton allowed={can("fixed_asset:update")} label={t("fixedAssets.detail.transfer")} icon="pi pi-arrow-right-arrow-left" outlined onClick={() => setDialog("transfer")} />
-              <PermissionButton allowed={can("fixed_asset:dispose")} label={t("fixedAssets.detail.dispose")} icon="pi pi-times-circle" severity="danger" outlined onClick={() => setDialog("dispose")} />
+              <span title={disposeBlocked}>
+                <PermissionButton allowed={can("fixed_asset:dispose")} disabled={disposeBlocked !== undefined} label={t("fixedAssets.detail.dispose")} icon="pi pi-times-circle" severity="danger" outlined onClick={() => setDialog("dispose")} />
+              </span>
             </>
           ) : null}
           {asset.supplierInvoiceId ? <Button label={t("fixedAssets.detail.openInvoice")} icon="pi pi-file" text onClick={() => void navigate(`/purchasing/invoices/${asset.supplierInvoiceId}`)} /> : null}
           {asset.capitalizationJournalEntryId ? <JournalEntryLinkButton entryId={asset.capitalizationJournalEntryId} /> : null}
         </div>
       </div>
+
+      <FixedAssetSetupBanner />
 
       {remove.isError ? <p className="erp-auth-card__error">{t(fixedAssetErrorKey(remove.error))}</p> : null}
       {asset.status === "DRAFT" ? <p className="fa-notice"><i className="pi pi-info-circle" /> {t("fixedAssets.detail.draftNotice")}</p> : null}

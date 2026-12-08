@@ -24,6 +24,7 @@ import {
   type NamedRef,
 } from "./use-fixed-assets";
 import "./fixed-assets.css";
+import { FixedAssetSetupBanner } from "./FixedAssetSetupBanner";
 
 interface FormState {
   readonly id: string | null;
@@ -174,6 +175,8 @@ export function AssetCategoriesPage(): React.JSX.Element {
           <PermissionButton allowed={manage} label={t("fixedAssets.categories.new")} icon="pi pi-plus" onClick={openNew} />
         </div>
       </div>
+
+      <FixedAssetSetupBanner />
 
       {isPending ? (
         <PageSkeleton />

@@ -16,7 +16,8 @@ import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { AssetStatusTag } from "./AssetStatusTag";
 import "./fixed-assets.css";
-import { useAssetCategories, useFixedAssets, type AssetStatus, type FixedAssetSummary } from "./use-fixed-assets";
+import { FixedAssetSetupBanner } from "./FixedAssetSetupBanner";
+import { useAssetCategories, useFixedAssetReadiness, useFixedAssets, type AssetStatus, type FixedAssetSummary } from "./use-fixed-assets";
 
 const STATUSES: readonly AssetStatus[] = ["DRAFT", "ACTIVE", "FULLY_DEPRECIATED", "DISPOSED"];
 const PAGE_SIZE = 25;
@@ -32,6 +33,10 @@ export function FixedAssetsPage(): React.JSX.Element {
   const [page, setPage] = useState(1);
   const debounced = useDebouncedValue(search, 300);
   const categories = useAssetCategories(true);
+  const readiness = useFixedAssetReadiness().data;
+  // Why registering is not possible yet; the banner above offers the fix.
+  const openingBlocked = readiness && !readiness.canRegisterOpening ? t("fixedAssets.setup.openingDisabled") : undefined;
+  const registerBlocked = readiness && !readiness.canRegister ? t("fixedAssets.setup.registerDisabled") : undefined;
   const { data, isPending, isError, refetch } = useFixedAssets({
     page,
     pageSize: PAGE_SIZE,
@@ -51,10 +56,16 @@ export function FixedAssetsPage(): React.JSX.Element {
           <p className="erp-page__subtitle">{t("fixedAssets.list.subtitle")}</p>
         </div>
         <div className="erp-row-actions">
-          <PermissionButton allowed={can("fixed_asset:capitalize")} label={t("fixedAssets.list.openingAsset")} icon="pi pi-history" outlined onClick={() => void navigate("/fixed-assets/opening")} />
-          <PermissionButton allowed={can("fixed_asset:create")} label={t("fixedAssets.list.newAsset")} icon="pi pi-plus" onClick={() => void navigate("/fixed-assets/new")} />
+          <span title={openingBlocked}>
+            <PermissionButton allowed={can("fixed_asset:capitalize")} disabled={openingBlocked !== undefined} label={t("fixedAssets.list.openingAsset")} icon="pi pi-history" outlined onClick={() => void navigate("/fixed-assets/opening")} />
+          </span>
+          <span title={registerBlocked}>
+            <PermissionButton allowed={can("fixed_asset:create")} disabled={registerBlocked !== undefined} label={t("fixedAssets.list.newAsset")} icon="pi pi-plus" onClick={() => void navigate("/fixed-assets/new")} />
+          </span>
         </div>
       </div>
+
+      <FixedAssetSetupBanner />
 
       {data ? (
         <dl className="mk-facts">

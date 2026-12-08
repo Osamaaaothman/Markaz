@@ -15,6 +15,7 @@ import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { useAllEmployees } from "../hr/use-hr";
 import { usePartySearch } from "../parties/use-parties";
 import "./fixed-assets.css";
+import { FixedAssetSetupBanner } from "./FixedAssetSetupBanner";
 import { useCostCenters } from "../payments/use-cost-centers";
 import {
   fixedAssetErrorKey,
@@ -187,6 +188,8 @@ export function FixedAssetFormPage({ mode }: { readonly mode: "new" | "edit" | "
           <p className="erp-page__subtitle">{subtitle}</p>
         </div>
       </div>
+
+      <FixedAssetSetupBanner />
 
       <form className="erp-form" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <h3 className="erp-form__section-title">{t("fixedAssets.form.identity")}</h3>

@@ -333,7 +333,10 @@
           "employeeAccounts": "Employee accounts (advances, salary payable, end of service)"
         }
       },
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "contra": "Contra account",
+      "contraHint": "Turn on for an account that reduces its group, such as accumulated depreciation. It then carries the opposite balance side.",
+      "hasPostings": "Entries are already posted to this account, so its contra setting cannot be changed."
     },
     "trialBalance": {
       "title": "Trial balance",
@@ -750,6 +753,7 @@
         "CASH_ACCOUNTS_PARENT": "Cash accounts folder",
         "BANK_ACCOUNTS_PARENT": "Bank accounts folder",
         "FIXED_ASSET_DISPOSAL_LOSS": "Loss on disposal of fixed assets",
+        "FIXED_ASSET_DISPOSAL_GAIN": "Gain on disposal of fixed assets",
         "OPENING_BALANCE_EQUITY": "Opening balance equity",
         "BANK_FEES_EXPENSE": "Bank fees expense"
       },
@@ -781,6 +785,7 @@
         "CASH_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "BANK_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "FIXED_ASSET_DISPOSAL_LOSS": "Debited with the book value still left on an asset when it is scrapped or written off.",
+        "FIXED_ASSET_DISPOSAL_GAIN": "Credited with what an asset is sold for above its book value.",
         "OPENING_BALANCE_EQUITY": "An equity account. Credited with the book value of an asset registered with its opening balance.",
         "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher."
       }
@@ -3445,6 +3450,33 @@
       "DISPOSAL_BEFORE_ACQUISITION": "The disposal date cannot be before the asset entered the ledger.",
       "NOTHING_CHANGED": "The transfer changes nothing.",
       "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping."
+    },
+    "setup": {
+      "bannerTitle": "Fixed assets is not fully set up yet",
+      "fix": "Fix",
+      "open": "Set up fixed assets",
+      "askAdmin": "Ask a user who can manage accounts and categories to finish the setup.",
+      "missing": {
+        "COST_ACCOUNTS": "No account to hold asset cost",
+        "CONTRA_ACCOUNTS": "No accumulated depreciation (contra) account",
+        "EXPENSE_ACCOUNTS": "No depreciation expense account",
+        "CATEGORY": "No depreciable asset category",
+        "FIXED_ASSET_DISPOSAL_LOSS": "No account for losses on disposal",
+        "FIXED_ASSET_DISPOSAL_GAIN": "No account for gains on disposal",
+        "OPENING_BALANCE_EQUITY": "No opening balance equity account"
+      },
+      "title": "Set up fixed assets",
+      "intro": "Only what is missing is created. Nothing that already exists is changed.",
+      "lifeNotice": "The useful lives are a starting proposal, not a tax rule. Edit them and confirm with your accountant.",
+      "willCreate": "Will be created",
+      "exists": "Already there",
+      "categoryExists": "Category already exists",
+      "mapped": "Already mapped",
+      "mappings": "Posting accounts",
+      "apply": "Create what is missing",
+      "registerDisabled": "Create an asset category first.",
+      "openingDisabled": "An asset category and an opening balance equity account are needed first.",
+      "disposeDisabled": "Map the account for losses on disposal first."
     }
   },
   "ai": {

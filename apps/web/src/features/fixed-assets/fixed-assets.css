@@ -163,3 +163,8 @@
   outline: 2px solid var(--mk-primary-ring, var(--mk-primary));
   outline-offset: -2px;
 }
+
+.fa-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; flex: 1; min-width: 0; }
+.fa-setup__list { list-style: none; margin: 0; padding: 0; width: 100%; }
+.fa-setup__list li { display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding-block: 0.15rem; }
+.fa-setup__class { display: flex; flex-direction: column; gap: 0.4rem; padding-block: 0.6rem; border-block-end: 1px solid var(--mk-border); }

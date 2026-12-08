@@ -353,6 +353,70 @@ function useInvalidateLedger() {
 
 const idem = (): { headers: Record<string, string> } => ({ headers: { "Idempotency-Key": crypto.randomUUID() } });
 
+// ── Setup and readiness ───────────────────────────────────────────────────────
+
+export type ReadinessKey = "COST_ACCOUNTS" | "CONTRA_ACCOUNTS" | "EXPENSE_ACCOUNTS" | "CATEGORY" | "FIXED_ASSET_DISPOSAL_LOSS" | "FIXED_ASSET_DISPOSAL_GAIN" | "OPENING_BALANCE_EQUITY";
+
+export interface FixedAssetReadiness {
+  readonly items: readonly { readonly key: ReadinessKey; readonly done: boolean }[];
+  readonly ready: boolean;
+  readonly canRegister: boolean;
+  readonly canRegisterOpening: boolean;
+  readonly canDispose: boolean;
+}
+
+export interface SetupAccountPlan {
+  readonly action: "CREATE" | "REUSE";
+  readonly code: string;
+  readonly name: string;
+  readonly nameAr: string | null;
+}
+
+export interface SetupPlan {
+  readonly classes: readonly {
+    readonly key: string;
+    readonly name: string;
+    readonly nameAr: string;
+    readonly numberPrefix: string;
+    readonly isDepreciable: boolean;
+    readonly usefulLifeMonths: number | null;
+    readonly categoryExists: boolean;
+    readonly accounts: readonly (SetupAccountPlan & { readonly role: string })[];
+  }[];
+  readonly mappings: readonly (SetupAccountPlan & { readonly key: string; readonly alreadyMapped: boolean })[];
+}
+
+export function useFixedAssetReadiness() {
+  const { can } = usePermissions();
+  return useQuery({
+    queryKey: ["fixedAssets", "readiness"],
+    queryFn: async () => (await apiClient.get<FixedAssetReadiness>("/v1/fixed-asset-setup/readiness")).data,
+    staleTime: 0,
+    enabled: can("fixed_asset:read"),
+  });
+}
+
+export function useFixedAssetSetupPlan() {
+  return useQuery({
+    queryKey: ["fixedAssets", "setupPlan"],
+    queryFn: async () => (await apiClient.get<SetupPlan>("/v1/fixed-asset-setup")).data,
+    staleTime: 0,
+  });
+}
+
+export function useApplyFixedAssetSetup() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: async (classes: readonly { key: string; usefulLifeMonths?: number }[]) =>
+      (await apiClient.post<{ accounts: number; categories: number; mappings: number }>("/v1/fixed-asset-setup", { classes })).data,
+    onSuccess: () => {
+      invalidate();
+      for (const key of ["accounts", "chartOfAccounts", "accountMappings"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
 // ── Categories ────────────────────────────────────────────────────────────────
 
 export function useAssetCategories(includeInactive = false) {
