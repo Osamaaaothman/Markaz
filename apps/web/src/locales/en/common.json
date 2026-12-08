@@ -88,7 +88,8 @@
     "assistant": "AI assistant",
     "aiSettings": "AI assistant",
     "aiAccessTokens": "AI apps (MCP)",
-    "bankReconciliation": "Bank reconciliation"
+    "bankReconciliation": "Bank reconciliation",
+    "creditControl": "Credit control"
   },
   "actions": {
     "save": "Save",
@@ -1079,7 +1080,10 @@
       "DEBIT_EXCEEDS_INVOICE": "The debit notes would be worth more than the invoice.",
       "EGS_UNIT_REQUIRED": "This company has more than one active ZATCA issuing unit. Choose which one issues this document.",
       "EGS_UNIT_NOT_FOUND": "The chosen ZATCA issuing unit was not found or is not active.",
-      "ORDER_LINE_MISMATCH": "Item, price and tax code must match the linked sales order."
+      "ORDER_LINE_MISMATCH": "Item, price and tax code must match the linked sales order.",
+      "CREDIT_LIMIT_EXCEEDED": "This customer would exceed the credit limit.",
+      "CUSTOMER_OVERDUE": "This customer has overdue invoices.",
+      "CREDIT_OVERRIDE_NOT_ALLOWED": "You are not allowed to override the credit check."
     },
     "quotations": {
       "title": "Quotations",
@@ -4479,5 +4483,28 @@
       "COUNTER_ACCOUNT_CONTROL": "This account needs a receipt or payment voucher, not a direct entry.",
       "NO_OPEN_PERIOD": "No open fiscal period covers the statement date."
     }
+  },
+  "credit": {
+    "title": "Credit control",
+    "subtitle": "Credit limits and payment terms for your customers and suppliers.",
+    "mode": "When a customer is over the limit or overdue",
+    "modes": {
+      "OFF": "Do not check",
+      "WARN": "Warn only",
+      "BLOCK": "Block unless a manager overrides"
+    },
+    "overdueDays": "Count invoices overdue after (days)",
+    "overdueDaysHint": "Leave empty to ignore overdue invoices.",
+    "addParty": "Set terms for a party",
+    "edit": "Credit terms",
+    "party": "Customer or supplier",
+    "limit": "Credit limit",
+    "outstanding": "Outstanding",
+    "termDays": "Payment term (days)",
+    "emptyMeansNone": "Leave empty for no limit.",
+    "exceeded": "Over the credit limit of {{limit}} (currently owes {{outstanding}}).",
+    "overdue": "Has overdue invoices of {{amount}}.",
+    "overrideReason": "Reason for selling anyway",
+    "askManager": "Ask a manager with the override permission."
   }
 }
