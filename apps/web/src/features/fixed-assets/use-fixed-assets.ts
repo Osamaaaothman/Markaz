@@ -132,7 +132,9 @@ export interface FixedAssetDetail extends FixedAssetSummary {
     readonly id: string;
     readonly number: string;
     readonly disposalDate: string;
-    readonly disposalType: DisposalType;
+    readonly disposalType: DisposalType | "SALE";
+    readonly proceeds: string;
+    readonly salesInvoiceId: string | null;
     readonly gainLoss: string;
     readonly finalDepreciationAmount: string;
     readonly reason: string;
@@ -142,7 +144,36 @@ export interface FixedAssetDetail extends FixedAssetSummary {
   readonly projectedSchedule: readonly ScheduleRow[];
   readonly transfers: readonly TransferRow[];
   readonly version: number;
+  readonly quantity: number;
+  readonly pausedFrom: string | null;
+  readonly decliningRatePercent: string | null;
+  readonly switchToStraightLine: boolean;
+  readonly expectedUnits: string | null;
+  readonly events: readonly AssetEventRow[];
 }
+
+export interface AssetEventRow {
+  readonly id: string;
+  readonly type: string;
+  readonly effectiveDate: string;
+  readonly costDelta: string;
+  readonly accumulatedDelta: string;
+  readonly note: string | null;
+  readonly journalEntryId: string | null;
+}
+
+export type DepreciationMethod = "STRAIGHT_LINE" | "DECLINING_BALANCE" | "UNITS_OF_PRODUCTION";
+
+// Each kind is also the endpoint segment under /v1/fixed-assets/:id/.
+export type AssetChange =
+  | { readonly kind: "sell"; readonly body: { customerId: string; taxCodeId: string; price: string; saleDate: string } }
+  | { readonly kind: "additions"; readonly body: { effectiveDate: string; amount: string; sourceAccountId: string; remainingLifeMonths?: number } }
+  | { readonly kind: "estimate"; readonly body: { effectiveDate: string; remainingLifeMonths?: number; residualValue?: string } }
+  | { readonly kind: "impairment"; readonly body: { effectiveDate: string; amount: string } }
+  | { readonly kind: "pause"; readonly body: { effectiveDate: string } }
+  | { readonly kind: "resume"; readonly body: { effectiveDate: string; mode: "EXTEND" | "SPREAD" } }
+  | { readonly kind: "split"; readonly body: { effectiveDate: string; quantity: number } }
+  | { readonly kind: "usage"; readonly body: { usageDate: string; units: string } };
 
 export interface FixedAssetDetailsPayload {
   readonly name: string;
@@ -160,6 +191,11 @@ export interface FixedAssetDetailsPayload {
   readonly location?: string;
   readonly serialNumber?: string;
   readonly barcode?: string;
+  readonly depreciationMethod?: DepreciationMethod;
+  readonly decliningRatePercent?: string;
+  readonly switchToStraightLine?: boolean;
+  readonly expectedUnits?: string;
+  readonly quantity?: number;
 }
 
 export interface OpeningAssetPayload extends FixedAssetDetailsPayload {
@@ -330,6 +366,8 @@ export const FIXED_ASSET_ERROR_CODES = new Set([
   "OPENING_AFTER_LIFE", "OPENING_DATE_REQUIRED", "OPENING_ON_NON_DEPRECIABLE", "FUTURE_PERIOD", "RUN_EXISTS", "RUN_BEFORE_LATEST",
   "NOTHING_TO_DEPRECIATE", "RUN_NOT_FOUND", "RUN_NOT_LATEST", "RUN_ALREADY_REVERSED", "RUN_HAS_DISPOSED_ASSET",
   "DISPOSAL_BEFORE_DEPRECIATED", "DISPOSAL_BEFORE_ACQUISITION", "NOTHING_CHANGED", "MAPPING_MISSING",
+  "METHOD_INPUT_REQUIRED", "NOT_DEPRECIATED_TO_DATE", "EFFECTIVE_NOT_MONTH_START", "RUN_HAS_ASSET_CHANGE", "ASSET_PAUSED",
+  "ASSET_NOT_PAUSED", "AMOUNT_INVALID", "SPLIT_QUANTITY_INVALID", "NOT_UNITS_METHOD", "SALE_REVERSAL_BLOCKED",
 ]);
 
 export function fixedAssetErrorKey(error: unknown): string {
@@ -639,5 +677,14 @@ export function useSaveDepreciationSettings() {
   return useMutation({
     mutationFn: async (payload: DepreciationSettings) => (await apiClient.put<DepreciationSettings>("/v1/depreciation-settings", payload)).data,
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["depreciationRuns", "automation"] }),
+  });
+}
+
+export function useAssetChange(id: string) {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    meta: { feedback: "dialog" },
+    mutationFn: async (change: AssetChange) => (await apiClient.post<unknown>(`/v1/fixed-assets/${id}/${change.kind}`, change.body, idem())).data,
+    onSuccess: invalidate,
   });
 }

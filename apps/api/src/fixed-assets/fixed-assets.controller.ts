@@ -330,8 +330,9 @@ export class FixedAssetsController {
   @RequirePermission("fixed_asset", "dispose")
   async sell(@Param("id") id: string, @Body() dto: SellAssetDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @IdempotencyKey() idempotencyKey: string): Promise<SalesInvoiceResult> {
     if (!(await this.permissions.can(actor.id, "create", "sales_invoice", actor.companyId))) throw new ForbiddenException();
-    return this.mapErrors(
-      mapSalesErrors(this.sales.sell(id, { customerId: dto.customerId, saleDate: date(dto.saleDate), price: dto.price, taxCodeId: dto.taxCodeId, description: dto.description ?? null, egsUnitId: dto.egsUnitId }, actor, correlationId, idempotencyKey)),
+    // mapErrors runs first so an unmapped account keeps the translated MAPPING_MISSING code.
+    return mapSalesErrors(
+      this.mapErrors(this.sales.sell(id, { customerId: dto.customerId, saleDate: date(dto.saleDate), price: dto.price, taxCodeId: dto.taxCodeId, description: dto.description ?? null, egsUnitId: dto.egsUnitId }, actor, correlationId, idempotencyKey)),
     );
   }
 

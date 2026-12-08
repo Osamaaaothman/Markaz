@@ -3140,7 +3140,8 @@
     "disposalTypes": {
       "SCRAP": "Scrapped",
       "LOSS": "Lost or stolen",
-      "WRITE_OFF": "Written off"
+      "WRITE_OFF": "Written off",
+      "SALE": "Sold"
     },
     "months": {
       "jan": "January",
@@ -3556,8 +3557,7 @@
       "switch": "Switch to straight line when higher",
       "expected": "Expected lifetime units",
       "quantity": "Quantity of units"
-    },
-    "disposalTypes_SALE": "Sold"
+    }
   },
   "ai": {
     "panel": {

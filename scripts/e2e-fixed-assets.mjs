@@ -99,4 +99,27 @@ assert.equal((await api("GET", `/v1/fixed-assets/${draft.id}`)).status, "DISPOSE
 assert.equal((await api("GET", "/v1/balance-sheet")).isBalanced, true);
 assert.equal((await api("GET", "/v1/fixed-assets/reports/reconciliation")).isReconciled, true);
 
+step("sell an asset through a sales invoice, and the books still agree");
+const sold = await api("POST", "/v1/fixed-assets", { name: "Printer", categoryId: category.id, acquisitionDate: when, inServiceDate: when, acquisitionCost: "1200.00" });
+await api("POST", `/v1/fixed-assets/${sold.id}/capitalize`, { sourceAccountId: cash.id });
+const salesAccounts = [
+  ["ACCOUNTS_RECEIVABLE", { code: "1110999", name: "E2E receivable", type: "ASSET", parentId: folder("11109").id }],
+  ["VAT_OUTPUT", { code: "2111099", name: "E2E output VAT", type: "LIABILITY", parentId: folder("21110").id }],
+];
+// Sales setup the fixed-asset wizard does not own: the user maps these two on the account mapping screen.
+await api("POST", `/v1/fixed-assets/${sold.id}/sell`, { customerId: "x", saleDate: when, price: "1.00", taxCodeId: "x" }, { expect: [400, 404, 422] });
+for (const [key, account] of salesAccounts) {
+  const created = await api("POST", "/v1/accounts", { ...account, isPostable: true });
+  await api("PUT", `/v1/account-mappings/${key}`, { accountId: created.id });
+}
+const customer = await api("POST", "/v1/parties", { name: "E2E buyer", kind: "CUSTOMER" });
+let taxCodes = await api("GET", "/v1/tax-codes");
+if (taxCodes.length === 0) taxCodes = [await api("POST", "/v1/tax-codes", { code: "VAT15", name: "VAT 15%", rate: "15", treatment: "STANDARD" })];
+await api("POST", `/v1/fixed-assets/${sold.id}/sell`, { customerId: customer.id, saleDate: when, price: "1300.00", taxCodeId: taxCodes[0].id });
+const soldDetail = await api("GET", `/v1/fixed-assets/${sold.id}`);
+assert.equal(soldDetail.disposal.disposalType, "SALE");
+assert.ok(soldDetail.disposal.salesInvoiceId);
+assert.equal((await api("GET", "/v1/balance-sheet")).isBalanced, true);
+assert.equal((await api("GET", "/v1/fixed-assets/reports/reconciliation")).isReconciled, true);
+
 console.log(`fixed-assets end to end: ${steps} steps passed`);

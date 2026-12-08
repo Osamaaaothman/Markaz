@@ -5,6 +5,7 @@ import { Button } from "primereact/button";
 import { Calendar } from "primereact/calendar";
 import { Dropdown } from "primereact/dropdown";
 import { InputNumber } from "primereact/inputnumber";
+import { InputSwitch } from "primereact/inputswitch";
 import { InputText } from "primereact/inputtext";
 import { InputTextarea } from "primereact/inputtextarea";
 import { Money } from "@erp/shared";
@@ -24,10 +25,12 @@ import {
   useFixedAsset,
   useRegisterOpeningAsset,
   useUpdateDraftAsset,
+  type DepreciationMethod,
   type FixedAssetDetailsPayload,
 } from "./use-fixed-assets";
 
 const DECIMAL = /^\d{1,15}(\.\d{1,4})?$/;
+const METHODS: readonly DepreciationMethod[] = ["STRAIGHT_LINE", "DECLINING_BALANCE", "UNITS_OF_PRODUCTION"];
 
 interface FormState {
   name: string;
@@ -45,6 +48,11 @@ interface FormState {
   location: string;
   serialNumber: string;
   barcode: string;
+  depreciationMethod: DepreciationMethod;
+  decliningRatePercent: string;
+  switchToStraightLine: boolean;
+  expectedUnits: string;
+  quantity: number;
   openingAccumulatedDepreciation: string;
   openingAsOfDate: Date;
 }
@@ -71,6 +79,11 @@ const EMPTY: FormState = {
   location: "",
   serialNumber: "",
   barcode: "",
+  depreciationMethod: "STRAIGHT_LINE",
+  decliningRatePercent: "",
+  switchToStraightLine: true,
+  expectedUnits: "",
+  quantity: 1,
   openingAccumulatedDepreciation: "0",
   openingAsOfDate: today(),
 };
@@ -111,6 +124,11 @@ export function FixedAssetFormPage({ mode }: { readonly mode: "new" | "edit" | "
       location: a.location ?? "",
       serialNumber: a.serialNumber ?? "",
       barcode: a.barcode ?? "",
+      depreciationMethod: a.depreciationMethod as DepreciationMethod,
+      decliningRatePercent: a.decliningRatePercent?.replace(/\.?0+$/, "") ?? "",
+      switchToStraightLine: a.switchToStraightLine,
+      expectedUnits: a.expectedUnits?.replace(/\.0+$/, "") ?? "",
+      quantity: a.quantity,
     });
     setLoaded(true);
   }, [mode, existing.data, loaded]);
@@ -127,11 +145,14 @@ export function FixedAssetFormPage({ mode }: { readonly mode: "new" | "edit" | "
   const openingOk = mode !== "opening" || DECIMAL.test(form.openingAccumulatedDepreciation);
   const lifeOk = !category?.isDepreciable || form.usefulLifeMonths !== null || category.defaultUsefulLifeMonths !== null;
   const datesOk = form.inServiceDate >= new Date(form.acquisitionDate.getFullYear(), form.acquisitionDate.getMonth(), form.acquisitionDate.getDate());
-  const valid = form.name.trim() !== "" && category !== null && costOk && residualOk && openingOk && lifeOk && datesOk;
+  const declining = category?.isDepreciable === true && form.depreciationMethod === "DECLINING_BALANCE";
+  const units = category?.isDepreciable === true && form.depreciationMethod === "UNITS_OF_PRODUCTION";
+  const methodOk = (!declining || DECIMAL.test(form.decliningRatePercent)) && (!units || DECIMAL.test(form.expectedUnits));
+  const valid = methodOk && form.name.trim() !== "" && category !== null && costOk && residualOk && openingOk && lifeOk && datesOk;
 
   // A rough monthly figure so the user sees what the asset will cost each month (the real runs are by the day).
   const monthly = useMemo(() => {
-    if (!category?.isDepreciable || !costOk) return null;
+    if (!category?.isDepreciable || !costOk || form.depreciationMethod !== "STRAIGHT_LINE") return null;
     const life = form.usefulLifeMonths ?? category.defaultUsefulLifeMonths;
     if (!life) return null;
     const cost = Money.of(form.acquisitionCost, "SAR");
@@ -140,7 +161,7 @@ export function FixedAssetFormPage({ mode }: { readonly mode: "new" | "edit" | "
       : cost.multiply(category.defaultResidualPercent).multiply("0.01");
     // Display estimate only (the posted amounts come from the server, by the day).
     return cost.subtract(residual).multiply(1 / life).toDecimalString(2);
-  }, [category, costOk, form.acquisitionCost, form.residualValue, form.usefulLifeMonths]);
+  }, [category, costOk, form.acquisitionCost, form.depreciationMethod, form.residualValue, form.usefulLifeMonths]);
 
   const submit = (): void => {
     if (!valid) return;
@@ -150,6 +171,10 @@ export function FixedAssetFormPage({ mode }: { readonly mode: "new" | "edit" | "
       acquisitionDate: toDateOnlyIsoString(form.acquisitionDate),
       inServiceDate: toDateOnlyIsoString(form.inServiceDate),
       acquisitionCost: form.acquisitionCost,
+      quantity: form.quantity,
+      ...(category?.isDepreciable ? { depreciationMethod: form.depreciationMethod } : {}),
+      ...(declining ? { decliningRatePercent: form.decliningRatePercent, switchToStraightLine: form.switchToStraightLine } : {}),
+      ...(units ? { expectedUnits: form.expectedUnits } : {}),
       ...(form.nameAr.trim() ? { nameAr: form.nameAr.trim() } : {}),
       ...(form.description.trim() ? { description: form.description.trim() } : {}),
       ...(form.residualValue !== "" ? { residualValue: form.residualValue } : {}),
@@ -256,12 +281,37 @@ export function FixedAssetFormPage({ mode }: { readonly mode: "new" | "edit" | "
               {category?.defaultUsefulLifeMonths ? <small className="erp-field__hint">{t("fixedAssets.form.lifeHint", { months: category.defaultUsefulLifeMonths })}</small> : null}
             </div>
             <div className="erp-field">
-              <label>{t("fixedAssets.fields.method")}</label>
-              <InputText value={t("fixedAssets.fields.straightLine")} readOnly disabled />
+              <label htmlFor="faMethod">{t("fixedAssets.method.label")}</label>
+              <Dropdown inputId="faMethod" value={form.depreciationMethod} options={METHODS.map((value) => ({ value, label: t(`fixedAssets.method.${value}`) }))} onChange={(e) => set("depreciationMethod", e.value as DepreciationMethod)} />
               {monthly ? <small className="erp-field__hint" dir="auto">{t("fixedAssets.form.monthlyEstimate", { amount: formatMoney(monthly, "SAR").replace(/ SAR$/, "") })}</small> : null}
             </div>
           </div>
         )}
+
+        <div className="erp-form__row">
+          <div className="erp-field">
+            <label htmlFor="faQuantity">{t("fixedAssets.method.quantity")}</label>
+            <InputNumber inputId="faQuantity" value={form.quantity} onValueChange={(e) => set("quantity", e.value ?? 1)} min={1} max={100000} useGrouping={false} />
+          </div>
+          {declining ? (
+            <>
+              <div className="erp-field">
+                <label htmlFor="faRate">{t("fixedAssets.method.rate")}</label>
+                <InputText id="faRate" value={form.decliningRatePercent} onChange={(e) => set("decliningRatePercent", e.target.value.trim())} inputMode="decimal" dir="ltr" />
+              </div>
+              <div className="erp-field">
+                <label htmlFor="faSwitch">{t("fixedAssets.method.switch")}</label>
+                <InputSwitch inputId="faSwitch" checked={form.switchToStraightLine} onChange={(e) => set("switchToStraightLine", e.value === true)} />
+              </div>
+            </>
+          ) : null}
+          {units ? (
+            <div className="erp-field">
+              <label htmlFor="faUnits">{t("fixedAssets.method.expected")}</label>
+              <InputText id="faUnits" value={form.expectedUnits} onChange={(e) => set("expectedUnits", e.target.value.trim())} inputMode="decimal" dir="ltr" />
+            </div>
+          ) : null}
+        </div>
 
         {mode === "opening" ? (
           <>

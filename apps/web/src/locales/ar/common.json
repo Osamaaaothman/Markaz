@@ -3140,7 +3140,8 @@
     "disposalTypes": {
       "SCRAP": "تخريد",
       "LOSS": "فقدان أو سرقة",
-      "WRITE_OFF": "شطب"
+      "WRITE_OFF": "شطب",
+      "SALE": "مباع"
     },
     "months": {
       "jan": "يناير",
@@ -3556,8 +3557,7 @@
       "switch": "التحول للقسط الثابت عندما يكون أعلى",
       "expected": "الوحدات المتوقعة طوال العمر",
       "quantity": "عدد الوحدات"
-    },
-    "disposalTypes_SALE": "مباع"
+    }
   },
   "ai": {
     "panel": {

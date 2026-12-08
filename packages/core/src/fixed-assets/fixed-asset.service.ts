@@ -168,6 +168,7 @@ export interface FixedAssetDetail extends FixedAssetSummary {
   readonly quantity: number;
   readonly pausedFrom: string | null;
   readonly decliningRatePercent: string | null;
+  readonly switchToStraightLine: boolean;
   readonly expectedUnits: string | null;
   readonly events: readonly { readonly id: string; readonly type: string; readonly effectiveDate: string; readonly costDelta: string; readonly accumulatedDelta: string; readonly note: string | null; readonly journalEntryId: string | null }[];
   readonly usage: readonly { readonly date: string; readonly units: string }[];
@@ -340,6 +341,7 @@ export class FixedAssetService {
       quantity: row.quantity,
       pausedFrom: day(row.pausedFrom),
       decliningRatePercent: row.decliningRatePercent?.toFixed(4) ?? null,
+      switchToStraightLine: row.switchToStraightLine,
       expectedUnits: row.expectedUnits?.toFixed(4) ?? null,
       events: row.events.map((e) => ({ id: e.id, type: e.eventType, effectiveDate: day(e.effectiveDate)!, costDelta: money(e.costDelta), accumulatedDelta: money(e.accumulatedDelta), note: e.note, journalEntryId: e.journalEntryId })),
       usage: row.usage.map((u) => ({ date: day(u.usageDate)!, units: u.units.toFixed(4) })),
