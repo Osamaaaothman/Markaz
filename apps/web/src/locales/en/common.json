@@ -87,7 +87,8 @@
     "fixedAssetReports": "Asset reports",
     "assistant": "AI assistant",
     "aiSettings": "AI assistant",
-    "aiAccessTokens": "AI apps (MCP)"
+    "aiAccessTokens": "AI apps (MCP)",
+    "bankReconciliation": "Bank reconciliation"
   },
   "actions": {
     "save": "Save",
@@ -4372,6 +4373,111 @@
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
+    }
+  },
+  "banking": {
+    "title": "Bank reconciliation",
+    "subtitle": "Import the bank statement, match it to your records and check the balances agree.",
+    "account": "Bank account",
+    "chooseAccount": "Choose a bank account",
+    "noAccounts": "No bank accounts are set up. Set the bank accounts group under Settings > Account mapping.",
+    "tabs": {
+      "lines": "Statement lines",
+      "report": "Reconciliation report",
+      "rules": "Rules"
+    },
+    "status": {
+      "UNMATCHED": "Unmatched",
+      "MATCHED": "Matched",
+      "ALL": "All"
+    },
+    "date": "Date",
+    "description": "Description",
+    "amount": "Amount",
+    "entry": "Entry number",
+    "matchedTo": "Matched to",
+    "ruleSuggests": "Rule: {{text}}",
+    "autoMatch": "Match automatically",
+    "autoMatched": "{{count}} lines matched.",
+    "unmatch": "Unmatch",
+    "match": {
+      "title": "Match with recorded entries",
+      "submit": "Match",
+      "selected": "Selected total",
+      "none": "No unmatched entries near this date."
+    },
+    "newEntry": {
+      "title": "Record the missing entry",
+      "short": "New entry",
+      "account": "Other account",
+      "hint": "Posts between this account and the bank. For a charge with VAT, record a cash expense instead; for customers and suppliers use a receipt or payment voucher.",
+      "submit": "Post entry"
+    },
+    "report": {
+      "asOf": "As of",
+      "statementBalance": "Balance on bank statement",
+      "outstandingDeposits": "Add: deposits not yet on the statement",
+      "outstandingPayments": "Less: payments not yet on the statement",
+      "bookBalance": "Balance in the books",
+      "difference": "Difference",
+      "noStatementBalance": "No imported statement has a closing balance up to this date. Enter it when you import.",
+      "unmatched": "{{count}} statement lines are not matched (net {{amount}}).",
+      "outstandingTitle": "Entries not yet on a statement",
+      "markCleared": "Already cleared",
+      "markClearedHint": "For opening balances and items that cleared before your first imported statement",
+      "truncated": "Only the first 500 entries are listed; the totals include all of them."
+    },
+    "rules": {
+      "hint": "A rule suggests the other account for statement lines that contain a text.",
+      "contains": "Text contains",
+      "direction": "Direction",
+      "IN": "Money in",
+      "OUT": "Money out",
+      "add": "Add rule",
+      "delete": "Delete rule"
+    },
+    "import": {
+      "title": "Import statement",
+      "hint": "CSV, Excel, OFX, MT940 or CAMT.053. Lines imported before are skipped.",
+      "file": "Statement file",
+      "notUsed": "Not used",
+      "dateOrder": "Date format",
+      "orders": {
+        "DMY": "Day / month / year",
+        "MDY": "Month / day / year",
+        "YMD": "Year / month / day"
+      },
+      "columns": {
+        "date": "Date column",
+        "description": "Description column",
+        "amount": "Signed amount column",
+        "moneyIn": "Money in column",
+        "moneyOut": "Money out column",
+        "reference": "Reference column",
+        "balance": "Running balance column"
+      },
+      "closingBalance": "Closing balance (optional)",
+      "closingHint": "Overrides the balance read from the file.",
+      "submit": "Import",
+      "done": "Imported {{imported}} lines, skipped {{skipped}} already imported."
+    },
+    "errors": {
+      "GENERIC": "Could not complete this.",
+      "FILE_LIMIT": "The file is too large (2 MB or 5000 lines at most).",
+      "INVALID_FILE": "The file could not be read.",
+      "STATEMENT_INVALID_FILE": "The file could not be read.",
+      "STATEMENT_INVALID_DATE": "A date could not be read. Check the date column and format.",
+      "STATEMENT_INVALID_AMOUNT": "An amount could not be read. Check the amount columns.",
+      "STATEMENT_NO_LINES": "No transactions were found in the file.",
+      "STATEMENT_MAPPING_INCOMPLETE": "Choose the date, description and amount columns.",
+      "STATEMENT_TOO_MANY_LINES": "The file has too many lines.",
+      "ACCOUNT_INVALID": "Choose a postable asset account for the bank.",
+      "ALREADY_MATCHED": "This is already matched. Refresh and try again.",
+      "AMOUNT_MISMATCH": "The selected entries do not add up to the statement amount.",
+      "LEDGER_LINE_INVALID": "A selected entry does not belong to this bank account.",
+      "COUNTER_ACCOUNT_INVALID": "Choose another active account.",
+      "COUNTER_ACCOUNT_CONTROL": "This account needs a receipt or payment voucher, not a direct entry.",
+      "NO_OPEN_PERIOD": "No open fiscal period covers the statement date."
     }
   }
 }
