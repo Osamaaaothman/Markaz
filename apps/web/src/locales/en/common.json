@@ -1363,7 +1363,7 @@
   },
   "cashExpenses": {
     "title": "Cash Expenses",
-    "subtitle": "Small cash outlays straight to an expense — no supplier, no invoice.",
+    "subtitle": "Small cash outlays straight to an expense, without a supplier account. A line with VAT records the supplier tax invoice.",
     "new": "New cash expense",
     "newTitle": "New cash expense",
     "newSubtitle": "Pick where the money came from and what it was spent on.",
@@ -1388,7 +1388,8 @@
       "COST_CENTER_INVALID": "Choose an active cost center belonging to this company.",
       "generic": "Something went wrong. Please try again.",
       "TAX_CODE_INVALID": "Pick an active tax code for every taxed line.",
-      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first."
+      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first.",
+      "SUPPLIER_DETAILS_REQUIRED": "A line with VAT needs the supplier's name, VAT number, invoice number and invoice date."
     },
     "taxMode": "VAT",
     "taxModes": {
@@ -1400,7 +1401,21 @@
     "pickTaxCode": "Pick a tax code",
     "net": "Net",
     "tax": "VAT",
-    "lineTotal": "Total"
+    "lineTotal": "Total",
+    "vat": {
+      "title": "Input VAT on cash expenses",
+      "from": "From",
+      "to": "To",
+      "supplierName": "Supplier name",
+      "supplierVatNumber": "Supplier VAT number",
+      "invoiceNumber": "Supplier invoice number",
+      "invoiceDate": "Supplier invoice date",
+      "supplierInvoice": "Supplier tax invoice",
+      "attached": "Invoice attached",
+      "yes": "Yes",
+      "no": "No",
+      "vatNumberFormat": "15 digits, starting and ending with 3"
+    }
   },
   "aging": {
     "title": "Ageing",
@@ -1654,7 +1669,8 @@
       "PURCHASE_ORDER": "Purchase order",
       "PARTY": "Party",
       "ITEM": "Item",
-      "COMPANY": "Company logo"
+      "COMPANY": "Company logo",
+      "CASH_EXPENSE": "Cash expense"
     },
     "errors": {
       "type": "Only PDF, PNG, JPEG and WebP files are accepted.",

@@ -30,6 +30,10 @@ export interface CashExpenseLineDetail {
   readonly total: string;
   readonly costCenterRef: string | null;
   readonly description: string | null;
+  readonly supplierName: string | null;
+  readonly supplierVatNumber: string | null;
+  readonly supplierInvoiceNumber: string | null;
+  readonly supplierInvoiceDate: string | null;
 }
 
 export interface CashExpenseDetail extends CashExpenseSummary {
@@ -73,6 +77,10 @@ export interface CashExpenseLinePayload {
   readonly taxCodeId?: string;
   readonly costCenterRef?: string;
   readonly description?: string;
+  readonly supplierName?: string;
+  readonly supplierVatNumber?: string;
+  readonly supplierInvoiceNumber?: string;
+  readonly supplierInvoiceDate?: string;
 }
 
 export interface CreateCashExpensePayload {

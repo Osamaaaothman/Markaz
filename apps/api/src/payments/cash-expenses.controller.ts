@@ -8,6 +8,7 @@ import {
   type CashExpenseDetail,
   type CashExpenseListPage,
   type CashExpenseResult,
+  type CashExpenseVatReport,
 } from "@erp/core";
 import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decorator.js";
 import { CorrelationId } from "../common/correlation-id.decorator.js";
@@ -53,6 +54,14 @@ export class CashExpensesController {
   @RequirePermission("cash_expense", "read")
   list(@CurrentUser() actor: CurrentUserPayload, @Query() query: CashExpensesQueryDto): Promise<CashExpenseListPage> {
     return this.cashExpenses.list(actor.companyId, query);
+  }
+
+  @Get("vat-lines")
+  @RequirePermission("cash_expense", "read")
+  vatLines(@CurrentUser() actor: CurrentUserPayload, @Query("from") from?: string, @Query("to") to?: string): Promise<CashExpenseVatReport> {
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!from || !to || !day.test(from) || !day.test(to)) throw new BadRequestException("from and to are required dates");
+    return this.cashExpenses.vatLines(actor.companyId, new Date(from), new Date(to));
   }
 
   @Get(":id")
@@ -140,6 +149,10 @@ export class CashExpensesController {
             ...(l.costCenterId !== undefined ? { costCenterId: l.costCenterId } : {}),
             ...(l.costCenterRef !== undefined ? { costCenterRef: l.costCenterRef } : {}),
             ...(l.description !== undefined ? { description: l.description } : {}),
+            ...(l.supplierName !== undefined ? { supplierName: l.supplierName } : {}),
+            ...(l.supplierVatNumber !== undefined ? { supplierVatNumber: l.supplierVatNumber } : {}),
+            ...(l.supplierInvoiceNumber !== undefined ? { supplierInvoiceNumber: l.supplierInvoiceNumber } : {}),
+            ...(l.supplierInvoiceDate !== undefined ? { supplierInvoiceDate: new Date(l.supplierInvoiceDate) } : {}),
           })),
           ...(dto.description !== undefined ? { description: dto.description } : {}),
           ...(dto.reference !== undefined ? { reference: dto.reference } : {}),

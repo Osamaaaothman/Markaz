@@ -1,7 +1,7 @@
 // What may be attached, to what, and how the bytes are checked. Pure and framework-free so the rules are
 // unit-testable and the SQL CHECK constraints in migration 20261009090000 can be compared with them.
 
-export const OWNER_TYPES = ["SALES_INVOICE", "SUPPLIER_INVOICE", "PAYMENT", "JOURNAL_ENTRY", "PURCHASE_ORDER", "PARTY", "ITEM", "COMPANY"] as const;
+export const OWNER_TYPES = ["SALES_INVOICE", "SUPPLIER_INVOICE", "PAYMENT", "JOURNAL_ENTRY", "PURCHASE_ORDER", "PARTY", "ITEM", "COMPANY", "CASH_EXPENSE"] as const;
 export type AttachmentOwnerType = (typeof OWNER_TYPES)[number];
 
 export type AttachmentVisibility = "PRIVATE" | "PUBLIC";
@@ -24,6 +24,7 @@ export const OWNER_RULES: Readonly<Record<AttachmentOwnerType, OwnerRule>> = {
   SALES_INVOICE: { readResource: "sales_invoice", visibility: "PRIVATE" },
   SUPPLIER_INVOICE: { readResource: "supplier_invoice", visibility: "PRIVATE" },
   PAYMENT: { readResource: "payment", visibility: "PRIVATE" },
+  CASH_EXPENSE: { readResource: "cash_expense", visibility: "PRIVATE" },
   JOURNAL_ENTRY: { readResource: "journal_entry", visibility: "PRIVATE" },
   PURCHASE_ORDER: { readResource: "purchase_order", visibility: "PRIVATE" },
   PARTY: { readResource: "party", visibility: "PRIVATE" },

@@ -1752,6 +1752,11 @@ model CashExpenseLine {
   taxAmount        Decimal     @default(0) @map("tax_amount") @db.Decimal(19, 4)
   costCenterRef    String?     @map("cost_center_ref")
   description      String?
+  // The tax invoice behind recoverable VAT; null on untaxed lines.
+  supplierName          String?   @map("supplier_name")
+  supplierVatNumber     String?   @map("supplier_vat_number")
+  supplierInvoiceNumber String?   @map("supplier_invoice_number")
+  supplierInvoiceDate   DateTime? @map("supplier_invoice_date") @db.Date
 
   cashExpense    CashExpense @relation(fields: [cashExpenseId], references: [id], onDelete: Cascade)
   expenseAccount Account     @relation("CashExpenseLineExpenseAccount", fields: [expenseAccountId], references: [id], onDelete: Restrict)
