@@ -6,6 +6,9 @@ export class SalesError extends Error {
   constructor(
     readonly code:
       | "INVALID_RETURN"
+      | "CREDIT_LIMIT_EXCEEDED"
+      | "CUSTOMER_OVERDUE"
+      | "CREDIT_OVERRIDE_NOT_ALLOWED"
       | "OVER_RETURN"
       | "EMPTY_DOCUMENT"
       | "CUSTOMER_NOT_FOUND"

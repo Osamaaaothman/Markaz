@@ -1,3 +1,4 @@
+import { dueDateFromTerms } from "../sales/credit-control.js";
 import { invoiceAuditSnapshot } from "../audit/invoice-audit-snapshot.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -360,7 +361,7 @@ export class SupplierInvoiceService {
           supplierId: input.supplierId,
           supplierInvoiceNumber: input.supplierInvoiceNumber.trim(),
           invoiceDate: input.invoiceDate,
-          dueDate: input.dueDate ?? null,
+          dueDate: input.dueDate ?? (await dueDateFromTerms(tx, actor.companyId, input.supplierId, input.invoiceDate)) ?? null,
           currency,
           totalNet: totals.net,
           totalTax: totals.tax,
