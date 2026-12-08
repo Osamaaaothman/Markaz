@@ -131,6 +131,8 @@ export class InventoryController {
           throw new ConflictException(error.message);
         case "WAREHOUSE_NOT_FOUND":
           throw new NotFoundException(error.message);
+        case "STOCK_ON_HAND":
+          throw new ConflictException({ message: error.message, code: error.code });
       }
     }
   }
@@ -170,6 +172,8 @@ export class InventoryController {
           throw new ConflictException(error.message);
         case "ITEM_NOT_FOUND":
           throw new NotFoundException(error.message);
+        case "STOCK_ON_HAND":
+          throw new ConflictException({ message: error.message, code: error.code });
       }
     }
   }

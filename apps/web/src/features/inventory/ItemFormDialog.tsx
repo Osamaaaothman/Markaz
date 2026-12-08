@@ -202,7 +202,7 @@ export function ItemFormDialog({
         {isConflict ? (
           <p className="erp-auth-card__error">{t("inventory.items.duplicateCode")}</p>
         ) : mutation.isError ? (
-          <p className="erp-auth-card__error">{current ? t("inventory.items.updateError") : t("inventory.items.createError")}</p>
+          <p className="erp-auth-card__error">{(mutation.error as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code === "STOCK_ON_HAND" ? t("inventory.items.stockOnHand") : current ? t("inventory.items.updateError") : t("inventory.items.createError")}</p>
         ) : null}
 
         <div className="erp-form__actions">

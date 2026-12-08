@@ -177,7 +177,7 @@ export class PurchaseOrderService {
       if (items.length !== itemIds.length) throw new PurchaseOrderError("ITEM_NOT_FOUND", "An item on the order was not found");
 
       const taxCodeIds = [...new Set(input.lines.map((l) => l.taxCodeId))];
-      const taxCodes = await tx.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId: actor.companyId }, select: { id: true, rate: true } });
+      const taxCodes = await tx.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId: actor.companyId, isActive: true }, select: { id: true, rate: true } });
       if (taxCodes.length !== taxCodeIds.length) throw new PurchaseOrderError("TAX_CODE_NOT_FOUND", "A VAT code on the order was not found");
       const taxCodeById = new Map(taxCodes.map((c) => [c.id, c]));
 

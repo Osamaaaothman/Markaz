@@ -330,7 +330,9 @@
           "children": "Sub-accounts",
           "linkedParty": "Linked to a person or company",
           "salaryAdvanceRepayments": "Salary advance repayments",
-          "employeeAccounts": "Employee accounts (advances, salary payable, end of service)"
+          "employeeAccounts": "Employee accounts (advances, salary payable, end of service)",
+          "cashExpenses": "Cash expense vouchers",
+          "fixedAssets": "Fixed asset categories and assets"
         }
       },
       "stopped": "Stopped"
@@ -615,7 +617,8 @@
       "edit": "Edit",
       "createError": "Could not add this warehouse.",
       "updateError": "Could not save this warehouse.",
-      "duplicateCode": "A warehouse with this code already exists."
+      "duplicateCode": "A warehouse with this code already exists.",
+      "stockOnHand": "This warehouse still holds stock. Move or count it to zero before stopping it."
     },
     "items": {
       "title": "Items",
@@ -642,7 +645,8 @@
       "picture": "Item picture",
       "pictureAfterSave": "Save the item first; you can add a picture right after.",
       "savedAddPicture": "The item is saved. You can add a picture now, then press Save to close.",
-      "displayName": "Name"
+      "displayName": "Name",
+      "stockOnHand": "This item still has stock on hand. Move or count it to zero before stopping it."
     },
     "stockLevels": {
       "title": "Stock levels",

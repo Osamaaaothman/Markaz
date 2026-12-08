@@ -98,6 +98,8 @@ export interface AccountUsage {
   readonly salaryAdvanceRepayments: number;
   readonly employeeAccounts: number;
   readonly children: number;
+  readonly cashExpenses: number;
+  readonly fixedAssets: number;
   readonly linkedParty: boolean;
 }
 

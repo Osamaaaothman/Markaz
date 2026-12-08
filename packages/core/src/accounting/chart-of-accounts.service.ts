@@ -43,6 +43,8 @@ export interface AccountUsage {
   // Employees whose own advance / salary / end-of-service account this is, plus advances held on it.
   readonly employeeAccounts: number;
   readonly children: number;
+  readonly cashExpenses: number;
+  readonly fixedAssets: number;
   readonly linkedParty: boolean;
 }
 
@@ -131,7 +133,7 @@ export const CHART_ENTRY_SELECT = {
 // True when anything at all points at the account.
 export function isUsed(usage: AccountUsage): boolean {
   return (
-    usage.ledgerLines + usage.mappings + usage.supplierInvoiceLines + usage.salesInvoiceLines + usage.payments + usage.salaryAdvances + usage.salaryAdvanceRepayments + usage.employeeAccounts + usage.children > 0 ||
+    usage.ledgerLines + usage.mappings + usage.supplierInvoiceLines + usage.salesInvoiceLines + usage.payments + usage.salaryAdvances + usage.salaryAdvanceRepayments + usage.employeeAccounts + usage.children + usage.cashExpenses + usage.fixedAssets > 0 ||
     usage.linkedParty
   );
 }
@@ -231,11 +233,11 @@ export class ChartOfAccountsService {
 
   // Counts every record that points at the account. Takes the client so a delete can run it inside its transaction.
   private async usageOf(
-    db: Pick<PrismaClient, "journalEntryLine" | "accountMapping" | "supplierInvoiceLine" | "salesInvoiceLine" | "payment" | "salaryAdvance" | "salaryAdvanceRepayment" | "employee" | "account">,
+    db: Pick<PrismaClient, "journalEntryLine" | "accountMapping" | "supplierInvoiceLine" | "salesInvoiceLine" | "payment" | "salaryAdvance" | "salaryAdvanceRepayment" | "employee" | "account" | "cashExpense" | "cashExpenseLine" | "fixedAssetCategory" | "fixedAsset">,
     id: string,
     partyId: string | null,
   ): Promise<AccountUsage> {
-    const [ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeesUsing, advancesHeld, children] = await Promise.all([
+    const [ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeesUsing, advancesHeld, children, voucherHeads, voucherLines, assetCategories, assets] = await Promise.all([
       db.journalEntryLine.count({ where: { accountId: id } }),
       db.accountMapping.count({ where: { accountId: id } }),
       db.supplierInvoiceLine.count({ where: { accountId: id } }),
@@ -246,8 +248,12 @@ export class ChartOfAccountsService {
       db.employee.count({ where: { OR: [{ advanceAccountId: id }, { salaryPayableAccountId: id }, { eosbAccountId: id }] } }),
       db.salaryAdvance.count({ where: { receivableAccountId: id } }),
       db.account.count({ where: { parentId: id } }),
+      db.cashExpense.count({ where: { OR: [{ cashAccountId: id }, { expenseAccountId: id }] } }),
+      db.cashExpenseLine.count({ where: { expenseAccountId: id } }),
+      db.fixedAssetCategory.count({ where: { OR: [{ assetAccountId: id }, { accumulatedDepreciationAccountId: id }, { depreciationExpenseAccountId: id }] } }),
+      db.fixedAsset.count({ where: { sourceAccountId: id } }),
     ]);
-    return { ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeeAccounts: employeesUsing + advancesHeld, children, linkedParty: partyId !== null };
+    return { ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeeAccounts: employeesUsing + advancesHeld, children, cashExpenses: voucherHeads + voucherLines, fixedAssets: assetCategories + assets, linkedParty: partyId !== null };
   }
 
   async usage(id: string, actor: AccountActor): Promise<AccountUsageResult> {

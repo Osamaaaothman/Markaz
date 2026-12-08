@@ -44,7 +44,7 @@ export interface WarehouseActor {
 
 export class WarehouseError extends Error {
   constructor(
-    readonly code: "DUPLICATE_CODE" | "WAREHOUSE_NOT_FOUND",
+    readonly code: "DUPLICATE_CODE" | "WAREHOUSE_NOT_FOUND" | "STOCK_ON_HAND",
     message: string,
   ) {
     super(message);
@@ -136,6 +136,11 @@ export class WarehouseService {
   async update(id: string, input: UpdateWarehouseInput, actor: WarehouseActor, correlationId: string): Promise<WarehouseSummary> {
     const before = await this.prisma.warehouse.findFirst({ where: { id, companyId: actor.companyId }, select: WAREHOUSE_SELECT });
     if (!before) throw new WarehouseError("WAREHOUSE_NOT_FOUND", "Warehouse not found");
+    // A stopped warehouse takes no new documents, so whatever stock it still holds could never be moved out.
+    if (input.isActive === false && before.isActive) {
+      const held = await this.prisma.itemWarehouseStock.count({ where: { companyId: actor.companyId, warehouseId: id, quantity: { not: 0 } } });
+      if (held > 0) throw new WarehouseError("STOCK_ON_HAND", "This warehouse still holds stock; move the stock out before stopping it");
+    }
 
     const after = await this.prisma.warehouse.update({
       where: { id },

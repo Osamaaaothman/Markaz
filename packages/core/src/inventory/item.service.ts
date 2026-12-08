@@ -56,7 +56,7 @@ export interface ItemActor {
 
 export class ItemError extends Error {
   constructor(
-    readonly code: "DUPLICATE_CODE" | "ITEM_NOT_FOUND",
+    readonly code: "DUPLICATE_CODE" | "ITEM_NOT_FOUND" | "STOCK_ON_HAND",
     message: string,
   ) {
     super(message);
@@ -173,6 +173,11 @@ export class ItemService {
   async update(id: string, input: UpdateItemInput, actor: ItemActor, correlationId: string): Promise<ItemSummary> {
     const before = await this.prisma.item.findFirst({ where: { id, companyId: actor.companyId }, select: ITEM_SELECT });
     if (!before) throw new ItemError("ITEM_NOT_FOUND", "Item not found");
+    // A stopped item takes no new documents, so whatever stock it still holds could never be moved out.
+    if (input.isActive === false && before.isActive) {
+      const held = await this.prisma.itemWarehouseStock.count({ where: { companyId: actor.companyId, itemId: id, quantity: { not: 0 } } });
+      if (held > 0) throw new ItemError("STOCK_ON_HAND", "This item still holds stock; move the stock out before stopping it");
+    }
 
     const after = await this.prisma.item.update({
       where: { id },
