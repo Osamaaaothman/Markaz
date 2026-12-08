@@ -53,7 +53,7 @@ import {
   UpdateAssetCategoryDto,
   UpdateAssetInfoDto,
 } from "./dto/fixed-asset-dtos.js";
-import { movementToCsv, movementToPdfHtml, registerToCsv, registerToPdfHtml } from "./exports/fixed-asset-exports.js";
+import { movementToCsv, movementToPdfHtml, reconciliationToCsv, reconciliationToPdfHtml, registerToCsv, registerToPdfHtml } from "./exports/fixed-asset-exports.js";
 
 const date = (value: string): Date => new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
 const todayUtc = (): Date => {
@@ -181,6 +181,16 @@ export class FixedAssetsController {
   @RequirePermission("fixed_asset", "read")
   reconciliation(@CurrentUser() actor: CurrentUserPayload, @Query() query: AsOfQueryDto): Promise<ReconciliationReport> {
     return this.reports.reconciliation(actor.companyId, query.asOf ? date(query.asOf) : todayUtc());
+  }
+
+  @Get("fixed-assets/reports/reconciliation/export")
+  @RequirePermission("fixed_asset", "read")
+  async exportReconciliation(@CurrentUser() actor: CurrentUserPayload, @Query() query: RegisterExportQueryDto, @Res({ passthrough: true }) res: Response): Promise<void> {
+    const lang = query.lang ?? "en";
+    const report = await this.reports.reconciliation(actor.companyId, query.asOf ? date(query.asOf) : todayUtc());
+    if (query.format === "csv") return this.send(res, reconciliationToCsv(report, lang), "text/csv; charset=utf-8", "fixed-asset-reconciliation.csv");
+    const html = await reconciliationToPdfHtml({ report, language: lang, companyName: await this.companyName(actor.companyId, lang) });
+    this.send(res, await this.documents.render(actor.companyId, lang, html), "application/pdf", "fixed-asset-reconciliation.pdf");
   }
 
   // ── Register ────────────────────────────────────────────────────────────────

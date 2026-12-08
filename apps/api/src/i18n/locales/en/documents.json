@@ -485,6 +485,19 @@
       "depreciationOnDisposals": "On disposals",
       "depreciationClosing": "Depreciation, closing",
       "netBookValueClosing": "Net book value"
+    },
+    "reconciliation": {
+      "title": "Fixed asset register against the ledger",
+      "code": "Code",
+      "account": "Account",
+      "balance": "Balance",
+      "register": "Register",
+      "ledger": "Ledger",
+      "difference": "Difference",
+      "COST": "Cost",
+      "ACCUMULATED_DEPRECIATION": "Accumulated depreciation",
+      "agrees": "The register agrees with the ledger.",
+      "differs": "The register does not agree with the ledger."
     }
   },
   "voucherJournal": {

@@ -3404,7 +3404,8 @@
         "depreciationClosing": "Closing",
         "netBookValueOpening": "Opening book value",
         "netBookValueClosing": "Closing book value"
-      }
+      },
+      "viewEntries": "View entries"
     },
     "entry": {
       "account": "Account",

@@ -485,6 +485,19 @@
       "depreciationOnDisposals": "على المستبعد",
       "depreciationClosing": "مجمع الإهلاك آخر المدة",
       "netBookValueClosing": "صافي القيمة الدفترية"
+    },
+    "reconciliation": {
+      "title": "مطابقة سجل الأصول مع دفتر الأستاذ",
+      "code": "الرمز",
+      "account": "الحساب",
+      "balance": "الرصيد",
+      "register": "السجل",
+      "ledger": "الدفاتر",
+      "difference": "الفرق",
+      "COST": "التكلفة",
+      "ACCUMULATED_DEPRECIATION": "مجمع الإهلاك",
+      "agrees": "السجل مطابق للدفاتر.",
+      "differs": "السجل غير مطابق للدفاتر."
     }
   },
   "voucherJournal": {

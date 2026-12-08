@@ -27,7 +27,11 @@ export function AccountStatementPage(): React.JSX.Element {
   // The chart of accounts links here with ?account=<id>, so the statement opens already on that account.
   const [searchParams] = useSearchParams();
   const [accountId, setAccountId] = useState(searchParams.get("account") ?? "");
-  const [range, setRange] = useState<{ from: Date | null; to: Date | null }>({ from: null, to: null });
+  // ?to=YYYY-MM-DD: a report drilling down opens the statement up to its own date.
+  const [range, setRange] = useState<{ from: Date | null; to: Date | null }>(() => {
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get("to") ?? "") ? new Date(`${searchParams.get("to")}T00:00:00`) : null;
+    return { from: null, to };
+  });
 
   // Same default as the income statement: the whole fiscal calendar, adjustable.
   const defaultRange = useMemo(() => {

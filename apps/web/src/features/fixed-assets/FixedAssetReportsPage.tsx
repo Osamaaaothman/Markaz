@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Calendar } from "primereact/calendar";
 import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
@@ -254,6 +254,8 @@ function ReconciliationTab(): React.JSX.Element {
   const asOfIso = toDateOnlyIsoString(asOf);
   const { data, isPending, isError, refetch } = useReconciliationReport(asOfIso);
   const currency = data?.currency ?? "SAR";
+  const handleExport = (format: ExportFormat): Promise<void> =>
+    exportReport("/v1/fixed-assets/reports/reconciliation/export", { format, asOf: asOfIso, lang: i18n.language }, "fixed-asset-reconciliation", format);
 
   // Zero is judged on the decimal string the server sent; nothing is ever parsed into a float.
   const isZero = (value: string): boolean => /^-?0(\.0+)?$/.test(value);
@@ -274,6 +276,7 @@ function ReconciliationTab(): React.JSX.Element {
             dateFormat="yy-mm-dd"
           />
         </div>
+        <ExportButtons onExport={handleExport} />
       </div>
 
       {isPending ? (
@@ -294,7 +297,7 @@ function ReconciliationTab(): React.JSX.Element {
             </div>
           )}
 
-          <DataTable value={[...data.rows]} className="erp-table" stripedRows showGridlines size="small">
+          <DataTable value={[...data.rows]} className="erp-table" stripedRows showGridlines size="small" rowClassName={(r: ReconciliationRow) => (isZero(r.difference) ? "" : "fa-row--difference")}>
             <Column
               header={t("fixedAssets.reports.account")}
               body={(r: ReconciliationRow) => (
@@ -313,6 +316,13 @@ function ReconciliationTab(): React.JSX.Element {
               header={`${t("fixedAssets.reports.difference")} (${currency})`}
               align="right"
               body={(r: ReconciliationRow) => (isZero(r.difference) ? amountCell(r.difference, currency) : <strong>{amountCell(r.difference, currency)}</strong>)}
+            />
+            <Column
+              body={(r: ReconciliationRow) => (
+                <Link className="erp-button-link" to={`/accounting/account-statement?account=${r.accountId}&to=${asOfIso}`}>
+                  {t("fixedAssets.reports.viewEntries")}
+                </Link>
+              )}
             />
           </DataTable>
         </>

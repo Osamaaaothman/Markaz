@@ -1,4 +1,4 @@
-import type { MovementReport, RegisterReport } from "@erp/core";
+import type { MovementReport, ReconciliationReport, RegisterReport } from "@erp/core";
 import { toCsvDocument } from "../../common/csv.util.js";
 import { escapeHtml } from "../../common/html-escape.js";
 import { getDocumentTranslator, type SupportedDocumentLanguage } from "../../i18n/server-i18n.js";
@@ -65,5 +65,34 @@ export async function movementToPdfHtml(params: { readonly report: MovementRepor
     subtitle: t("fixedAssets.period", { from: report.from, to: report.to }),
     bodyHtml,
     extraCss: "@page { size: A4 landscape; margin: 10mm; } .fa { font-size: 7.5pt; } .fa td, .fa th { padding: 2pt 4pt; }",
+  });
+}
+
+export function reconciliationToCsv(report: ReconciliationReport, lang: SupportedDocumentLanguage): string {
+  const rows: string[][] = [["Account code", "Account", "Balance", "Register", "Ledger", "Difference"]];
+  for (const r of report.rows) rows.push([r.accountCode, pick(lang, r.accountName, r.accountNameAr), r.role, r.registerAmount, r.ledgerAmount, r.difference]);
+  return toCsvDocument(rows);
+}
+
+export async function reconciliationToPdfHtml(params: { readonly report: ReconciliationReport; readonly language: SupportedDocumentLanguage; readonly companyName: string }): Promise<string> {
+  const t = await getDocumentTranslator(params.language);
+  const { report, language } = params;
+  const amount = (v: string): string => `<td class="amount">${escapeHtml(formatAmount(v, report.currency))}</td>`;
+  const body = report.rows
+    .map((r) => `<tr><td>${escapeHtml(r.accountCode)}</td><td>${escapeHtml(pick(language, r.accountName, r.accountNameAr))}</td><td>${escapeHtml(t(`fixedAssets.reconciliation.${r.role}`))}</td>${amount(r.registerAmount)}${amount(r.ledgerAmount)}${amount(r.difference)}</tr>`)
+    .join("");
+  const headings = ["code", "account", "balance", "register", "ledger", "difference"];
+  const bodyHtml = `<table class="fa">
+<thead><tr>${headings.map((k, i) => `<th${i > 2 ? ' class="amount"' : ""}>${escapeHtml(t(`fixedAssets.reconciliation.${k}`))}</th>`).join("")}</tr></thead>
+<tbody>${body}</tbody></table>
+<p>${escapeHtml(t(`fixedAssets.reconciliation.${report.isReconciled ? "agrees" : "differs"}`))}</p>`;
+  return renderReportShell({
+    language,
+    documentTitle: t("fixedAssets.reconciliation.title"),
+    companyName: params.companyName,
+    title: t("fixedAssets.reconciliation.title"),
+    subtitle: t("fixedAssets.asOf", { date: report.asOf }),
+    bodyHtml,
+    extraCss: "@page { size: A4 landscape; margin: 12mm; } .fa { font-size: 9pt; } .fa td, .fa th { padding: 3pt 5pt; }",
   });
 }

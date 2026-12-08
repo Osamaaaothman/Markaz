@@ -175,3 +175,4 @@
 .fa-job-log__problem { color: var(--erp-danger, #b3261e); }
 /* A date broken across two lines reads as two values. */
 .fa-nowrap { white-space: nowrap; }
+.fa-row--difference > td { background: #fff4e5 !important; }
