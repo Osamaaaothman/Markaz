@@ -138,6 +138,11 @@ model Company {
   salesInvoiceVoids        SalesInvoiceVoid[]
 
   @@map("companies")
+  bankImportMappings BankImportMapping[]
+  bankStatements BankStatement[]
+  bankStatementLines BankStatementLine[]
+  bankMatches BankMatch[]
+  bankRules BankRule[]
 }
 
 model User {
@@ -428,6 +433,11 @@ model Account {
   @@index([companyId, parentId])
   @@index([companyId, partyId])
   @@map("accounts")
+  bankImportMapping BankImportMapping?
+  bankStatements BankStatement[]
+  bankStatementLines BankStatementLine[]
+  bankMatches BankMatch[]
+  bankRules BankRule[]
 }
 
 // A person, company or employee an account can be kept for (custodian, supplier, customer...).
@@ -599,6 +609,7 @@ model JournalEntryLine {
   @@index([journalEntryId])
   @@index([accountId])
   @@map("journal_entry_lines")
+  bankMatch BankMatch?
 }
 
 // M3: the transactional outbox (docs/06-COMPLIANCE-PACK-RULES.md §4,
@@ -2954,4 +2965,91 @@ model AiUsageDaily {
 
   @@id([companyId, userId, day])
   @@map("ai_usage_daily")
+}
+
+// Bank reconciliation (docs/adr/0006-bank-reconciliation.md). Matching never touches the ledger.
+model BankImportMapping {
+  accountId String   @id @map("account_id")
+  companyId String   @map("company_id")
+  mapping   Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+  company   Company  @relation(fields: [companyId], references: [id])
+  account   Account  @relation(fields: [accountId], references: [id])
+
+  @@map("bank_import_mappings")
+}
+
+model BankStatement {
+  id             String              @id
+  companyId      String              @map("company_id")
+  accountId      String              @map("account_id")
+  fileName       String              @map("file_name")
+  format         String
+  statementDate  DateTime            @map("statement_date") @db.Date
+  openingBalance Decimal?            @map("opening_balance") @db.Decimal(19, 4)
+  closingBalance Decimal?            @map("closing_balance") @db.Decimal(19, 4)
+  importedBy     String              @map("imported_by")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  company        Company             @relation(fields: [companyId], references: [id])
+  account        Account             @relation(fields: [accountId], references: [id])
+  lines          BankStatementLine[]
+
+  @@index([companyId, accountId, statementDate])
+  @@map("bank_statements")
+}
+
+model BankStatementLine {
+  id          String        @id
+  companyId   String        @map("company_id")
+  statementId String        @map("statement_id")
+  accountId   String        @map("account_id")
+  lineDate    DateTime      @map("line_date") @db.Date
+  // Signed: positive is money into the account.
+  amount      Decimal       @db.Decimal(19, 4)
+  description String
+  reference   String?
+  lineHash    String        @map("line_hash")
+  company     Company       @relation(fields: [companyId], references: [id])
+  account     Account       @relation(fields: [accountId], references: [id])
+  statement   BankStatement @relation(fields: [statementId], references: [id])
+  matches     BankMatch[]
+
+  @@unique([accountId, lineHash])
+  @@index([companyId, accountId, lineDate])
+  @@index([statementId])
+  @@map("bank_statement_lines")
+}
+
+model BankMatch {
+  id                 String             @id
+  companyId          String             @map("company_id")
+  accountId          String             @map("account_id")
+  // Null marks a ledger line cleared before statement imports began.
+  statementLineId    String?            @map("statement_line_id")
+  journalEntryLineId String             @unique @map("journal_entry_line_id")
+  createdBy          String             @map("created_by")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  company            Company            @relation(fields: [companyId], references: [id])
+  account            Account            @relation(fields: [accountId], references: [id])
+  statementLine      BankStatementLine? @relation(fields: [statementLineId], references: [id], onDelete: Restrict)
+  journalEntryLine   JournalEntryLine   @relation(fields: [journalEntryLineId], references: [id])
+
+  @@index([companyId, accountId])
+  @@index([statementLineId])
+  @@map("bank_matches")
+}
+
+model BankRule {
+  id               String   @id
+  companyId        String   @map("company_id")
+  contains         String
+  direction        String // IN | OUT
+  counterAccountId String   @map("counter_account_id")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  company          Company  @relation(fields: [companyId], references: [id])
+  counterAccount   Account  @relation(fields: [counterAccountId], references: [id])
+
+  @@index([companyId])
+  @@map("bank_rules")
 }
