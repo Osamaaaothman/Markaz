@@ -19,6 +19,8 @@ export class ControlAccountError extends Error {
 // Recomputes the flag for one company from its mappings, ledger groups and asset categories. Idempotent; call it in the same
 // transaction as any change to one of those three. An account that stops being configured keeps the flag while it has
 // postings, because its balance still belongs to the subledger that created it.
+// Hook for the fixed-assets module: call this inside the transaction that creates or updates an asset category so its
+// accounts are flagged FIXED_ASSETS at once (not wired yet; until then they are flagged at the next sync).
 export async function syncControlAccounts(tx: TransactionClient, companyId: string): Promise<void> {
   await tx.$executeRaw`
     WITH RECURSIVE ledger_tree AS (
