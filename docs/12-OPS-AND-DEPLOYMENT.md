@@ -141,6 +141,9 @@ matters at this product's scale:
   `attachments_data` Docker volume, not in the database: a backup of the database alone loses them. Back up the volume
   in the same job and restore the two together (`docs/attachments.md`). With `cloudinary` the files are in the
   customer's Cloudinary account and the database holds only their metadata.
+- **Add-on connection keys need their encryption key.** `INTEGRATIONS_KEY_ENCRYPTION_KEY` is not in the database
+  dump. Keep it in a separate secret store. If it is lost, stored vendor keys are unreadable and every add-on
+  connection must be entered again; the accounting data is not affected.
 - A backup dump is that one customer's complete financial ledger — access-controlled
   as tightly as their production data, on whichever path holds it.
 

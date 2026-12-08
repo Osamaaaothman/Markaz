@@ -1126,3 +1126,13 @@ Built on these defaults, approved by Osama for implementation:
 
 Known gap: a cash expense line does not record the vendor's VAT number or invoice number, which an input VAT
 claim normally needs.
+
+## Paid add-ons and integrations — 2026-12-08
+
+Scope change: outside integrations are built as paid add-ons on one platform (ADR 0006), ahead of their Tier 3
+slot. Full DECISION NEEDED blocks: `tasks/00-addon-platform/BLOCKERS.md`.
+
+- PENDING: written confirmation of that scope and of the offline Ed25519 licence model.
+- PENDING: where the licence signing private key lives; the production public key list is empty until then.
+- PENDING (B2): add-on packaging and prices.
+- PENDING: central Integration Relay for Salla, Zid and open banking.
