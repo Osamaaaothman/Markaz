@@ -1,3 +1,5 @@
+// Fakes and test doubles implement async ports without awaiting; rejecting must stay asynchronous.
+/* eslint-disable @typescript-eslint/require-await */
 // One fake per port: lets ERP flows be tested without the internet, and runs the same contract
 // suite as the real adapters.
 import type { Money } from "@erp/shared";

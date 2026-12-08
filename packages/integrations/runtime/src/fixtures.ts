@@ -8,6 +8,8 @@ export interface Fixture {
   readonly body: string;
 }
 
+const urlOf = (input: Parameters<typeof fetch>[0]): string => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+
 export function recordingFetch(real: typeof fetch, sink: Fixture[]): typeof fetch {
   return async (input, init) => {
     const response = await real(input, init);
@@ -18,19 +20,19 @@ export function recordingFetch(real: typeof fetch, sink: Fixture[]): typeof fetc
     } catch {
       body = String(redact(text));
     }
-    sink.push({ method: init?.method ?? "GET", url: redactUrl(String(input)), status: response.status, body });
+    sink.push({ method: init?.method ?? "GET", url: redactUrl(urlOf(input)), status: response.status, body });
     return response;
   };
 }
 
 export function replayingFetch(fixtures: readonly Fixture[]): typeof fetch {
   const queue = [...fixtures];
-  return async (input, init) => {
-    const url = redactUrl(String(input));
+  return (input, init) => {
+    const url = redactUrl(urlOf(input));
     const method = init?.method ?? "GET";
     const index = queue.findIndex((fixture) => fixture.method === method && fixture.url === url);
     const [fixture] = index < 0 ? [] : queue.splice(index, 1);
     if (!fixture) throw new Error(`no fixture for ${method} ${url}`);
-    return new Response(fixture.body, { status: fixture.status });
+    return Promise.resolve(new Response(fixture.body, { status: fixture.status }));
   };
 }

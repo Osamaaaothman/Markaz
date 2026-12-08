@@ -1,3 +1,5 @@
+// Fakes and test doubles implement async ports without awaiting; rejecting must stay asynchronous.
+/* eslint-disable @typescript-eslint/require-await */
 // Scripted behaviour shared by the fake adapters. The fake "vendor" signs webhooks with HMAC-SHA256
 // over the raw body (header x-fake-signature) using the connection's webhookSecret.
 import { createHmac, timingSafeEqual } from "node:crypto";

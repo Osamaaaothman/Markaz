@@ -87,3 +87,11 @@ need an accountant-reviewed treatment first.
 - Signed bytes are the base64url payload instead of canonical JSON.
 - One polling tick job selects due connections, instead of one repeatable job per connection.
 - `verifyWebhook`, `parseWebhook` and `poll` sit on a shared inbound interface, not on each port.
+
+## Decisions confirmed by Osama (2026-12-08)
+
+- Integrations are sold as paid add-ons with an offline signed licence.
+- The signing private key is a restricted secret in the Activation Service; a second key id is kept for rotation.
+- One entitlement per capability. A bundle is a sales construct: a licence carrying several entitlement keys. The
+  licence format and the entitlement model are unchanged.
+- A private marketplace app per customer first; the relay is built before any public app-store listing.

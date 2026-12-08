@@ -1,3 +1,5 @@
+// Fakes and test doubles implement async ports without awaiting; rejecting must stay asynchronous.
+/* eslint-disable @typescript-eslint/require-await */
 // The whole add-on journey on a real Postgres: licensed -> connected in sandbox -> webhook and poll ->
 // health -> go live -> blocked without the licence. Only the vendor is fake.
 import { generateKeyPairSync } from "node:crypto";

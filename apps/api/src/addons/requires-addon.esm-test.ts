@@ -1,3 +1,5 @@
+// Fakes and test doubles implement async ports without awaiting; rejecting must stay asynchronous.
+/* eslint-disable @typescript-eslint/require-await */
 // The server-side gate, run in Jest's ESM runtime because Nest is ESM.
 import { Reflector } from "@nestjs/core";
 import type { ExecutionContext } from "@nestjs/common";
@@ -19,6 +21,8 @@ function guardFor(state: string) {
 
 const context = (method: string) =>
   ({
+    // The guard only reads metadata from the method; it is never called unbound.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
     getHandler: () => Controller.prototype.act,
     getClass: () => Controller,
     switchToHttp: () => ({ getRequest: () => ({ method }) }),

@@ -9,11 +9,11 @@ function client(statuses: number[], extra: Partial<HttpClientOptions> = {}, head
   const log = (data: Record<string, unknown>, message: string) => void logged.push(JSON.stringify({ data, message }));
   const http = new HttpClient({
     logger: { info: log, warn: log },
-    fetch: async (url) => {
-      calls.push(String(url));
-      return new Response("{}", { status: statuses.shift() ?? 200, headers });
+    fetch: (url) => {
+      calls.push(url instanceof URL ? url.href : typeof url === "string" ? url : url.url);
+      return Promise.resolve(new Response("{}", { status: statuses.shift() ?? 200, headers }));
     },
-    sleep: async (ms) => void slept.push(ms),
+    sleep: (ms) => Promise.resolve(void slept.push(ms)),
     random: () => 0,
     ...extra,
   });

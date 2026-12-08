@@ -1,3 +1,5 @@
+// Fakes and test doubles implement async ports without awaiting; rejecting must stay asynchronous.
+/* eslint-disable @typescript-eslint/require-await */
 import { FAKE_ADDRESS, FAKE_BUSINESS, FakeAddressDirectory, FakeBusinessRegistry, FakeMessaging, FakePaymentGateway } from "./fakes.js";
 import { FAKE_ADDON_MANIFEST } from "./manifest.js";
 import { runAddressDirectoryContract, runBusinessRegistryContract, runMessagingContract, runPaymentGatewayContract, testContext } from "./suites.js";
