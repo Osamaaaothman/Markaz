@@ -1737,7 +1737,9 @@
       "canvasdark": "Canvas gold",
       "precision": "Precision blue",
       "precisiondark": "Precision blue"
-    }
+    },
+    "dates": "Dates",
+    "showHijri": "Show the Hijri date beside the Gregorian date"
   },
   "created": {
     "title": "Saved successfully",

@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Checkbox } from "primereact/checkbox";
 import { Button } from "primereact/button";
 import {
   DEFAULT_GROUP_ICON,
@@ -11,6 +13,7 @@ import { THEMES, useThemeStore, type ThemeId } from "../../shared/theme/theme-st
 import { DirectionSettings } from "../../shared/theme/DirectionPicker";
 import { usePermissions } from "../../shared/auth/use-permissions";
 import { OrbStylePicker } from "../ai/components/OrbStylePicker";
+import { isHijriShown, setHijriShown } from "../../shared/lib/hijri";
 
 // Preview colours mirror design/themes.css so a card can show its theme without applying it.
 const SWATCHES = {
@@ -48,6 +51,8 @@ export function InterfaceSettingsPage(): React.JSX.Element {
   const setTheme = useThemeStore((state) => state.setTheme);
   const useDirectionPalette = useThemeStore((state) => state.useDirectionPalette);
 
+  const [hijri, setHijri] = useState(isHijriShown);
+
   function move(index: number, direction: -1 | 1): void {
     const target = index + direction;
     if (target < 0 || target >= orderedGroups.length) return;
@@ -67,6 +72,21 @@ export function InterfaceSettingsPage(): React.JSX.Element {
       </div>
 
       <DirectionSettings />
+
+      <section className="erp-card">
+        <h2 className="erp-card__title">{t("interfaceSettings.dates")}</h2>
+        <label htmlFor="showHijri" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Checkbox
+            inputId="showHijri"
+            checked={hijri}
+            onChange={(e) => {
+              setHijriShown(Boolean(e.checked));
+              setHijri(Boolean(e.checked));
+            }}
+          />
+          {t("interfaceSettings.showHijri")}
+        </label>
+      </section>
 
       {can("ai_assistant:use") ? <OrbStylePicker /> : null}
 

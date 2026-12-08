@@ -1,3 +1,5 @@
+import { formatHijri, isHijriShown } from "./hijri";
+
 // docs/04-DATA-MODEL-RULES.md §3, the INPUT side: PrimeReact's Calendar returns a
 // native JS Date representing midnight in the browser's LOCAL timezone. Calling
 // `.toISOString()` on it converts to UTC and silently shifts the calendar date by
@@ -30,7 +32,7 @@ export function formatCalendarDate(isoDateString: string, locale: string): strin
   if (year === undefined || month === undefined || day === undefined) {
     throw new Error(`Not a calendar date string: "${isoDateString}"`);
   }
-  return new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "numeric", day: "numeric" }).format(
-    new Date(Date.UTC(year, month - 1, day)),
-  );
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const gregorian = new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "numeric", day: "numeric" }).format(date);
+  return isHijriShown() ? `${gregorian} (${formatHijri(date, locale)})` : gregorian;
 }

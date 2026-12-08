@@ -2385,3 +2385,12 @@ html body .p-selectbutton.mk-segmented .p-button {
     width: 100%;
   }
 }
+
+.p-calendar[data-hijri] { flex-wrap: wrap; }
+.p-calendar[data-hijri]::after {
+  content: attr(data-hijri);
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
