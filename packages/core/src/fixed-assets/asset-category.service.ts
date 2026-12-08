@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
+import { syncControlAccounts } from "../accounting/control-accounts.js";
 import type { IAuditLogger, TransactionClient } from "../contracts.js";
 import { FixedAssetError, money, type FixedAssetActor } from "./fixed-asset-common.js";
 
@@ -119,6 +120,7 @@ export class AssetCategoryService {
           updatedBy: actor.id,
         },
       });
+      await syncControlAccounts(tx, actor.companyId);
     });
     const created = (await this.get(id, actor.companyId))!;
     await this.audit.log({ actorId: actor.id, action: "fixed_asset_category.created", entityType: "FixedAssetCategory", entityId: id, after: { ...created }, correlationId });
@@ -169,6 +171,7 @@ export class AssetCategoryService {
           version: { increment: 1 },
         },
       });
+      await syncControlAccounts(tx, actor.companyId);
     });
     const after = (await this.get(id, actor.companyId))!;
     await this.audit.log({ actorId: actor.id, action: "fixed_asset_category.updated", entityType: "FixedAssetCategory", entityId: id, before: { ...before }, after: { ...after }, correlationId });

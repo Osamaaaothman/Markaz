@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
+import { syncControlAccounts } from "../accounting/control-accounts.js";
 import type { IAuditLogger, TransactionClient } from "../contracts.js";
 
 // What each amount in an M4 posting means — never an account code or name, that is tenant
@@ -141,10 +142,13 @@ export class AccountMappingService {
       where: { companyId_key: { companyId: actor.companyId, key } },
     });
 
-    await this.prisma.accountMapping.upsert({
-      where: { companyId_key: { companyId: actor.companyId, key } },
-      create: { id: newId(), companyId: actor.companyId, key, accountId, updatedBy: actor.id },
-      update: { accountId, updatedBy: actor.id },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.accountMapping.upsert({
+        where: { companyId_key: { companyId: actor.companyId, key } },
+        create: { id: newId(), companyId: actor.companyId, key, accountId, updatedBy: actor.id },
+        update: { accountId, updatedBy: actor.id },
+      });
+      await syncControlAccounts(tx, actor.companyId);
     });
 
     await this.audit.log({

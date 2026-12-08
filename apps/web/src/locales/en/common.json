@@ -4373,5 +4373,31 @@
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
     }
+  },
+  "controlAccounts": {
+    "badge": "control",
+    "badgeHint": "Owned by a subledger: manual entries are not accepted",
+    "warning": "These accounts are kept by their own documents and do not accept manual entries: {{accounts}}",
+    "overrideReason": "Reason for posting anyway",
+    "overrideHint": "At least 5 characters. The reason is saved with the entry and in the audit log.",
+    "refused": "This entry touches a control account. Use the sales, purchase, inventory or asset document instead.",
+    "sources": {
+      "AR": "Receivables",
+      "AP": "Payables",
+      "INVENTORY": "Inventory",
+      "VAT": "VAT",
+      "FIXED_ASSETS": "Fixed assets"
+    },
+    "report": {
+      "open": "Manual entries on control accounts",
+      "title": "Manual entries on control accounts",
+      "subtitle": "Review these with your accountant. Nothing here is changed automatically.",
+      "empty": "No manual entries on control accounts.",
+      "number": "Entry",
+      "date": "Date",
+      "account": "Account",
+      "source": "Controlled by",
+      "reason": "Override reason"
+    }
   }
 }

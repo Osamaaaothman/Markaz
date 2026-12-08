@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { IAuditLogger } from "../contracts.js";
+import { syncControlAccounts } from "./control-accounts.js";
 import { allocateRef } from "../reference.js";
 
 export interface AccountPartyRef {
@@ -24,6 +25,8 @@ export interface ChartOfAccountEntry {
   readonly partyId: string | null;
   // #RRGGBB, set on top-level accounts only.
   readonly color: string | null;
+  // Set when a subledger owns the account (AR, AP, INVENTORY, VAT, FIXED_ASSETS).
+  readonly controlSource: string | null;
   readonly party: AccountPartyRef | null;
 }
 
@@ -121,6 +124,7 @@ export const CHART_ENTRY_SELECT = {
   parentId: true,
   partyId: true,
   color: true,
+  controlSource: true,
   party: { select: { id: true, name: true, nameAr: true, kind: true } },
 } as const;
 
@@ -170,7 +174,7 @@ export class ChartOfAccountsService {
     const id = newId();
     const account = await this.prisma.$transaction(async (tx) => {
       const ref = await allocateRef(tx, actor.companyId, "account");
-      return tx.account.create({
+      await tx.account.create({
         data: {
           id,
           ref,
@@ -186,8 +190,10 @@ export class ChartOfAccountsService {
           color: input.color ?? null,
           createdBy: actor.id,
         },
-        select: CHART_ENTRY_SELECT,
       });
+      // A new account under a mapped customer or supplier group is a control account from the start.
+      await syncControlAccounts(tx, actor.companyId);
+      return tx.account.findUniqueOrThrow({ where: { id }, select: CHART_ENTRY_SELECT });
     });
 
     await this.audit.log({ actorId: actor.id, action: "account.created", entityType: "Account", entityId: id, after: account, correlationId });
@@ -381,16 +387,19 @@ export class ChartOfAccountsService {
       }
     }
 
-    const after = await this.prisma.account.update({
-      where: { id },
-      data: {
-        parentId: newParentId,
-        // Only a top-level account has a colour; under a parent it takes the branch colour.
-        ...(newParentId !== null ? { color: null } : {}),
-        updatedBy: actor.id,
-        version: { increment: 1 },
-      },
-      select: CHART_ENTRY_SELECT,
+    const after = await this.prisma.$transaction(async (tx) => {
+      await tx.account.update({
+        where: { id },
+        data: {
+          parentId: newParentId,
+          // Only a top-level account has a colour; under a parent it takes the branch colour.
+          ...(newParentId !== null ? { color: null } : {}),
+          updatedBy: actor.id,
+          version: { increment: 1 },
+        },
+      });
+      await syncControlAccounts(tx, actor.companyId);
+      return tx.account.findUniqueOrThrow({ where: { id }, select: CHART_ENTRY_SELECT });
     });
     await this.audit.log({
       actorId: actor.id,

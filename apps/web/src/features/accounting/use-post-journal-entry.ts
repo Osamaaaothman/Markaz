@@ -15,6 +15,7 @@ export interface PostJournalEntryInput {
   readonly postingDate: string;
   readonly currency: string;
   readonly lines: PostJournalEntryLine[];
+  readonly controlOverrideReason?: string;
 }
 
 interface PostingResult {

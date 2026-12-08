@@ -3,7 +3,7 @@ import { DraftBar } from "../documents/DraftBar";
 import { LineField } from "../../shared/ui/LineField";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { KNOWN_CURRENCY_CODES, Money } from "@erp/shared";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { Button } from "primereact/button";
@@ -12,6 +12,8 @@ import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
 import { z } from "zod";
+import { AxiosError } from "axios";
+import { usePermissions } from "../../shared/auth/use-permissions";
 import { localizedName } from "../../shared/lib/localized-name";
 import { useAccounts } from "./use-accounts";
 import { useFiscalPeriods } from "./use-fiscal-periods";
@@ -76,6 +78,8 @@ export function JournalEntryForm({ visible, onHide, onCreated }: JournalEntryFor
   const { t, i18n } = useTranslation();
   const { data: accounts } = useAccounts();
   const { data: fiscalPeriods } = useFiscalPeriods();
+  const { can } = usePermissions();
+  const [overrideReason, setOverrideReason] = useState("");
 
 
   const {
@@ -111,6 +115,7 @@ export function JournalEntryForm({ visible, onHide, onCreated }: JournalEntryFor
     if (visible) {
       reset();
       postEntry.reset();
+      setOverrideReason("");
     }
     // Deliberately keyed on `visible` alone — reset()/postEntry.reset() are
     // stable identities (react-hook-form/TanStack Query), and re-running this
@@ -131,6 +136,11 @@ export function JournalEntryForm({ visible, onHide, onCreated }: JournalEntryFor
     { debit: Money.zero(currency || "SAR"), credit: Money.zero(currency || "SAR") },
   );
 
+  // Accounts owned by a subledger among the chosen lines. The server refuses them unless an override reason is sent.
+  const controlled = (accounts ?? []).filter((a) => a.controlSource && lines.some((l) => l.accountId === a.id));
+  const mayOverride = can("journal_entry:override_control");
+  const postErrorCode = postEntry.error instanceof AxiosError ? (postEntry.error.response?.data as { error?: { code?: string } } | undefined)?.error?.code : undefined;
+
   const submitWithCleanup = (e: React.BaseSyntheticEvent): void => {
     const blankIndexes = watch("lines").reduce<number[]>((acc, l, i) => (isBlankLine(l) ? [...acc, i] : acc), []);
     if (blankIndexes.length > 0) remove(blankIndexes);
@@ -144,6 +154,7 @@ export function JournalEntryForm({ visible, onHide, onCreated }: JournalEntryFor
       entryDate: toDateOnlyIsoString(values.entryDate),
       postingDate: toDateOnlyIsoString(values.postingDate),
       currency: values.currency,
+      ...(controlled.length > 0 && mayOverride && overrideReason.trim().length >= 5 ? { controlOverrideReason: overrideReason.trim() } : {}),
       lines: values.lines.map((line) => ({
         accountId: line.accountId,
         ...(line.debit.trim() ? { debit: line.debit } : {}),
@@ -253,7 +264,7 @@ export function JournalEntryForm({ visible, onHide, onCreated }: JournalEntryFor
                     value={f.value}
                     onChange={(e) => f.onChange(e.value)}
                     options={(accounts ?? []).map((a) => ({
-                      label: `${a.code} — ${localizedName(a, i18n.language)}`,
+                      label: `${a.code} — ${localizedName(a, i18n.language)}${a.controlSource ? ` (${t("controlAccounts.badge")})` : ""}`,
                       value: a.id,
                     }))}
                     filter
@@ -317,7 +328,24 @@ export function JournalEntryForm({ visible, onHide, onCreated }: JournalEntryFor
           <p className="erp-field__error">{t(`validation.${errors.lines.root.message}`)}</p>
         ) : null}
 
-        {postEntry.isError ? <p className="erp-auth-card__error">{t("accounting.journalEntries.postError")}</p> : null}
+        {controlled.length > 0 ? (
+          <div className="erp-field">
+            <p className="erp-field__error">
+              {t("controlAccounts.warning", { accounts: controlled.map((a) => `${a.code} — ${localizedName(a, i18n.language)}`).join(", ") })}
+            </p>
+            {mayOverride ? (
+              <>
+                <label htmlFor="controlOverrideReason">{t("controlAccounts.overrideReason")}</label>
+                <InputText id="controlOverrideReason" value={overrideReason} maxLength={500} onChange={(e) => setOverrideReason(e.target.value)} />
+                <small>{t("controlAccounts.overrideHint")}</small>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {postEntry.isError ? (
+          <p className="erp-auth-card__error">{t(postErrorCode === "CONTROL_ACCOUNT_MANUAL_POSTING" ? "controlAccounts.refused" : "accounting.journalEntries.postError")}</p>
+        ) : null}
 
         <div className="erp-form__actions">
           <Button type="button" label={t("actions.cancel")} outlined onClick={onHide} />

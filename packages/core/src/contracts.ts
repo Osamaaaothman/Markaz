@@ -32,6 +32,8 @@ export interface PostingCommand {
   readonly actorId: string;
   readonly correlationId: string;
   readonly idempotencyKey: string;
+  // Manual entries only: why this one may touch a control account. The caller must have checked the permission.
+  readonly controlOverrideReason?: string;
 }
 
 export interface PostingResult {
@@ -52,6 +54,7 @@ export interface IAccountingEngine {
     reason: string,
     actorId: string,
     correlationId: string,
+    controlOverrideReason?: string,
   ): Promise<PostingResult>;
 }
 

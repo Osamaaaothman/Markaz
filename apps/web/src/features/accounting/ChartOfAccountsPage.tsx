@@ -24,6 +24,7 @@ import { CopyId } from "../../shared/ui/CopyId";
 import { CreatedDialog, type CreatedInfo } from "../../shared/ui/CreatedDialog";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { partyKindIcon } from "../parties/party-kind";
+import { ControlEntriesDialog } from "./ControlEntriesDialog";
 import { inferFromCode, suggestNextCode } from "./account-code";
 import {
   ancestorIds,
@@ -790,6 +791,7 @@ export function ChartOfAccountsPage(): React.JSX.Element {
     [balanceRows],
   );
   const [addVisible, setAddVisible] = useState(false);
+  const [controlVisible, setControlVisible] = useState(false);
   const [editAccount, setEditAccount] = useState<ChartOfAccountEntry | null>(null);
   const [created, setCreated] = useState<CreatedInfo | null>(null);
   // The account being moved and, when it was dropped onto a group, that group.
@@ -911,13 +913,19 @@ export function ChartOfAccountsPage(): React.JSX.Element {
           <h1 className="erp-page__title">{t("accounting.chartOfAccounts.title")}</h1>
           <p className="erp-page__subtitle">{t("accounting.chartOfAccounts.subtitle")}</p>
         </div>
-        <PermissionButton
-          allowed={can("account:create")}
-          label={t("accounting.chartOfAccounts.addAccount")}
-          icon="pi pi-plus"
-          onClick={() => setAddVisible(true)}
-        />
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          {can("journal_entry:read") ? (
+            <Button type="button" outlined icon="pi pi-lock" label={t("controlAccounts.report.open")} onClick={() => setControlVisible(true)} />
+          ) : null}
+          <PermissionButton
+            allowed={can("account:create")}
+            label={t("accounting.chartOfAccounts.addAccount")}
+            icon="pi pi-plus"
+            onClick={() => setAddVisible(true)}
+          />
+        </div>
       </div>
+      <ControlEntriesDialog visible={controlVisible} onHide={() => setControlVisible(false)} />
 
       {data.length === 0 ? (
         <p className="erp-page__empty">{t("status.empty")}</p>
@@ -1081,6 +1089,9 @@ export function ChartOfAccountsPage(): React.JSX.Element {
                     />
                     <span className="coa-name">{localizedName(account, i18n.language)}</span>
                     {account.isActive ? null : <Tag className="coa-stopped-tag" severity="secondary" value={t("accounting.chartOfAccounts.stopped")} />}
+                    {account.controlSource ? (
+                      <Tag className="coa-stopped-tag" severity="warning" icon="pi pi-lock" value={t(`controlAccounts.sources.${account.controlSource}`)} title={t("controlAccounts.badgeHint")} />
+                    ) : null}
                     {account.childCount > 0 ? <span className="coa-count">{account.childCount}</span> : null}
                     {account.party ? (
                       <span className="coa-party" title={t(`parties.kinds.${account.party.kind}`, account.party.kind)}>

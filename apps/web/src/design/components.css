@@ -2385,3 +2385,8 @@ html body .p-selectbutton.mk-segmented .p-button {
     width: 100%;
   }
 }
+
+/* Inside a dialog there is no top bar to stick under: the offset would push the header over the first rows. */
+html body .p-dialog .erp-table .p-datatable-thead > tr > th {
+  position: static;
+}

@@ -56,6 +56,8 @@ balance is zero after each one. This test is the single best defence this system
 - Tree structure with a stable account **code** and a **type**
   (asset / liability / equity / revenue / expense), and a normal balance side.
 - Only leaf accounts are postable.
+- Control accounts (receivables, payables, inventory, VAT, fixed assets) are flagged from the configuration and refuse
+  manual entries; only the owning module posts to them (`accounting/control-accounts.ts`).
 - An account that has postings can be deactivated but **never deleted or retyped**.
   Changing an account's type after it has been posted to corrupts every prior report.
 - Each tenant starts from a **seeded template** and may customise it. The template is

@@ -387,6 +387,8 @@ model Account {
   partyId       String?  @map("party_id")
   // #RRGGBB, chosen for a top-level account only; its whole branch is drawn in this colour.
   color         String?
+  // AR | AP | INVENTORY | VAT | FIXED_ASSETS: owned by a subledger, refuses manual journal lines. Derived, never typed.
+  controlSource String?  @map("control_source")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   createdBy     String?  @map("created_by")
@@ -530,6 +532,8 @@ model JournalEntry {
   correlationId      String   @map("correlation_id")
   idempotencyKey     String   @map("idempotency_key")
   reversalOfEntryId  String?  @map("reversal_of_entry_id")
+  // Why a manual entry was allowed onto a control account.
+  controlOverrideReason String? @map("control_override_reason")
   createdAt          DateTime @default(now()) @map("created_at")
 
   company                 Company                  @relation(fields: [companyId], references: [id])

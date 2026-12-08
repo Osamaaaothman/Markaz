@@ -18,6 +18,7 @@ export * from "./licensing/activation-client.js";
 export * from "./licensing/license-checkin.service.js";
 export * from "./accounting/numbering.service.js";
 export * from "./accounting/accounting-engine.service.js";
+export * from "./accounting/control-accounts.js";
 export * from "./accounting/trial-balance.service.js";
 export * from "./accounting/account-balances.util.js";
 export * from "./accounting/account-balances.service.js";

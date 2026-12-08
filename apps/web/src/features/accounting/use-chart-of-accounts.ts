@@ -24,6 +24,8 @@ export interface ChartOfAccountEntry {
   readonly partyId: string | null;
   // #RRGGBB, set on top-level accounts only.
   readonly color: string | null;
+  // Set when a subledger owns the account; it then refuses manual entries.
+  readonly controlSource: string | null;
   readonly party: AccountPartyRef | null;
 }
 

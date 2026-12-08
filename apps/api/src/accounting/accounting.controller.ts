@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Inject,
@@ -15,7 +16,8 @@ import {
   Res,
 } from "@nestjs/common";
 import type { Response } from "express";
-import type { IAccountingEngine, PostingResult } from "@erp/core";
+import type { IAccountingEngine, IAuditLogger, IPermissionService, PostingResult } from "@erp/core";
+import { AUDIT_LOGGER, PERMISSION_SERVICE } from "../identity/identity.tokens.js";
 import {
   AccountBalancesService,
   BalanceSheetService,
@@ -23,7 +25,10 @@ import {
   CHART_ENTRY_SELECT,
   ChartOfAccountsError,
   ChartOfAccountsService,
+  ControlAccountError,
   IncomeStatementService,
+  listManualControlEntries,
+  type ManualControlEntry,
   TrialBalanceService,
   type AccountBalance,
   type AccountUsageResult,
@@ -76,7 +81,16 @@ export class AccountingController {
     private readonly journalExport: JournalExportService,
     private readonly prisma: PrismaService,
     private readonly chartOfAccounts: ChartOfAccountsService,
+    @Inject(PERMISSION_SERVICE) private readonly permissions: IPermissionService,
+    @Inject(AUDIT_LOGGER) private readonly audit: IAuditLogger,
   ) {}
+
+  // Manual lines already sitting on control accounts, for the accountant to review. Nothing is changed.
+  @Get("control-accounts/manual-entries")
+  @RequirePermission("journal_entry", "read")
+  manualControlEntries(@CurrentUser() actor: CurrentUserPayload): Promise<ManualControlEntry[]> {
+    return listManualControlEntries(this.prisma, actor.companyId);
+  }
 
   // docs/07-API-RULES.md §6: every list endpoint paginates — these are small,
   // bounded reference lists (chart of accounts, fiscal periods for one company),
@@ -86,7 +100,7 @@ export class AccountingController {
   async listAccounts(@CurrentUser() actor: CurrentUserPayload): Promise<AccountSummary[]> {
     const accounts = await this.prisma.account.findMany({
       where: { companyId: actor.companyId, isPostable: true, isActive: true },
-      select: { id: true, code: true, name: true, nameAr: true, type: true, normalBalance: true },
+      select: { id: true, code: true, name: true, nameAr: true, type: true, normalBalance: true, controlSource: true },
       orderBy: { code: "asc" },
     });
     return accounts;
@@ -484,13 +498,15 @@ export class AccountingController {
 
   @Post("journal-entries")
   @RequirePermission("journal_entry", "create")
-  postJournalEntry(
+  async postJournalEntry(
     @Body() dto: PostJournalEntryDto,
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
     @IdempotencyKey() idempotencyKey: string,
   ): Promise<PostingResult> {
-    return this.engine.postEntry({
+    await this.assertMayOverride(actor, dto.controlOverrideReason);
+    const result = await this.mapControlError(this.engine.postEntry({
+      ...(dto.controlOverrideReason !== undefined ? { controlOverrideReason: dto.controlOverrideReason } : {}),
       companyId: actor.companyId,
       fiscalPeriodId: dto.fiscalPeriodId,
       entryDate: new Date(dto.entryDate),
@@ -506,18 +522,50 @@ export class AccountingController {
       actorId: actor.id,
       correlationId,
       idempotencyKey,
-    });
+    }));
+    await this.auditOverride(actor, result.journalEntryId, dto.controlOverrideReason, correlationId);
+    return result;
   }
 
   @Post("journal-entries/:id/reverse")
   @RequirePermission("journal_entry", "reverse")
-  reverseJournalEntry(
+  async reverseJournalEntry(
     @Param("id") id: string,
     @Body() dto: ReverseJournalEntryDto,
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<PostingResult> {
-    return this.engine.reverseEntry(id, dto.reason, actor.id, correlationId);
+    // The engine looks the entry up by id alone, so the company check has to happen here.
+    const own = await this.prisma.journalEntry.findFirst({ where: { id, companyId: actor.companyId }, select: { id: true } });
+    if (!own) throw new NotFoundException("Journal entry not found");
+    await this.assertMayOverride(actor, dto.controlOverrideReason);
+    const result = await this.mapControlError(this.engine.reverseEntry(id, dto.reason, actor.id, correlationId, dto.controlOverrideReason));
+    await this.auditOverride(actor, result.journalEntryId, dto.controlOverrideReason, correlationId);
+    return result;
+  }
+
+  private async assertMayOverride(actor: CurrentUserPayload, reason: string | undefined): Promise<void> {
+    if (reason === undefined) return;
+    if (!(await this.permissions.can(actor.id, "override_control", "journal_entry", actor.companyId))) {
+      throw new ForbiddenException("Posting to a control account needs journal_entry:override_control");
+    }
+  }
+
+  // Recorded only when the entry really did touch a control account (the engine stores the reason only then).
+  private async auditOverride(actor: CurrentUserPayload, entryId: string, reason: string | undefined, correlationId: string): Promise<void> {
+    if (reason === undefined) return;
+    const entry = await this.prisma.journalEntry.findFirst({ where: { id: entryId, companyId: actor.companyId }, select: { controlOverrideReason: true } });
+    if (!entry?.controlOverrideReason) return;
+    await this.audit.log({ actorId: actor.id, action: "journal_entry.control_override", entityType: "JournalEntry", entityId: entryId, after: { reason: entry.controlOverrideReason }, correlationId });
+  }
+
+  private async mapControlError<T>(work: Promise<T>): Promise<T> {
+    try {
+      return await work;
+    } catch (error) {
+      if (error instanceof ControlAccountError) throw new ConflictException({ message: error.message, code: error.code });
+      throw error;
+    }
   }
 
   // Sends the body directly via `res.send()` rather than returning it from the
