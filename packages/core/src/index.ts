@@ -87,3 +87,6 @@ export * from "./master-data/import.service.js";
 export * from "./inventory/replenishment.service.js";
 export * from "./accounting/cost-center.service.js";
 export * from "./fixed-assets/index.js";
+
+// Point of sale (ADR-0006)
+export * from "./pos/index.js";
