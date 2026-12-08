@@ -143,3 +143,17 @@ do not start skipping it.
 Never report a test as passing without having executed it. If you have not run it, say
 "written but not yet executed." If output is truncated, say so. A fabricated green
 result in a financial system is the most damaging thing you can produce.
+
+---
+
+## 9. Test-path drift
+
+A test that builds its data straight in the database proves the code works on data the product can never produce. That
+is how the fixed-assets opening balance shipped broken: the fixture mapped an account that setup never offered.
+
+- **E2E and QA scripts** (`apps/web/e2e/`, `scripts/`, `*.e2e.*`) create everything through the API. No Prisma, no SQL.
+- **Integration specs** create master data (accounts, mappings, parties, items, warehouses, tax codes, cost centres,
+  asset categories, employees) through the Core services. `account_mappings` rows written directly skip control-account
+  flagging and validation.
+- Specs written before this rule are listed in `scripts/test-path-baseline.json`. The numbers may only go down.
+- `npm run test:paths` enforces both, in CI.

@@ -114,3 +114,7 @@ jobs:
       # root package.json "overrides" field rather than waiting on upstream.
       - name: Dependency audit
         run: npm audit --audit-level=high
+
+      # docs/10-TESTING-RULES.md section 9: no new fixtures that bypass the services.
+      - name: Test path drift
+        run: npm run test:paths

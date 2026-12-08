@@ -29,7 +29,8 @@
     "boundaries": "depcruise --config .dependency-cruiser.cjs apps packages",
     "i18n:parity": "node scripts/check-i18n-parity.mjs",
     "prepare": "husky",
-    "postinstall": "npm run generate --workspace=@erp/db"
+    "postinstall": "npm run generate --workspace=@erp/db",
+    "test:paths": "node scripts/check-test-paths.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.6.1",
