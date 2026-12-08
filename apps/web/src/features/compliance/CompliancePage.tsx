@@ -87,7 +87,7 @@ export function CompliancePage(): React.JSX.Element {
 }
 
 function SellerProfileCard({ profile }: { readonly profile: NonNullable<ReturnType<typeof useComplianceOverview>["data"]>["seller"] }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { can } = usePermissions();
   const update = useUpdateSellerProfile();
   const [edit, setEdit] = useState(false);
@@ -104,7 +104,7 @@ function SellerProfileCard({ profile }: { readonly profile: NonNullable<ReturnTy
           {profile.locked ? <Tag value={t("compliance.sellerProfile.locked")} severity="warning" icon="pi pi-lock" /> : null}
           <PermissionButton allowed={can("compliance:manage")} label={t("actions.edit")} icon="pi pi-pencil" text onClick={() => { setForm({ countryCode: profile.countryCode ?? "SA" }); setEdit(true); }} />
         </div>
-        {!profile.complete ? <p className="erp-auth-card__error">{t("compliance.sellerProfile.incomplete", { fields: profile.missing.join(", ") })}</p> : null}
+        {!profile.complete ? <p className="erp-auth-card__error">{t("compliance.sellerProfile.incomplete", { fields: profile.missing.map((field) => t(`compliance.sellerProfile.${field}`)).join(i18n.language === "ar" ? "، " : ", ") })}</p> : null}
         <dl className="erp-detail-grid">
           <dt>{t("compliance.sellerProfile.nameAr")}</dt>
           <dd>{profile.nameAr ?? "—"}</dd>
