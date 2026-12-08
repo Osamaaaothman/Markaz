@@ -732,6 +732,7 @@ model Warehouse {
   purchaseRequests    PurchaseRequest[]
   purchaseOrders      PurchaseOrder[]
   inventoryShortfalls InventoryShortfall[]
+  goodsDeliveryNotes GoodsDeliveryNote[]
 
   @@unique([companyId, code])
   @@unique([companyId, ref])
@@ -1376,6 +1377,8 @@ model QuotationLine {
   netAmount   Decimal @map("net_amount") @db.Decimal(19, 4)
   taxAmount   Decimal @map("tax_amount") @db.Decimal(19, 4)
   lineNumber  Int     @map("line_number")
+  // How much of this line has been turned into sales orders so far.
+  convertedQuantity Decimal @default(0) @map("converted_quantity") @db.Decimal(19, 4)
 
   quotation Quotation @relation(fields: [quotationId], references: [id])
   item      Item?     @relation(fields: [itemId], references: [id], onDelete: Restrict)
@@ -1404,6 +1407,8 @@ model SalesOrder {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   version       Int      @default(1)
+  // The quotation this order came from; one quotation can feed several orders.
+  quotationId   String?  @map("quotation_id")
 
   company       Company             @relation(fields: [companyId], references: [id])
   customer      Party               @relation(fields: [customerId], references: [id], onDelete: Restrict)
@@ -1460,6 +1465,7 @@ model GoodsDeliveryNote {
   driverName    String?  @map("driver_name")
   receiverName  String?  @map("receiver_name")
   notes         String?
+  warehouseId   String?  @map("warehouse_id")
   createdBy     String   @map("created_by")
   correlationId String   @map("correlation_id")
   createdAt     DateTime @default(now()) @map("created_at")
@@ -1468,6 +1474,8 @@ model GoodsDeliveryNote {
   customer   Party                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
   salesOrder SalesOrder              @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
   lines      GoodsDeliveryNoteLine[]
+  warehouse  Warehouse?              @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  salesInvoices SalesInvoice[]
 
   @@unique([companyId, submissionKey])
   @@unique([companyId, number])
@@ -1523,6 +1531,8 @@ model SalesInvoice {
   number             String
   customerId         String    @map("customer_id")
   salesOrderId       String?   @map("sales_order_id")
+  // The delivery note this invoice was raised from, when it was.
+  goodsDeliveryNoteId String?  @map("goods_delivery_note_id")
   // CREDIT_NOTE / DEBIT_NOTE only: the invoice it reduces or bills against.
   originalInvoiceId  String?   @map("original_invoice_id")
   // Full TIMESTAMPTZ: date portion = document date (user-selected); time portion = wall-clock
@@ -1552,6 +1562,7 @@ model SalesInvoice {
   company            Company             @relation(fields: [companyId], references: [id])
   customer           Party               @relation(fields: [customerId], references: [id], onDelete: Restrict)
   salesOrder         SalesOrder?         @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  goodsDeliveryNote  GoodsDeliveryNote?  @relation(fields: [goodsDeliveryNoteId], references: [id], onDelete: Restrict)
   originalInvoice    SalesInvoice?       @relation("CreditNotes", fields: [originalInvoiceId], references: [id], onDelete: Restrict)
   creditNotes        SalesInvoice[]      @relation("CreditNotes")
   journalEntry       JournalEntry        @relation(fields: [journalEntryId], references: [id])

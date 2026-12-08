@@ -29,7 +29,7 @@ try {
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
     let body;
-    const lines = [{ id: 'line1', description: 'Pens', quantity: '600', deliveredQuantity: '0' }, { id: 'line2', description: 'Paper', quantity: '12', deliveredQuantity: '2' }];
+    const lines = [{ id: 'line1', itemId: 'item1', description: 'Pens', quantity: '600', deliveredQuantity: '0' }, { id: 'line2', itemId: null, description: 'Paper', quantity: '12', deliveredQuantity: '2' }];
     await page.route('**/api/**', async route => {
       const req = route.request(), path = new URL(req.url()).pathname.replace(/^\/api/, '');
       if (req.method() === 'POST' && path === '/v1/goods-delivery-notes') {
@@ -38,11 +38,12 @@ try {
       }
       if (req.method() !== 'GET') { errors.push('Unexpected mutation ' + path); return route.abort(); }
       let data;
-      if (path === '/v1/users/me') data = { id: 'qa', companyId: 'qa', email: 'qa@example.test', companyName: 'Sample', companyDefaultCurrency: 'SAR', roles: [], permissions: ['sales_order:read', 'sales_delivery_note:read', 'sales_delivery_note:create'] };
+      if (path === '/v1/users/me') data = { id: 'qa', companyId: 'qa', email: 'qa@example.test', companyName: 'Sample', companyDefaultCurrency: 'SAR', roles: [], permissions: ['sales_order:read', 'sales_delivery_note:read', 'sales_delivery_note:create', 'warehouse:read'] };
       else if (path === '/v1/company/logo') return route.fulfill({ status: 404, json: {} });
       else if (path === '/v1/purchasing/pending-counts') data = {};
       else if (path === '/v1/sales-orders/order') data = { id: 'order', number: 'SO-TEST', status: 'CONFIRMED', customerName: 'Buyer', customerNameAr: 'عميل', lines };
       else if (path === '/v1/sales-orders') data = { data: [], pageInfo: { hasMore: false, nextCursor: null } };
+      else if (path === '/v1/warehouses') data = { data: [{ id: 'wh1', code: 'WH1', name: 'Main', nameAr: 'الرئيسي', isActive: true }], pageInfo: { hasMore: false, nextCursor: null } };
       else if (path === '/v1/goods-delivery-notes') data = { data: [], pageInfo: { hasMore: false, nextCursor: null } };
       else { errors.push('Unexpected read ' + path); return route.fulfill({ status: 404, json: {} }); }
       return route.fulfill({ json: data });
@@ -52,9 +53,14 @@ try {
     const second = page.getByRole('textbox', { name: `${copy.sales.deliveryNotes.deliverNow}: Paper`, exact: true });
     const save = page.getByRole('button', { name: copy.sales.deliveryNotes.post, exact: true });
     assert.equal(await qty.inputValue(), '600');
+    // Goods leave a warehouse: saving waits until one is chosen.
+    assert.equal(await save.isDisabled(), true);
+    await page.locator('.p-dropdown:has(#dnWarehouse)').click();
+    await page.locator('.p-dropdown-item', { hasText: 'WH1' }).click();
     await save.click();
     await page.getByText(copy.sales.errors.generic, { exact: true }).waitFor();
     assert.deepEqual(body.lines, [{ salesOrderLineId: 'line1', quantity: '600' }, { salesOrderLineId: 'line2', quantity: '10' }]);
+    assert.equal(body.warehouseId, 'wh1');
     await qty.fill('50');
     await second.fill('2.5');
     await page.locator('#dnDriver').fill('Driver');

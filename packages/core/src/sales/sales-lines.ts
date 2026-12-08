@@ -20,6 +20,7 @@ export class SalesError extends Error {
       | "ORDER_LINE_NOT_FOUND"
       | "ORDER_LINE_MISMATCH"
       | "OVER_INVOICED"
+      | "OVER_CONVERTED"
       | "CUSTOMER_MISMATCH"
       | "ACCOUNT_NOT_FOUND"
       | "ACCOUNT_NOT_POSTABLE"

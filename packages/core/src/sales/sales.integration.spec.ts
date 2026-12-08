@@ -14,6 +14,7 @@ import { TaxCodeService } from "../purchasing/tax-code.service.js";
 import { QuotationService } from "./quotation.service.js";
 import { SalesInvoiceService } from "./sales-invoice.service.js";
 import { SalesOrderService } from "./sales-order.service.js";
+import { GoodsDeliveryNoteService } from "./goods-delivery-note.service.js";
 import { DocumentTrailService } from "../documents/document-trail.service.js";
 
 // Real PostgreSQL (docs/10-TESTING-RULES.md §1); skipped without DATABASE_URL.
@@ -369,6 +370,59 @@ describeIfDb("Sales (M6, quotation to invoice) — real database", () => {
     expect(entry.debit.toFixed(4)).toBe("10.0000");
   });
 
+
+
+  it("orders part of a quotation and keeps the rest open for a later order", async () => {
+    const quote = await quotations.create(
+      { customerId, quotationDate: today, lines: [{ itemId, quantity: "5", unitPrice: "100", taxCodeId: vat15 }, { description: "Setup", quantity: "1", unitPrice: "50", taxCodeId: vat0 }] },
+      actor,
+      cid(),
+    );
+    const lines = (await quotations.get(companyId, quote.id)).lines;
+    const goods = lines.find((l) => l.itemId === itemId)!;
+    const setup = lines.find((l) => l.itemId === null)!;
+
+    const first = await orders.createFromQuotation(quote.id, today, actor, cid(), [{ quotationLineId: goods.id, quantity: "2" }]);
+    expect((await orders.get(companyId, first.id)).lines).toEqual([expect.objectContaining({ quantity: "2.0000", unitPrice: "100.0000" })]);
+    let after = await quotations.get(companyId, quote.id);
+    expect(after.status).toBe("OPEN");
+    expect(after.lines.find((l) => l.id === goods.id)?.convertedQuantity).toBe("2.0000");
+
+    await expect(orders.createFromQuotation(quote.id, today, actor, cid(), [{ quotationLineId: goods.id, quantity: "4" }])).rejects.toMatchObject({ code: "OVER_CONVERTED" });
+
+    // Without a selection, everything still open is ordered and the quotation closes.
+    const second = await orders.createFromQuotation(quote.id, today, actor, cid());
+    expect((await orders.get(companyId, second.id)).lines.map((l) => l.quantity).sort()).toEqual(["1.0000", "3.0000"]);
+    after = await quotations.get(companyId, quote.id);
+    expect(after.status).toBe("CONVERTED");
+    expect(after.lines.find((l) => l.id === setup.id)?.convertedQuantity).toBe("1.0000");
+    expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: second.id } })).quotationId).toBe(quote.id);
+  });
+
+  it("invoices what a delivery note handed over and links the invoice to the note", async () => {
+    const order = await orders.create({ customerId, orderDate: today, lines: [{ itemId, quantity: "2", unitPrice: "100", taxCodeId: vat15 }] }, actor, cid());
+    const lineId = (await orders.get(companyId, order.id)).lines[0]!.id;
+    const notes = new GoodsDeliveryNoteService(prisma, audit);
+    const note = await notes.create({ salesOrderId: order.id, deliveryDate: today, warehouseId, lines: [{ salesOrderLineId: lineId, quantity: "1" }] }, actor, cid());
+    expect((await notes.getById(note.id, companyId)).warehouseId).toBe(warehouseId);
+
+    const other = await orders.create({ customerId, orderDate: today, lines: [{ itemId, quantity: "1", unitPrice: "100", taxCodeId: vat15 }] }, actor, cid());
+    const otherLine = (await orders.get(companyId, other.id)).lines[0]!.id;
+    await expect(
+      invoices.createInvoice({ customerId, goodsDeliveryNoteId: note.id, invoiceDate: today, lines: [{ itemId, warehouseId, salesOrderLineId: otherLine, quantity: "1", unitPrice: "100", taxCodeId: vat15 }] }, actor, cid(), newId()),
+    ).rejects.toMatchObject({ code: "ORDER_LINE_MISMATCH" });
+
+    const result = await invoices.createInvoice(
+      { customerId, goodsDeliveryNoteId: note.id, invoiceDate: today, lines: [{ itemId, warehouseId, salesOrderLineId: lineId, quantity: "1", unitPrice: "100", taxCodeId: vat15 }] },
+      actor,
+      cid(),
+      newId(),
+    );
+    const detail = await invoices.get(companyId, result.id);
+    expect(detail.goodsDeliveryNote).toEqual({ id: note.id, number: note.number });
+    expect(detail.salesOrder?.id).toBe(order.id);
+    expect(detail.journalEntryId).toBe(result.journalEntryId);
+  });
 
 });
 
