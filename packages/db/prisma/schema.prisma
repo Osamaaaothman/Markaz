@@ -509,6 +509,22 @@ model DocumentNumberSeries {
   @@map("document_number_series")
 }
 
+// How a document type's numbers read; absent means <PREFIX>-<fiscal year>-000001.
+model DocumentNumberFormat {
+  id           String   @id
+  companyId    String   @map("company_id")
+  documentType String   @map("document_type")
+  prefix       String
+  branchCode   String?  @map("branch_code")
+  yearStyle    String   @map("year_style")
+  padding      Int
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  updatedBy    String?  @map("updated_by")
+
+  @@unique([companyId, documentType])
+  @@map("document_number_formats")
+}
+
 // Posted entries are immutable — docs/05-ACCOUNTING-INTEGRITY-RULES.md §2: "A posted
 // journal entry is never updated and never deleted. If you find yourself writing an
 // UPDATE against journal_entries or journal_entry_lines, stop." Corrections are

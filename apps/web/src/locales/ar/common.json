@@ -4456,5 +4456,48 @@
       "source": "تابع لـ",
       "reason": "سبب التجاوز"
     }
+  },
+  "numbering": {
+    "title": "ترقيم المستندات",
+    "hint": "يسري التغيير ابتداءً من الرقم التالي؛ الأرقام الصادرة لا تتغير ويستمر التسلسل دون فجوات. السنة جزء ثابت من الرقم لأن التسلسل يبدأ من جديد كل سنة مالية.",
+    "document": "المستند",
+    "prefix": "البادئة",
+    "branchCode": "رمز الفرع",
+    "year": "السنة",
+    "digits": "عدد الخانات",
+    "preview": "الرقم التالي",
+    "yearStyles": {
+      "FISCAL": "اسم السنة المالية",
+      "YYYY": "أربعة أرقام",
+      "YY": "رقمان"
+    },
+    "prefixInUse": "مستند آخر من النوع نفسه يستخدم هذه البادئة.",
+    "saveFailed": "تعذر حفظ صيغة الترقيم.",
+    "types": {
+      "quotation": "عرض سعر",
+      "sales_order": "أمر بيع",
+      "goods_delivery_note": "إذن تسليم",
+      "sales_invoice_no": "فاتورة مبيعات",
+      "sales_credit_note_no": "إشعار دائن للمبيعات",
+      "sales_debit_note_no": "إشعار مدين للمبيعات",
+      "purchase_request": "طلب شراء",
+      "purchase_order": "أمر شراء",
+      "goods_receipt": "استلام بضاعة",
+      "supplier_invoice_no": "فاتورة مورد",
+      "supplier_debit_note_no": "إشعار مدين للمورد",
+      "stock_issue": "صرف مخزني",
+      "payment_receipt_no": "سند قبض",
+      "payment_out_no": "سند صرف",
+      "cash_expense_no": "مصروف نقدي",
+      "payroll_run_no": "مسير رواتب",
+      "salary_advance_no": "سلفة موظف",
+      "salary_advance_repayment_no": "سداد سلفة",
+      "eosb_settlement_no": "تسوية نهاية الخدمة",
+      "hr_salary_payment_no": "دفع رواتب",
+      "hr_gosi_payment_no": "دفع التأمينات الاجتماعية",
+      "hr_eosb_payment_no": "دفع نهاية الخدمة",
+      "depreciation_run_no": "دورة إهلاك",
+      "fixed_asset_disposal_no": "استبعاد أصل"
+    }
   }
 }

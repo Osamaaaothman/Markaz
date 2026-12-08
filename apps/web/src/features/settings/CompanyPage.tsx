@@ -9,6 +9,7 @@ import { PictureField } from "../attachments/PictureField";
 import { useOwnerAttachments } from "../attachments/use-attachments";
 import { useSetWpsSettings, useWpsSettings } from "../hr/use-hr";
 import { CompanyDetails } from "./CompanyDetails";
+import { NumberFormats } from "./NumberFormats";
 
 // Company settings: the name as the company is registered, and the logo. The logo is printed at the top of
 // invoices and shown in the side bar. Only people with company:update may change it.
@@ -50,6 +51,8 @@ export function CompanyPage(): React.JSX.Element {
       </section>
 
       <WpsSettingsCard canEdit={can("company:update")} />
+
+      <NumberFormats canEdit={can("company:update")} />
     </div>
   );
 }

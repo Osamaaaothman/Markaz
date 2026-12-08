@@ -4456,5 +4456,48 @@
       "source": "Controlled by",
       "reason": "Override reason"
     }
+  },
+  "numbering": {
+    "title": "Document numbering",
+    "hint": "A change applies from the next number onwards; numbers already issued never change and the sequence continues without gaps. The year is always part of the number because the sequence restarts each fiscal year.",
+    "document": "Document",
+    "prefix": "Prefix",
+    "branchCode": "Branch code",
+    "year": "Year",
+    "digits": "Digits",
+    "preview": "Next number",
+    "yearStyles": {
+      "FISCAL": "Fiscal year name",
+      "YYYY": "Four digits",
+      "YY": "Two digits"
+    },
+    "prefixInUse": "Another document of the same kind already uses this prefix.",
+    "saveFailed": "The format could not be saved.",
+    "types": {
+      "quotation": "Quotation",
+      "sales_order": "Sales order",
+      "goods_delivery_note": "Delivery note",
+      "sales_invoice_no": "Sales invoice",
+      "sales_credit_note_no": "Sales credit note",
+      "sales_debit_note_no": "Sales debit note",
+      "purchase_request": "Purchase request",
+      "purchase_order": "Purchase order",
+      "goods_receipt": "Goods receipt",
+      "supplier_invoice_no": "Supplier invoice",
+      "supplier_debit_note_no": "Supplier debit note",
+      "stock_issue": "Stock issue",
+      "payment_receipt_no": "Receipt",
+      "payment_out_no": "Payment",
+      "cash_expense_no": "Cash expense",
+      "payroll_run_no": "Payroll run",
+      "salary_advance_no": "Salary advance",
+      "salary_advance_repayment_no": "Advance repayment",
+      "eosb_settlement_no": "End-of-service settlement",
+      "hr_salary_payment_no": "Salary payment",
+      "hr_gosi_payment_no": "GOSI payment",
+      "hr_eosb_payment_no": "End-of-service payment",
+      "depreciation_run_no": "Depreciation run",
+      "fixed_asset_disposal_no": "Asset disposal"
+    }
   }
 }
