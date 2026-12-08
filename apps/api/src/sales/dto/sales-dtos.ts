@@ -46,7 +46,25 @@ export class CreateQuotationDto {
   lines!: SalesLineDto[];
 }
 
+export class QuotationSelectionDto {
+  @IsString()
+  @IsNotEmpty()
+  quotationLineId!: string;
+
+  @IsString()
+  @Matches(/^\d{1,15}(\.\d{1,4})?$/)
+  quantity!: string;
+}
+
 export class ConvertQuotationDto {
+  // Omitted: everything still open on the quotation.
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => QuotationSelectionDto)
+  lines?: QuotationSelectionDto[];
+
   @IsOptional()
   @IsDateString()
   orderDate?: string;
@@ -94,6 +112,11 @@ export class CreateSalesInvoiceDto {
 
   @IsString()
   customerId!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  goodsDeliveryNoteId?: string;
 
   @IsDateString()
   invoiceDate!: string;
@@ -274,6 +297,11 @@ export class GoodsDeliveryNoteLineDto {
 export class CreateGoodsDeliveryNoteDto {
   @IsString()
   salesOrderId!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  warehouseId?: string;
 
   @IsDateString()
   deliveryDate!: string;

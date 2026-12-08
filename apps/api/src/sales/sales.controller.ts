@@ -33,9 +33,11 @@ import { IdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { CompanyDocumentService } from "../documents/company-document.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../i18n/server-i18n.js";
+import { getDocumentTranslator, SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../i18n/server-i18n.js";
 import { ComplianceAdminService } from "../compliance/compliance-admin.service.js";
 import { SalesInvoicePdfService } from "./sales-invoice-pdf.service.js";
+import { loadVoucherJournal, voucherJournalHtml } from "../payments/exports/voucher-journal.js";
+import { renderReportShell } from "../accounting/exports/report-document.util.js";
 import { quotationToPdfHtml } from "./exports/quotation-export.js";
 import { salesOrderToPdfHtml } from "./exports/sales-order-export.js";
 import { goodsDeliveryNoteToPdfHtml } from "./exports/goods-delivery-note-export.js";
@@ -95,6 +97,7 @@ async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
       switch (error.code) {
         case "NOT_FOUND":
         case "ORDER_NOT_FOUND":
+        case "WAREHOUSE_NOT_FOUND":
           throw new NotFoundException(body);
         case "ORDER_CANCELLED":
         case "OVER_DELIVERY":
@@ -119,6 +122,7 @@ async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
       case "INSUFFICIENT_STOCK":
       case "OVER_RETURN":
       case "OVER_INVOICED":
+      case "OVER_CONVERTED":
       case "CUSTOMER_MISMATCH":
       case "CREDIT_EXCEEDS_INVOICE":
       case "DEBIT_EXCEEDS_INVOICE":
@@ -205,7 +209,7 @@ export class SalesController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<SalesOrderCreated> {
-    return mapSalesErrors(this.orders.createFromQuotation(id, dto.orderDate ? new Date(dto.orderDate) : new Date(), actor, correlationId));
+    return mapSalesErrors(this.orders.createFromQuotation(id, dto.orderDate ? new Date(dto.orderDate) : new Date(), actor, correlationId, dto.lines));
   }
 
   @Post("quotations/:id/reject")
@@ -364,6 +368,7 @@ export class SalesController {
         {
           salesOrderId: dto.salesOrderId,
           deliveryDate: new Date(dto.deliveryDate),
+          ...(dto.warehouseId !== undefined ? { warehouseId: dto.warehouseId } : {}),
           ...(dto.driverName !== undefined ? { driverName: dto.driverName } : {}),
           ...(dto.receiverName !== undefined ? { receiverName: dto.receiverName } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
@@ -423,6 +428,35 @@ export class SalesController {
     res.send(pdf.bytes);
   }
 
+  // The posted entry on its own sheet — never part of the customer's copy of the invoice.
+  @Get("sales-invoices/:id/journal/pdf")
+  @RequirePermission("journal_entry", "read")
+  async invoiceJournalPdf(
+    @Param("id") id: string,
+    @CurrentUser() actor: CurrentUserPayload,
+    @Res({ passthrough: true }) res: Response,
+    @Query("lang") lang?: string,
+  ): Promise<void> {
+    const language: SupportedDocumentLanguage = (SUPPORTED_DOCUMENT_LANGUAGES as readonly string[]).includes(lang ?? "") ? (lang as SupportedDocumentLanguage) : "en";
+    const invoice = await mapSalesErrors(this.invoices.get(actor.companyId, id));
+    const seller = await this.loadSellerContext(actor.companyId, language);
+    const journal = await loadVoucherJournal(this.prisma, actor.companyId, invoice.journalEntryId);
+    const t = await getDocumentTranslator(language);
+    const title = `${t("voucherJournal.title")} ${journal.number}`;
+    const html = renderReportShell({
+      language,
+      documentTitle: title,
+      companyName: seller.companyName,
+      ...(seller.logoDataUri ? { logoDataUri: seller.logoDataUri } : {}),
+      title,
+      subtitle: invoice.number,
+      bodyHtml: voucherJournalHtml(journal, language, t),
+    });
+    res.header("Content-Type", "application/pdf");
+    res.header("Content-Disposition", `attachment; filename="${journal.number}.pdf"`);
+    res.send(await this.documents.render(actor.companyId, language, html));
+  }
+
   @Post("sales-invoices")
   @RequirePermission("sales_invoice", "create")
   createInvoice(
@@ -436,6 +470,7 @@ export class SalesController {
         {
           customerId: dto.customerId,
           invoiceDate: new Date(dto.invoiceDate),
+          ...(dto.goodsDeliveryNoteId !== undefined ? { goodsDeliveryNoteId: dto.goodsDeliveryNoteId } : {}),
           ...(dto.actualDeliveryDate !== undefined ? { actualDeliveryDate: new Date(dto.actualDeliveryDate) } : {}),
           ...(dto.dueDate !== undefined ? { dueDate: new Date(dto.dueDate) } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),

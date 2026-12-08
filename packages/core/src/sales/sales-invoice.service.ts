@@ -62,6 +62,7 @@ export interface SalesInvoiceLineInput extends SalesLineInput {
 
 export interface CreateSalesInvoiceInput {
   readonly customerId: string;
+  readonly goodsDeliveryNoteId?: string | undefined;
   readonly invoiceDate: Date;
   readonly actualDeliveryDate?: Date | undefined;
   readonly dueDate?: Date | undefined;
@@ -142,6 +143,9 @@ export interface SalesInvoiceSummary {
 }
 
 export interface SalesInvoiceDetail extends SalesInvoiceSummary {
+  readonly journalEntryId: string;
+  readonly salesOrder: { readonly id: string; readonly number: string } | null;
+  readonly goodsDeliveryNote: { readonly id: string; readonly number: string } | null;
   readonly stockCostStatus?: "FINAL" | "PROVISIONAL" | "PENDING";
   readonly notes: string | null;
   // Printed on the PDF header, next to the customer's name (docs/08 — never required to
@@ -351,6 +355,16 @@ export class SalesInvoiceService {
         }
       });
 
+      // A delivery note named as the source must belong to the same order the lines come from.
+      if (input.goodsDeliveryNoteId) {
+        const note = await tx.goodsDeliveryNote.findFirst({
+          where: { id: input.goodsDeliveryNoteId, companyId: actor.companyId },
+          select: { salesOrderId: true },
+        });
+        if (!note || !orderLines.some((l) => l.salesOrderId === note.salesOrderId))
+          throw new SalesError("ORDER_LINE_MISMATCH", "The delivery note does not belong to this order");
+      }
+
       // ── stock lines: take the goods out at weighted-average cost ──
       const invoiceId = newId();
       const costByLine = new Map<
@@ -490,6 +504,7 @@ export class SalesInvoiceService {
           number,
           customerId: input.customerId,
           salesOrderId: orderIds.length === 1 ? (orderIds[0] ?? null) : null,
+          goodsDeliveryNoteId: input.goodsDeliveryNoteId ?? null,
           invoiceDate: withCurrentTime(input.invoiceDate),
           actualDeliveryDate: input.actualDeliveryDate ?? null,
           dueDate: input.dueDate ?? input.invoiceDate,
@@ -1353,6 +1368,8 @@ export class SalesInvoiceService {
       where: { id, companyId },
       include: {
         customer: true,
+        salesOrder: { select: { id: true, number: true } },
+        goodsDeliveryNote: { select: { id: true, number: true } },
         voidRecord: { select: { createdAt: true } },
         lines: {
           orderBy: { lineNumber: "asc" },
@@ -1382,6 +1399,9 @@ export class SalesInvoiceService {
         : outstanding.length
           ? "PROVISIONAL"
           : "FINAL",
+      journalEntryId: row.journalEntryId,
+      salesOrder: row.salesOrder,
+      goodsDeliveryNote: row.goodsDeliveryNote,
       notes: row.notes,
       customerVatNumber: row.customer.vatNumber,
       customerPhone: row.customer.phone,

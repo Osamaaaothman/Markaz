@@ -17,6 +17,11 @@ export interface CreateSalesOrderInput {
   readonly lines: readonly SalesLineInput[];
 }
 
+export interface QuotationSelection {
+  readonly quotationLineId: string;
+  readonly quantity: string;
+}
+
 export interface SalesOrderSummary {
   readonly id: string;
   readonly number: string;
@@ -97,21 +102,42 @@ export class SalesOrderService {
     return created;
   }
 
-  // Turns an OPEN quotation into an order with the same lines and prices, and marks it CONVERTED.
-  async createFromQuotation(quotationId: string, orderDate: Date, actor: SalesActor, correlationId: string): Promise<SalesOrderCreated> {
+  // Turns an OPEN quotation, or part of it, into an order at the quoted prices. Without a selection
+  // everything still unconverted is taken. The quotation stays OPEN until nothing remains.
+  async createFromQuotation(quotationId: string, orderDate: Date, actor: SalesActor, correlationId: string, selection?: readonly QuotationSelection[]): Promise<SalesOrderCreated> {
     const created = await this.prisma.$transaction(async (tx) => {
       await lockOpenQuotation(tx, actor.companyId, quotationId);
       const quotation = await tx.quotation.findFirstOrThrow({ where: { id: quotationId, companyId: actor.companyId }, include: { lines: { orderBy: { lineNumber: "asc" } } } });
       await lockCustomer(tx, actor.companyId, quotation.customerId);
+
+      const wanted = new Map<string, Prisma.Decimal>();
+      for (const line of selection ?? quotation.lines.map((l) => ({ quotationLineId: l.id, quantity: l.quantity.minus(l.convertedQuantity).toFixed(4) }))) {
+        const quantity = new Prisma.Decimal(line.quantity);
+        if (quantity.isZero() && !selection) continue;
+        const source = quotation.lines.find((l) => l.id === line.quotationLineId);
+        if (!source) throw new SalesError("ORDER_LINE_NOT_FOUND", "A line does not belong to this quotation");
+        const total = (wanted.get(source.id) ?? new Prisma.Decimal(0)).plus(quantity);
+        if (quantity.lessThanOrEqualTo(0) || total.greaterThan(source.quantity.minus(source.convertedQuantity))) {
+          throw new SalesError("OVER_CONVERTED", "More than the quantity still open on the quotation", source.lineNumber);
+        }
+        wanted.set(source.id, total);
+      }
+      const chosen = quotation.lines.filter((l) => wanted.has(l.id));
+      if (chosen.length === 0) throw new SalesError("ZERO_DOCUMENT", "Choose at least one line");
+
       // Re-price through the same path an order uses, so a tax code that was deactivated since the
       // quote cannot slip through.
       const lines = await resolveSalesLines(
         tx,
         actor.companyId,
-        quotation.lines.map((l) => ({ itemId: l.itemId ?? undefined, description: l.description, quantity: l.quantity.toFixed(4), unitPrice: l.unitPrice.toFixed(4), taxCodeId: l.taxCodeId })),
+        chosen.map((l) => ({ itemId: l.itemId ?? undefined, description: l.description, quantity: wanted.get(l.id)!.toFixed(4), unitPrice: l.unitPrice.toFixed(4), taxCodeId: l.taxCodeId })),
       );
-      const order = await this.insert(tx, actor, correlationId, quotation.customerId, orderDate, quotation.notes, lines);
-      await tx.quotation.update({ where: { id: quotationId }, data: { status: "CONVERTED", salesOrderId: order.id } });
+      const order = await this.insert(tx, actor, correlationId, quotation.customerId, orderDate, quotation.notes, lines, undefined, quotationId);
+      for (const [id, quantity] of wanted) {
+        await tx.quotationLine.update({ where: { id }, data: { convertedQuantity: { increment: quantity } } });
+      }
+      const done = quotation.lines.every((l) => l.convertedQuantity.plus(wanted.get(l.id) ?? 0).greaterThanOrEqualTo(l.quantity));
+      await tx.quotation.update({ where: { id: quotationId }, data: { status: done ? "CONVERTED" : "OPEN", salesOrderId: order.id } });
       return order;
     });
     await this.audit.log({ actorId: actor.id, action: "sales_order.created", entityType: "SalesOrder", entityId: created.id, after: { ...created, quotationId }, correlationId });
@@ -127,6 +153,7 @@ export class SalesOrderService {
     notes: string | null,
     lines: Awaited<ReturnType<typeof resolveSalesLines>>,
     submissionKey?: string,
+    quotationId?: string,
   ): Promise<SalesOrderCreated> {
     const totals = totalsOf(lines);
     const currency = await companyCurrency(tx, actor.companyId);
@@ -137,6 +164,7 @@ export class SalesOrderService {
       data: {
         id,
         submissionKey: submissionKey ?? null,
+        quotationId: quotationId ?? null,
         companyId: actor.companyId,
         number,
         customerId,

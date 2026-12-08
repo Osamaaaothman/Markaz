@@ -45,6 +45,7 @@ export async function goodsDeliveryNoteToPdfHtml(params: {
     [t("deliveryNote.number"), note.number],
     [t("deliveryNote.date"), note.deliveryDate],
     [t("deliveryNote.salesOrder"), note.salesOrderNumber],
+    ...(note.warehouseName ? [[t("deliveryNote.warehouse"), params.language === "ar" && note.warehouseNameAr ? note.warehouseNameAr : note.warehouseName]] : []),
   ]
     .map(([k, v]) => `<tr><th>${escapeHtml(k ?? "")}</th><td>${escapeHtml(v ?? "")}</td></tr>`)
     .join("");

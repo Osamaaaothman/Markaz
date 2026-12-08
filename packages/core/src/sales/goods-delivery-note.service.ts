@@ -19,6 +19,7 @@ export class GoodsDeliveryNoteError extends Error {
       | "LINE_NOT_ON_ORDER"
       | "OVER_DELIVERY"
       | "EMPTY_DELIVERY"
+      | "WAREHOUSE_NOT_FOUND"
       | "NOT_FOUND",
     message: string,
   ) {
@@ -37,6 +38,7 @@ export interface GoodsDeliveryNoteLineInput {
 export interface CreateGoodsDeliveryNoteInput {
   readonly salesOrderId: string;
   readonly deliveryDate: Date;
+  readonly warehouseId?: string | undefined;
   readonly driverName?: string | undefined;
   readonly receiverName?: string | undefined;
   readonly notes?: string | undefined;
@@ -66,6 +68,9 @@ export interface GoodsDeliveryNoteSummary {
   readonly driverName: string | null;
   readonly receiverName: string | null;
   readonly lineCount: number;
+  readonly warehouseId: string | null;
+  readonly warehouseName: string | null;
+  readonly warehouseNameAr: string | null;
 }
 
 export interface GoodsDeliveryNoteDetail extends GoodsDeliveryNoteSummary {
@@ -93,6 +98,7 @@ export interface GoodsDeliveryNoteCreated {
 const DETAIL_INCLUDE = {
   customer: true,
   salesOrder: { select: { number: true } },
+  warehouse: { select: { name: true, nameAr: true } },
   lines: { orderBy: { lineNumber: "asc" as const }, include: { item: { select: { code: true, name: true, nameAr: true } } } },
 } as const;
 
@@ -111,6 +117,9 @@ function toSummary(row: NoteRow): GoodsDeliveryNoteSummary {
     driverName: row.driverName,
     receiverName: row.receiverName,
     lineCount: row.lines.length,
+    warehouseId: row.warehouseId,
+    warehouseName: row.warehouse?.name ?? null,
+    warehouseNameAr: row.warehouse?.nameAr ?? null,
   };
 }
 
@@ -162,6 +171,11 @@ export class GoodsDeliveryNoteService {
       if (order.status === "CANCELLED") throw new GoodsDeliveryNoteError("ORDER_CANCELLED", "Cannot deliver against a cancelled order");
       await lockCustomer(tx, actor.companyId, order.customer_id);
 
+      if (input.warehouseId) {
+        const warehouse = await tx.warehouse.findFirst({ where: { id: input.warehouseId, companyId: actor.companyId, isActive: true }, select: { id: true } });
+        if (!warehouse) throw new GoodsDeliveryNoteError("WAREHOUSE_NOT_FOUND", "Warehouse not found");
+      }
+
       const orderLines = await tx.salesOrderLine.findMany({ where: { salesOrderId: input.salesOrderId } });
       const byId = new Map(orderLines.map((l) => [l.id, l]));
 
@@ -192,6 +206,7 @@ export class GoodsDeliveryNoteService {
           salesOrderId: input.salesOrderId,
           customerId: order.customer_id,
           deliveryDate: input.deliveryDate,
+          warehouseId: input.warehouseId ?? null,
           driverName: blankToNull(input.driverName),
           receiverName: blankToNull(input.receiverName),
           notes: blankToNull(input.notes),

@@ -176,4 +176,12 @@ describeIfDb("Goods delivery note (sales) — real database", () => {
     ).rejects.toMatchObject({ code: "OVER_DELIVERY" });
     await deliveryNotes.create({ salesOrderId: order.id, deliveryDate: today, lines: [{ salesOrderLineId: lineId, quantity: "1" }] }, actor, cid());
   });
+  it("records the warehouse the goods leave, and refuses an unknown one", async () => {
+    const order = await orders.create({ customerId, orderDate: today, lines: [{ itemId, quantity: "1", unitPrice: "100", taxCodeId: vat15 }] }, actor, cid());
+    const lineId = (await orders.get(companyId, order.id)).lines[0]!.id;
+    await expect(deliveryNotes.create({ salesOrderId: order.id, deliveryDate: today, warehouseId: newId(), lines: [{ salesOrderLineId: lineId, quantity: "1" }] }, actor, cid())).rejects.toMatchObject({ code: "WAREHOUSE_NOT_FOUND" });
+    const note = await deliveryNotes.create({ salesOrderId: order.id, deliveryDate: today, warehouseId, lines: [{ salesOrderLineId: lineId, quantity: "1" }] }, actor, cid());
+    expect(await deliveryNotes.getById(note.id, companyId)).toMatchObject({ warehouseId, warehouseName: "Main" });
+  });
+
 });

@@ -41,6 +41,8 @@ export interface SalesLineView {
   readonly taxRate: string;
   readonly netAmount: string;
   readonly taxAmount: string;
+  // Quotations only.
+  readonly convertedQuantity?: string;
   // Sales orders only.
   readonly invoicedQuantity?: string;
   readonly deliveredQuantity?: string;
@@ -197,6 +199,7 @@ export class QuotationService {
         taxRate: l.taxRate.toFixed(4),
         netAmount: l.netAmount.toFixed(4),
         taxAmount: l.taxAmount.toFixed(4),
+        convertedQuantity: l.convertedQuantity.toFixed(4),
       })),
     };
   }

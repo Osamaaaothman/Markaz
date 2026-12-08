@@ -188,21 +188,21 @@ export class DocumentTrailService {
       }
       case "quotation": {
         const row = await p.quotation.findFirst({ where });
-        return row
-          ? result(
-              row,
-              row.quotationDate,
-              row.status,
-              link("sales_order", row.salesOrderId, "downstream"),
-            )
-          : null;
+        if (!row) return null;
+        const orders = await p.salesOrder.findMany({ where: { companyId, quotationId: id }, select: { id: true }, take: 26 });
+        return result(
+          row,
+          row.quotationDate,
+          row.status,
+          orders.length > 0 ? refs("sales_order", orders, "downstream") : link("sales_order", row.salesOrderId, "downstream"),
+        );
       }
       case "sales_order": {
         const row = await p.salesOrder.findFirst({ where });
         if (!row) return null;
         const [quotations, invoices] = await Promise.all([
           p.quotation.findMany({
-            where: { companyId, salesOrderId: id },
+            where: { companyId, OR: [{ salesOrderId: id }, ...(row.quotationId ? [{ id: row.quotationId }] : [])] },
             select: { id: true },
             take: 26,
           }),
