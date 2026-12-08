@@ -21,5 +21,5 @@ Tests: `DATABASE_URL=<erp_app url> npx jest src/pos` (the integration spec runs 
 - Online only; no offline selling or edge signing.
 - Prices are held to 4 decimals and paid at 2; the remainder surfaces in the shift difference (`// REVIEW`).
 - The public receipt rate limit is per API process.
-- No loyalty redemption, gift cards, layaway or returns without a receipt (`tasks/40-pos/BLOCKERS.md`).
+- No loyalty redemption, gift cards or layaway; returns without a receipt are deliberately not supported (`tasks/40-pos/BLOCKERS.md`).
 - Held carts and promotions have no delete screen; promotions are switched off instead.

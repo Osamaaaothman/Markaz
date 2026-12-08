@@ -1,15 +1,5 @@
 # POS — decisions and items needed from Osama
 
-## DECISION NEEDED — NearPay sandbox account and SDK package
-What:     Sandbox credentials and approval to add `@nearpaydev/web-sdk`.
-Why:      The terminal result format is not published; it must be read from a real sandbox. The package is a new dependency.
-How:      Register with NearPay (nearpay.io), ask for sandbox access and a test terminal / pairing code, then confirm the package.
-Options:  A) Integrate NearPay — card sales confirm themselves; needs account, package, certification effort.
-          B) Keep standalone terminals and typed approval codes — works today; typing errors possible.
-          Recommendation: B for the first customers, A once one asks for it.
-Fallback: `CardTerminalPort` and a NearPay adapter exist (`apps/web/src/features/pos/card-terminal.ts`), not wired to the screen.
-Blocking: no
-
 ## DECISION NEEDED — loyalty redemption accounting (POS-16)
 What:     How points are valued and posted when earned and when spent.
 Why:      Points with a money value are a liability / deferred revenue (IFRS 15); guessing misstates revenue.
@@ -29,16 +19,6 @@ Options:  A) Single liability account, VAT at redemption. B) VAT at sale for sin
 Fallback: not built.
 Blocking: yes (POS-17)
 
-## DECISION NEEDED — returns without a receipt (POS-26)
-What:     Whether to allow them, and against what tax document.
-Why:      Every credit note in the sales engine must point to an original invoice (ZATCA requires the reference).
-How:      Confirm with your tax advisor what a shop may issue when the receipt is lost.
-Options:  A) Require finding the original sale (by receipt number or QR) — already works.
-          B) Add a no-receipt flow with manager approval — needs a confirmed tax treatment.
-          Recommendation: A.
-Fallback: A.
-Blocking: yes (POS-26)
-
 ## DECISION NEEDED — accountant review of two postings
 What:     (1) Shift cash differences post to `POS_CASH_OVER_SHORT`. (2) Invoices keep 4 decimals while the customer pays 2; the sub-halala remainder ends up in the shift difference.
 Why:      Marked `// REVIEW:` in the code; not confirmed by an accountant.
@@ -56,6 +36,13 @@ Options:  A) Test now. B) Ship with browser printing only.
           Recommendation: A before the first installation.
 Fallback: browser print works.
 Blocking: no
+
+## Resolved by Osama (2026-12-08)
+
+- **NearPay (POS-11):** option B for now. Standalone terminals with typed approval codes. The port and adapter
+  stay unwired; `@nearpaydev/web-sdk` is not added.
+- **Returns without a receipt (POS-26):** option A. The original sale must be found. Won't build.
+- **Printer and drawer test:** Osama will run it later (still open above).
 
 ## Notes to confirm at go-live (not blockers)
 

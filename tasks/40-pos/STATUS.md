@@ -1,4 +1,4 @@
-# POS status (branch `claude/pos-3a6e09`, not pushed)
+| POS-26 Return without receipt | won't build (2026-12-08) | the original sale must be found || POS-11 NearPay | deferred (2026-12-08) | typed approval codes for now; port and adapter unwired |# POS status (branch `claude/pos-3a6e09`, not pushed)
 
 | Task | State | Note |
 |---|---|---|
