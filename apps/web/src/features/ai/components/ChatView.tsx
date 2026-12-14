@@ -11,6 +11,7 @@ import { useAssistantChat } from "../use-assistant-chat";
 import { AnswerBlocks } from "./AnswerBlocks";
 import { AssistantOrb } from "./AssistantOrb";
 import { ChangeCards } from "./ChangeCards";
+import { groupChanges } from "../change-groups";
 import { Composer } from "./Composer";
 import { RichText } from "./RichText";
 
@@ -55,7 +56,7 @@ function LiveStatus({ steps }: { steps: TimelineStep[] }): React.JSX.Element {
   );
 }
 
-// The tools used for an answer, as small pills; collapsed to a summary once done.
+// Keep the tool log compact once the answer is ready.
 function Steps({ steps, live }: { steps: TimelineStep[]; live: boolean }): React.JSX.Element | null {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -112,7 +113,7 @@ function MessageActions({ m, canRetry, onRetry }: { m: ChatMessage; canRetry: bo
   );
 }
 
-function Message({ m, last, currency, busy, onChoose, onSwitchMode, onAskAnyway, onDecide, onRetry }: { m: ChatMessage; last: boolean; currency: string; busy: boolean; onChoose: (s: string) => void; onSwitchMode: (text?: string) => void; onAskAnyway: (text?: string) => void; onDecide: Parameters<typeof ChangeCards>[0]["onDecide"]; onRetry: () => void }): React.JSX.Element {
+function Message({ m, last, currency, busy, canDecide, onChoose, onSwitchMode, onAskAnyway, onDecide, onRetry }: { m: ChatMessage; last: boolean; currency: string; busy: boolean; canDecide: boolean; onChoose: (s: string) => void; onSwitchMode: (text?: string) => void; onAskAnyway: (text?: string) => void; onDecide: Parameters<typeof ChangeCards>[0]["onDecide"]; onRetry: () => void }): React.JSX.Element | null {
   const { t } = useTranslation();
   const orb = useOrbState();
   if (m.role === "user") {
@@ -137,6 +138,7 @@ function Message({ m, last, currency, busy, onChoose, onSwitchMode, onAskAnyway,
       </div>
     );
   }
+  if (!m.streaming && !m.text && !m.timeline.length && !m.blocks.length && !m.changes.length && !m.errorCode) return null;
   // Only the newest answer is "alive"; older ones rest (or stay red if they failed).
   const state = last ? orb : m.errorCode ? "error" : "idle";
   return (
@@ -149,7 +151,7 @@ function Message({ m, last, currency, busy, onChoose, onSwitchMode, onAskAnyway,
         <Steps steps={m.timeline} live={Boolean(m.streaming)} />
         <AnswerBlocks blocks={m.blocks} currency={currency} onChoose={onChoose} onSwitchMode={last ? onSwitchMode : undefined} onAskAnyway={last ? onAskAnyway : undefined} disabled={busy} />
         {m.text ? <div className={`ai-answer${m.streaming ? " ai-answer--streaming" : ""}`}><RichText text={m.text} /></div> : null}
-        <ChangeCards changes={m.changes} busy={busy} onDecide={onDecide} />
+        {m.changes.length ? <ChangeCards changes={m.changes} busy={busy} canDecide={canDecide} onDecide={onDecide} /> : null}
         {m.streaming && (!m.text || m.timeline.some((x) => x.running)) ? <LiveStatus steps={m.timeline} /> : null}
         {m.errorCode && m.errorCode !== "ABORTED" ? (
           <div className="ai-error">
@@ -220,6 +222,7 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
   const { data: user } = useCurrentUser();
   const me = useAiMe(perms.can("ai_assistant:use"));
   const { messages, busy, mode, setMode, status } = useAiStore();
+  const groups = useMemo(() => groupChanges(messages), [messages]);
   const chat = useAssistantChat();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -290,7 +293,11 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
         ) : (
           <div className="ai-thread">
             {messages.map((m) => (
-              <Message key={m.id} m={m} last={m.id === lastAssistantId} currency={currency} busy={busy} onChoose={chat.send} onSwitchMode={(text) => chat.switchAndSend(text ?? lastUser?.text ?? "")} onAskAnyway={(text) => chat.send(text ?? lastUser?.text ?? "", { force: true })} onDecide={chat.decide} onRetry={() => { if (lastUser?.text) chat.send(lastUser.text); }} />
+              <Message key={m.id} m={m.changes.length ? { ...m, changes: groups.get(m.id) ?? [] } : m} last={m.id === lastAssistantId}
+                currency={currency} busy={busy} canDecide={allowed.review} onChoose={chat.send}
+                onSwitchMode={(text) => chat.switchAndSend(text ?? lastUser?.text ?? "")}
+                onAskAnyway={(text) => chat.send(text ?? lastUser?.text ?? "", { force: true })}
+                onDecide={chat.decide} onRetry={() => { if (lastUser?.text) chat.send(lastUser.text); }} />
             ))}
           </div>
         )}

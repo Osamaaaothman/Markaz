@@ -126,6 +126,7 @@ export type ChatEvent =
   | { type: "proposed"; item: { id: string; tool: string; args: Record<string, unknown>; preview: ChangePreview; risk: "low" | "high"; dependsOn: string[] } }
   | { type: "executed"; item: { id: string; tool: string; args: Record<string, unknown>; result: { data: Record<string, unknown>; link?: { label: string; path: string } } } }
   | { type: "outcome"; outcome: { key: string; status: "EXECUTED" | "REJECTED" | "SKIPPED" | "FAILED"; link?: { label: string; path: string } | null; errorCode?: string } }
+  | { type: "preview_updated"; key: string; preview: ChangePreview }
   | { type: "step_limit" }
   | { type: "compacted"; compactions: number }
   | { type: "done"; messageId: string; status: "IDLE" | "AWAITING_APPROVAL"; usage: { input: number; output: number } }
@@ -265,8 +266,14 @@ export async function fetchItemForm(conversationId: string, key: string): Promis
   return (await apiClient.get<{ schema: FormSchema; args: Record<string, unknown> }>(`/v1/ai/conversations/${conversationId}/items/${key}/form`)).data;
 }
 
-export async function reviseItem(conversationId: string, key: string, args: Record<string, unknown>, locale: string): Promise<{ args: Record<string, unknown>; preview: ChangePreview }> {
-  return (await apiClient.put<{ args: Record<string, unknown>; preview: ChangePreview }>(`/v1/ai/conversations/${conversationId}/items/${key}`, { args, locale: locale === "ar" ? "ar" : "en" })).data;
+interface RevisedItem {
+  args: Record<string, unknown>;
+  preview: ChangePreview;
+  dependsOn?: string[];
+}
+
+export async function reviseItem(conversationId: string, key: string, args: Record<string, unknown>, locale: string): Promise<RevisedItem> {
+  return (await apiClient.put<RevisedItem>(`/v1/ai/conversations/${conversationId}/items/${key}`, { args, locale: locale === "ar" ? "ar" : "en" })).data;
 }
 
 // Personal tokens for the read-only MCP endpoint. `token` exists only in the create response.

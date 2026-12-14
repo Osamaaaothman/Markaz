@@ -49,6 +49,7 @@ function toHttp(error: unknown): unknown {
       case "CONVERSATION_NOT_FOUND":
       case "CHANGE_NOT_FOUND": return new NotFoundException(body);
       case "NOTHING_TO_DECIDE":
+      case "DEPENDENCY_PENDING":
       case "TURN_RUNNING":
       case "VERSION_CONFLICT": return new ConflictException(body);
       case "LIMIT_REACHED":

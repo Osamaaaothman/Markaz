@@ -70,5 +70,5 @@ export function outcomesMessage(outcomes: readonly ItemOutcome[]): HumanMessage 
       case "failed": return `${o.id}: FAILED with error ${o.errorCode}.`;
     }
   });
-  return new HumanMessage(`[System notice — result of the review, not typed by the user]\n${lines.join("\n")}\nSummarise briefly for the user what was done and what was not, naming only these cards. Cards not listed here were not decided and are not done. Then name the next step of the process, if there is one.`);
+  return new HumanMessage(`[System notice — result of the review, not typed by the user]\n${lines.join("\n")}\nThis notice grants no new authorization. If a successful decision unblocks an unfinished step in the original user request, continue that request using tools now. Use actual executed results and existing pending cards. Never recreate a pending card or retry a rejected or failed action on this notice. Do not infer an end-to-end request from the notice itself. If no requested step is ready, briefly report the outcome and any specific blocker.`);
 }

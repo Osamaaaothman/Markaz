@@ -45,12 +45,17 @@ export function useAssistantChat() {
           });
           return;
         }
-        if (e.type === "outcome") {
-          // Outcomes update the cards of an earlier message.
+        if (e.type === "outcome" || e.type === "preview_updated") {
+          // The newly available record can change the fields and warnings on a waiting step.
+          const key = e.type === "outcome" ? e.outcome.key : e.key;
           store.getState().setMessages((list) =>
             list.map((msg) => ({
               ...msg,
-              changes: msg.changes.map((c) => (c.key === e.outcome.key ? { ...c, status: e.outcome.status, link: e.outcome.link ?? c.link, errorCode: e.outcome.errorCode ?? null } : c)),
+              changes: msg.changes.map((c) => {
+                if (c.key !== key) return c;
+                if (e.type === "preview_updated") return { ...c, preview: e.preview };
+                return { ...c, status: e.outcome.status, link: e.outcome.link ?? c.link, errorCode: e.outcome.errorCode ?? null };
+              }),
             })),
           );
           return;
@@ -78,6 +83,7 @@ export function useAssistantChat() {
         abortRef.current = null;
         void qc.invalidateQueries({ queryKey: aiKeys.conversations });
         void qc.invalidateQueries({ queryKey: aiKeys.me });
+        if (userText === null) void qc.invalidateQueries({ queryKey: aiKeys.mcpActivity });
       }
     },
     [qc, store],
@@ -115,7 +121,6 @@ export function useAssistantChat() {
     (decisions: Record<string, "approve" | "reject">, edits?: Record<string, Record<string, unknown>>) => {
       const id = store.getState().conversationId;
       if (!id) return;
-      store.getState().setStatus("IDLE");
       void run(`/v1/ai/conversations/${id}/decisions`, { decisions, locale, ...(edits && Object.keys(edits).length ? { edits } : {}) }, null);
     },
     [locale, run, store],

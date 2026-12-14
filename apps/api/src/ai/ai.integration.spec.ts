@@ -158,6 +158,34 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     await expect(chat.reviseItem(owner, id, "c1", { name: "Later" }, "en")).rejects.toThrow(AiChatError);
   });
 
+  it("resumes the user's request after approval and can prepare another decision without a new message", async () => {
+    const goal = "Set up both Journey QA records from start to finish: supplier first, then customer.";
+    script = [
+      { toolCalls: [{ name: "parties_createSupplier", args: { name: "Journey QA Supplier" } }] },
+      { text: "Approve the supplier to proceed." },
+    ];
+    const first = await run((emit) => chat.send(owner, { text: goal, mode: "review", locale: "en" }, emit));
+    const id = conversationOf(first);
+    script = [
+      { toolCalls: [{ name: "parties_createCustomer", args: { name: "Journey QA Customer" } }] },
+      { text: "The supplier is saved. The customer is ready for review." },
+    ];
+    const second = await run((emit) => chat.decide(owner, { conversationId: id, decisions: { c1: "approve" }, locale: "en" }, emit));
+    const approvalHistory = lastModel?.seen[0]?.map((message) => typeof message.content === "string" ? message.content : JSON.stringify(message.content)).join("\n");
+    expect(approvalHistory).toContain(goal);
+    expect(approvalHistory).toContain("continue that request using tools now");
+    expect(approvalHistory).toContain("c1: EXECUTED");
+    expect(second).toContainEqual(expect.objectContaining({ type: "done", status: "AWAITING_APPROVAL" }));
+    const items = await db.aiChangeItem.findMany({ where: { conversationId: id }, orderBy: { itemKey: "asc" } });
+    expect(items.map(({ itemKey, status }) => [itemKey, status])).toEqual([["c1", "EXECUTED"], ["c2", "PROPOSED"]]);
+    expect(await db.party.count({ where: { companyId, name: "Journey QA Customer" } })).toBe(0);
+
+    script = [{ text: "Both records are saved." }];
+    const final = await run((emit) => chat.decide(owner, { conversationId: id, decisions: { c2: "approve" }, locale: "en" }, emit));
+    expect(final).toContainEqual(expect.objectContaining({ type: "done", status: "IDLE" }));
+    expect(await db.party.count({ where: { companyId, name: { in: ["Journey QA Supplier", "Journey QA Customer"] } } })).toBe(2);
+  });
+
   it("deciding one message's cards leaves another message's waiting cards open", async () => {
     script = [{ toolCalls: [{ name: "parties_createCustomer", args: { name: "QA First Card" } }] }, { text: "Ready." }];
     const id = conversationOf(await run((emit) => chat.send(owner, { text: "first", mode: "review", locale: "en" }, emit)));
@@ -169,6 +197,77 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     expect(decided).toContainEqual(expect.objectContaining({ type: "done", status: "AWAITING_APPROVAL" }));
     const rows = await db.aiChangeItem.findMany({ where: { conversationId: id }, orderBy: { itemKey: "asc" }, select: { itemKey: true, status: true } });
     expect(rows).toEqual([{ itemKey: "c1", status: "PROPOSED" }, { itemKey: "c2", status: "REJECTED" }]);
+  });
+
+  it("rejects a request across messages without calling the model or touching committed and unrelated work", async () => {
+    script = [{ toolCalls: [{ name: "parties_createCustomer", args: { name: "QA Other Request" } }] }, { text: "Ready." }];
+    const id = conversationOf(await run((emit) => chat.send(owner, { text: "separate request", mode: "review", locale: "en" }, emit)));
+    script = [{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "QA Already Approved" } },
+      { name: "parties_createCustomer", args: { name: "QA First Pending" } },
+    ] }, { text: "Ready." }];
+    await run((emit) => chat.send(owner, { conversationId: id, text: "set up these records", mode: "review", locale: "en" }, emit));
+    script = [{ toolCalls: [
+      { name: "parties_createCustomer", args: { name: "QA Second Pending", nameAr: "$ref:c3.name" } },
+      { name: "parties_createCustomer", args: { name: "QA Dependent", nameAr: "$ref:c4.name" } },
+      { name: "parties_createCustomer", args: { name: "QA Nested Dependent", nameAr: "$ref:c5.name" } },
+    ] }, { text: "Ready." }];
+    await run((emit) => chat.decide(owner, { conversationId: id, decisions: { c2: "approve" }, locale: "en" }, emit));
+
+    const before = lastModel;
+    const usage = await chat.monthUsage(companyId, owner.id);
+    // Include a stale key and submit the remaining keys in reverse order, as a second tab could.
+    const input = { conversationId: id, decisions: { c4: "reject", c3: "reject", c2: "reject" }, locale: "en" } as const;
+    await expect(chat.decide(other, input, () => undefined)).rejects.toThrow("CONVERSATION_NOT_FOUND");
+    const events = await run((emit) => chat.decide(owner, input, emit));
+    expect(events.filter((e) => e.type === "outcome").map((e) => e.outcome)).toEqual([
+      { key: "c3", status: "REJECTED" }, { key: "c4", status: "REJECTED" },
+      { key: "c5", status: "SKIPPED" }, { key: "c6", status: "SKIPPED" },
+    ]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "done", status: "AWAITING_APPROVAL", usage: { input: 0, output: 0 } }));
+    expect(lastModel).toBe(before);
+    expect(await chat.monthUsage(companyId, owner.id)).toEqual(usage);
+    const detail = await chat.get(owner, id);
+    expect(detail.messages.flatMap((m) => m.changes.map((c) => c.status))).toEqual(["PROPOSED", "EXECUTED", "REJECTED", "REJECTED", "SKIPPED", "SKIPPED"]);
+    expect(events).toContainEqual({ type: "token", text: detail.messages.at(-1)?.text });
+    expect(await db.party.count({ where: { companyId, name: "QA Already Approved" } })).toBe(1);
+    const rejected = await db.aiChangeItem.findMany({ where: { conversationId: id, status: "REJECTED" }, select: { id: true } });
+    expect(await db.auditLog.count({ where: { action: "ai_change.rejected", entityId: { in: rejected.map((r) => r.id) } } })).toBe(2);
+    await expect(chat.decide(owner, input, () => undefined)).rejects.toThrow("NOTHING_TO_DECIDE");
+    expect((await chat.get(owner, id)).conversation.status).toBe("AWAITING_APPROVAL");
+  });
+
+  it("uses edited dependencies in the notification dialog and skips only cards still blocked by rejection", async () => {
+    script = [{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "QA Edit Prerequisite" } },
+      { name: "parties_createCustomer", args: { name: "QA Edited", nameAr: "$ref:c1.name" } },
+      { name: "parties_createCustomer", args: { name: "QA Unedited", nameAr: "$ref:c1.name" } },
+    ] }, { text: "Ready." }];
+    const id = conversationOf(await run((emit) => chat.send(owner, { text: "set up these records", mode: "review", locale: "en" }, emit)));
+    const revision = await chat.reviseItem(owner, id, "c2", { name: "QA Edited", nameAr: "مستقل" }, "ar");
+    expect(revision.dependsOn).toEqual([]);
+    await expect(chat.reviseItem(owner, id, "c2", { name: "QA Edited", nameAr: "$ref:c1.name" }, "en")).rejects.toThrow("INVALID_ARGUMENTS");
+    await expect(chat.decideOne(owner, { conversationId: id, key: "c1", decision: "reject", locale: "en" })).resolves.toMatchObject({ status: "REJECTED" });
+    const detail = await chat.get(owner, id);
+    expect(detail.messages.flatMap((m) => m.changes.map((c) => [c.status, c.dependsOn]))).toEqual([["REJECTED", []], ["PROPOSED", []], ["SKIPPED", ["c1"]]]);
+    await expect(chat.decideOne(owner, { conversationId: id, key: "c2", decision: "approve", locale: "en" })).resolves.toMatchObject({ status: "EXECUTED" });
+    expect((await chat.get(owner, id)).conversation.status).toBe("IDLE");
+  });
+
+  it("emits skipped outcomes for pending descendants when a prerequisite fails its permission check", async () => {
+    script = [{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "QA Failed Prerequisite" } },
+      { name: "parties_createCustomer", args: { name: "QA Blocked", nameAr: "$ref:c1.name" } },
+      { name: "parties_createCustomer", args: { name: "QA Also Blocked", nameAr: "$ref:c2.name" } },
+    ] }, { text: "Ready." }];
+    const id = conversationOf(await run((emit) => chat.send(owner, { text: "set up these records", mode: "review", locale: "en" }, emit)));
+    denied.add(`${owner.id}:party:create`);
+    script = [{ text: "Permission denied." }];
+    const events = await run((emit) => chat.decide(owner, { conversationId: id, decisions: { c1: "approve" }, locale: "en" }, emit));
+    expect(events.filter((e) => e.type === "outcome").map((e) => e.outcome)).toEqual([
+      { key: "c1", status: "FAILED", errorCode: "FORBIDDEN" }, { key: "c2", status: "SKIPPED" }, { key: "c3", status: "SKIPPED" },
+    ]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "done", status: "IDLE" }));
   });
 
   it("the model withdraws a waiting card it replaces with a corrected one", async () => {
@@ -216,6 +315,16 @@ process.env["AI_FALLBACK_MODELS"] = "none";
 
   it("auto mode is refused while the company switch is off", async () => {
     await expect(chat.send(owner, { text: "create", mode: "auto", locale: "en" }, () => undefined)).rejects.toThrow("AUTO_MODE_OFF");
+  });
+
+  it("reopens an automatic chat change with the same preview shape as the live card", async () => {
+    const autoSettings = new AiSettingsService(db, audit);
+    autoSettings.resolve = async (id) => ({ ...await settings.resolve(id), autoModeEnabled: true });
+    script = [{ toolCalls: [{ name: "parties_createCustomer", args: { name: "QA Automatic Customer" } }] }, { text: "Done." }];
+    const automatic = new AiChatService(db, permissions, audit, autoSettings, tools, () => Promise.resolve(new ScriptedChatModel(script)));
+    const id = conversationOf(await run((emit) => automatic.send(owner, { text: "add customer", mode: "auto", locale: "en" }, emit)));
+    const saved = (await automatic.get(owner, id)).messages.flatMap((m) => m.changes);
+    expect(saved[0]).toMatchObject({ auto: true, status: "EXECUTED", preview: { titleKey: "ai.tool.parties_createCustomer", entity: "", fields: [] } });
   });
 
   it("a write the user may not do is never proposed", async () => {
@@ -399,18 +508,45 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     expect(await db.party.count({ where: { companyId, name: "QA Partial Supplier" } })).toBe(1);
   });
 
+  it("refreshes previews only when every parent has executed and leaves invalid references editable", async () => {
+    script = [{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "QA Preview Supplier" } },
+      { name: "parties_createSupplier", args: { name: "QA Preview Supplier Two" } },
+      { name: "parties_createCustomer", args: { name: "QA Invalid Link", nameAr: "$ref:c1.missing" } },
+      { name: "parties_createCustomer", args: { name: "QA Two Links", nameAr: "$ref:c1.name", phone: "$ref:c2.name" } },
+      { name: "parties_createCustomer", args: { name: "QA Invalid Email", email: "$ref:c1.name" } },
+    ] }, { text: "Ready." }];
+    const id = conversationOf(await run((emit) => chat.send(owner, { text: "set up the records", mode: "review", locale: "en" }, emit)));
+    script = [{ text: "First saved." }];
+    const events = await run((emit) => chat.decide(owner, { conversationId: id, decisions: { c1: "approve" }, locale: "en" }, emit));
+    expect(events).toContainEqual(expect.objectContaining({ type: "done", status: "AWAITING_APPROVAL" }));
+    expect(events.filter((e) => e.type === "preview_updated").map((e) => [e.key, e.preview.warningKeys])).toEqual([
+      ["c3", ["ai.error.INVALID_ARGUMENTS"]], ["c5", ["ai.error.INVALID_ARGUMENTS"]],
+    ]);
+    await expect(chat.reviseItem(owner, id, "c3", { name: "QA Invalid Link", nameAr: "مستقل" }, "en")).resolves.toMatchObject({ dependsOn: [] });
+    await chat.decideOne(owner, { conversationId: id, key: "c2", decision: "approve", locale: "en" });
+    const saved = (await chat.get(owner, id)).messages.flatMap((m) => m.changes);
+    expect(saved.find((c) => c.key === "c4")?.preview.fields.map((f) => f.value)).toEqual(["QA Two Links", "QA Preview Supplier", "QA Preview Supplier Two"]);
+    expect(saved.find((c) => c.key === "c5")).toMatchObject({ status: "PROPOSED", preview: { warningKeys: ["ai.error.INVALID_ARGUMENTS"] } });
+  });
+
   it("an MCP review token turns a write into a waiting card the user approves in the app", async () => {
     const token = { id: newId(), name: "Claude Desktop", scope: "review" as const };
     await db.aiAccessToken.create({ data: { id: token.id, companyId, userId: owner.id, name: token.name, scope: "review", tokenHash: newId(), tokenPrefix: "mkz_mcp_test" } });
     const r = await chat.externalWrite(owner, token, "parties_createSupplier", { name: "MCP Supplier" });
     expect(r.status).toBe("PROPOSED");
+    await expect(chat.externalActionStatus(owner, token.id, r.id)).resolves.toMatchObject({ status: "PROPOSED", result: null });
+    await expect(chat.externalActionStatus(other, token.id, r.id)).rejects.toThrow("CHANGE_NOT_FOUND");
     expect(await db.party.count({ where: { companyId, name: "MCP Supplier" } })).toBe(0);
     const conv = await db.aiConversation.findUniqueOrThrow({ where: { id: r.conversationId } });
     expect(conv.title).toBe("MCP · Claude Desktop");
     expect(conv.status).toBe("AWAITING_APPROVAL");
     // The next write lands in the same conversation with the next card number.
-    const r2 = await chat.externalWrite(owner, token, "parties_createCustomer", { name: "MCP Customer" });
+    const r2 = await chat.externalWrite(owner, token, "parties_createCustomer", { name: "MCP Customer", nameAr: "$ref:c1.name" });
     expect([r2.conversationId, r2.id]).toEqual([r.conversationId, "c2"]);
+    await expect(chat.decideOne(owner, { conversationId: r.conversationId, key: r2.id, decision: "approve", locale: "en" })).rejects.toThrow("DEPENDENCY_PENDING");
+    await expect(run((emit) => chat.decide(owner, { conversationId: r.conversationId, decisions: { [r2.id]: "approve" }, locale: "en" }, emit))).rejects.toThrow("DEPENDENCY_PENDING");
+    await expect(chat.externalActionStatus(owner, token.id, r2.id)).resolves.toMatchObject({ status: "PROPOSED", dependsOn: [r.id] });
     // The notification bell sees both, newest first; another user sees none of them.
     const activity = await chat.mcpActivity(owner);
     expect(activity.slice(0, 2).map((x) => [x.key, x.status, x.tokenName])).toEqual([["c2", "PROPOSED", "Claude Desktop"], ["c1", "PROPOSED", "Claude Desktop"]]);
@@ -419,17 +555,29 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     script = [{ text: "Done." }];
     const decided = await run((emit) => chat.decide(owner, { conversationId: r.conversationId, decisions: { [r.id]: "approve" }, locale: "en" }, emit));
     expect(decided.some((e) => e.type === "outcome")).toBe(true);
+    const update = decided.find((e) => e.type === "preview_updated");
+    expect(update?.key).toBe(r2.id);
+    expect(update?.preview.fields).toContainEqual({ labelKey: "ai.col.nameAr", value: "MCP Supplier" });
+    const reloaded = (await chat.get(owner, r.conversationId)).messages.flatMap((m) => m.changes).find((c) => c.key === r2.id);
+    expect(reloaded?.preview).toEqual(update?.preview);
+    const edited = await chat.reviseItem(owner, r.conversationId, r2.id, { name: "MCP Customer", nameAr: "$ref:c1.name", phone: "123" }, "en");
+    expect(edited).toMatchObject({ args: { nameAr: "$ref:c1.name" }, dependsOn: [r.id] });
+    expect((await chat.itemForm(owner, r.conversationId, r2.id)).args).toMatchObject({ nameAr: "$ref:c1.name" });
     expect(await db.party.count({ where: { companyId, name: "MCP Supplier" } })).toBe(1);
     await expect(chat.externalWrite(owner, token, "parties_createSupplier", { name: "" })).rejects.toThrow(AiChatError);
 
     // The notification dialog decides one card on its own, with no model reply; a second click is refused.
     const one = await chat.decideOne(owner, { conversationId: r.conversationId, key: r2.id, decision: "approve", locale: "en" });
     expect(one.status).toBe("EXECUTED");
+    const confirmed = await chat.externalActionStatus(owner, token.id, r2.id);
+    expect(confirmed.status).toBe("EXECUTED");
+    expect(typeof confirmed.result?.["id"]).toBe("string");
     expect(await db.party.count({ where: { companyId, name: "MCP Customer" } })).toBe(1);
     await expect(chat.decideOne(owner, { conversationId: r.conversationId, key: r2.id, decision: "approve", locale: "en" })).rejects.toThrow("NOTHING_TO_DECIDE");
     expect(await db.party.count({ where: { companyId, name: "MCP Customer" } })).toBe(1);
     const third = await chat.externalWrite(owner, token, "parties_createSupplier", { name: "MCP Rejected" });
     expect((await chat.decideOne(owner, { conversationId: r.conversationId, key: third.id, decision: "reject", locale: "en" })).status).toBe("REJECTED");
+    await expect(chat.externalActionStatus(owner, token.id, third.id)).resolves.toMatchObject({ status: "REJECTED", result: null });
     expect(await db.party.count({ where: { companyId, name: "MCP Rejected" } })).toBe(0);
   });
 
@@ -441,8 +589,12 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     expect(done.status).toBe("EXECUTED");
     expect(await db.party.count({ where: { companyId, name: "MCP Direct" } })).toBe(1);
     // A later call resolves "$ref" against the executed result.
-    const ref = await chat.externalWrite(owner, token, "parties_createCustomer", { name: "MCP Direct Customer" });
+    const ref = await chat.externalWrite(owner, token, "parties_createCustomer", { name: "MCP Direct Customer", nameAr: "$ref:c1.name" });
     expect(ref.status).toBe("EXECUTED");
+    const linked = (await chat.get(owner, ref.conversationId)).messages.flatMap((m) => m.changes).find((c) => c.key === ref.id);
+    expect(linked).toMatchObject({ dependsOn: [done.id], args: { nameAr: "$ref:c1.name" } });
+    expect(linked?.preview.fields).toContainEqual({ labelKey: "ai.col.nameAr", value: "MCP Direct" });
+    expect(await db.party.count({ where: { companyId, name: "MCP Direct Customer", nameAr: "MCP Direct" } })).toBe(1);
     // Without the user's own auto permission the token cannot write at all.
     denied.add(`${owner.id}:ai_assistant:auto`);
     await expect(chat.externalWrite(owner, token, "parties_createSupplier", { name: "No auto perm" })).rejects.toThrow("FORBIDDEN");

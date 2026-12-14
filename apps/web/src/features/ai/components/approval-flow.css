@@ -1,0 +1,135 @@
+.ai-flow {
+  --flow-amber: color-mix(in srgb, var(--mk-warning) 76%, var(--mk-text));
+  --flow-tint: color-mix(in srgb, var(--mk-warning) 5%, var(--mk-surface));
+  --flow-green: color-mix(in srgb, var(--mk-primary) 92%, var(--mk-text));
+  --flow-inset: clamp(0.7rem, 2vw, 1.25rem);
+  container: flow / inline-size;
+  min-width: 0;
+  padding: var(--flow-inset);
+  border: 1px solid var(--mk-border);
+  border-radius: 16px;
+  color: var(--mk-text);
+  background: var(--mk-surface);
+  text-align: start;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ai-flow [hidden] { display: none; }
+.ai-flow small { display: block; font-size: 0.775rem; color: var(--mk-text-muted); font-weight: 450; }
+.ai-flow .pi { font-size: 0.84em; }
+.ai-flow :is(button, a):focus-visible { outline: 2px solid var(--mk-primary); outline-offset: 2px; }
+.ai-flow__header, .ai-flow__footer, .ai-flow__buttons, .ai-flow__row, .ai-flow__note, .ai-flow__care strong {
+  display: flex; align-items: center; gap: 0.5rem;
+}
+.ai-flow__header, .ai-flow__footer { justify-content: space-between; flex-wrap: wrap; }
+.ai-flow__header > div { flex: 1 1 9rem; min-width: 0; }
+.ai-flow__header strong { font-size: 1.025rem; line-height: 1.35; }
+.ai-flow__header small { margin-block-start: 0.12rem; }
+.ai-flow__btn, .ai-flow__edit, .ai-flow__toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.2rem;
+  padding: 0.4rem 0.8rem; border-radius: 9px; border: 1px solid var(--mk-border);
+  font: inherit; font-weight: 650; font-size: 0.8rem; color: var(--mk-text); background: var(--mk-surface);
+  cursor: pointer;
+}
+.ai-flow__btn:disabled, .ai-flow__edit:disabled { opacity: 0.52; cursor: default; }
+.ai-flow__btn.is-danger { border-color: color-mix(in srgb, var(--mk-danger) 35%, var(--mk-surface)); color: var(--mk-danger); }
+.ai-flow__btn.is-destructive { color: var(--mk-surface); background: var(--mk-danger); border-color: transparent; }
+.ai-flow__btn.is-primary { color: var(--mk-on-primary, white); background: var(--mk-primary); border-color: transparent; }
+.ai-flow__btn:not(:disabled):hover { filter: brightness(0.94); }
+.ai-flow__btn.is-danger:not(:disabled):hover { background: var(--mk-danger-soft); filter: none; }
+.ai-flow__progress { margin-block: 1rem 0.8rem; font-size: 0.76rem; color: var(--mk-text-muted); font-variant-numeric: tabular-nums; }
+.ai-flow__progress > div { display: flex; gap: min(4px, 0.6%); height: 4px; margin-block-start: 0.4rem; overflow: hidden; }
+.ai-flow__progress span { flex: 1; min-width: 0; border-radius: 4px; background: var(--mk-border); }
+.ai-flow__progress [data-status="EXECUTED"] { background: var(--mk-primary); }
+.ai-flow__progress [data-status="attention"] { background: var(--mk-warning); }
+.ai-flow__progress [data-status="FAILED"] { background: var(--mk-danger); }
+.ai-flow__steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.15rem; grid-template-columns: minmax(0, 1fr); }
+.ai-flow__step {
+  --node-color: var(--mk-text-muted);
+  --step-bg: var(--mk-surface-2);
+  --line: var(--mk-border);
+  border: 1px solid transparent; border-radius: 12px; padding-inline: 0.8rem;
+}
+.ai-flow__step[data-status="EXECUTED"], .ai-flow__step[data-status="review"] {
+  --node-color: var(--flow-green);
+  --step-bg: var(--mk-primary-soft, var(--mk-surface-2));
+}
+.ai-flow__step[data-status="FAILED"] { --node-color: var(--mk-danger); --step-bg: var(--mk-danger-soft); }
+.ai-flow__step[data-status="attention"] {
+  --node-color: var(--flow-amber); --step-bg: var(--mk-warning-soft);
+  --line: color-mix(in srgb, var(--mk-warning) 45%, var(--mk-surface));
+}
+.ai-flow__step[data-open="true"] {
+  border-color: var(--line); background: color-mix(in srgb, var(--step-bg) 42%, var(--mk-surface));
+  margin-block: 0.2rem;
+}
+.ai-flow__step[data-status="attention"][data-open="true"] { background: var(--flow-tint); }
+.ai-flow__toggle {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; flex: 1; min-width: 0; gap: 0.7rem;
+  background: transparent; border: 0; text-align: start; font-size: 0.855rem; padding: 0.75rem 0;
+}
+.ai-flow__toggle:disabled { cursor: default; }
+.ai-flow__toggle:not(:disabled):hover .ai-flow__name strong { color: var(--flow-green); }
+.ai-flow__toggle > i { color: var(--mk-text-muted); font-size: 0.65rem; }
+.ai-flow__name { min-width: 0; }
+.ai-flow__name small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-top: 0.08rem; }
+.ai-flow__node {
+  display: grid; place-items: center; border-radius: 50%; width: 1.65rem; height: 1.65rem;
+  font-size: 0.8rem; font-weight: 750; background: var(--step-bg); color: var(--node-color);
+}
+.ai-flow__node .pi { font-weight: 700; }
+[data-status="queued"] .ai-flow__node { border: 1px solid var(--mk-border); background: var(--mk-surface); }
+[data-status="review"][data-open="true"] .ai-flow__node { background: var(--mk-primary); color: var(--mk-on-primary, white); }
+.ai-flow__status {
+  display: inline-flex; align-items: center; gap: 0.35rem; color: var(--node-color); font-size: 0.75rem;
+}
+[data-status="attention"] .ai-flow__status { border-radius: 6px; padding: 0.2rem 0.48rem; background: var(--mk-warning-soft); }
+.ai-flow__status i, .ai-flow__care .pi { font-size: 0.84rem; }
+.ai-flow__edit { color: var(--flow-green); border: 0; padding-inline: 0.4rem; background: transparent; }
+.ai-flow__edit:hover:not(:disabled) { background: var(--mk-primary-soft, var(--mk-surface-2)); }
+.ai-flow__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; padding-block: 0.85rem; border-block-start: 1px solid var(--mk-border); }
+.ai-flow__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; margin: 0; }
+.ai-flow__fields dt, .ai-flow__fields del { color: var(--mk-text-muted); font-size: 0.76rem; font-weight: 450; }
+.ai-flow__fields dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.84rem; font-weight: 600; }
+.ai-flow__fields i { color: var(--mk-text-muted); }
+[dir="rtl"] .ai-flow__fields i { transform: scaleX(-1); }
+.ai-flow__warehouse { display: grid; gap: 0.35rem; grid-template-columns: minmax(0, 1fr); }
+.ai-flow__warehouse label { font-size: 0.82rem; font-weight: 700; }
+.ai-flow__warehouse .p-dropdown { width: 100%; min-width: 0; border-color: var(--line); }
+.ai-flow__warehouse .p-dropdown-label { font-size: 0.84rem; }
+.ai-flow__note { align-items: baseline; margin: 0; font-size: 0.81rem; color: var(--mk-text-muted); }
+.ai-flow__note.is-warning, .ai-flow__care strong { color: var(--flow-amber); }
+.ai-flow__note.is-error { color: var(--mk-danger); }
+.ai-flow__link { color: var(--flow-green); justify-self: start; font-weight: 700; font-size: 0.83rem; }
+.ai-flow__footer { border-block-start: 1px solid var(--mk-border); padding-block-start: 0.8rem; gap: 0.8rem; }
+.ai-flow__care { flex: 1 1 10rem; }
+.ai-flow__care strong { font-size: 0.78rem; gap: 0.32rem; }
+.ai-flow__buttons { flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
+.ai-flow__bulk { margin-block-start: 0.65rem; }
+.ai-flow__confirm { border: 1px solid color-mix(in srgb, var(--mk-danger) 35%, var(--mk-surface)); border-radius: 12px; padding: 1rem; }
+.ai-flow__confirm strong { color: var(--mk-danger); font-size: 0.94rem; }
+.ai-flow__confirm p { margin: 0.3rem 0; color: var(--mk-text-muted); font-size: 0.82rem; }
+.ai-flow__confirm ul { padding-inline-start: 1.15rem; }
+.ai-flow__confirm li { margin-block: 0.45rem; }
+@container flow (max-width: 29rem) {
+  .ai-flow__step { padding-inline: 0.55rem; }
+  .ai-flow__row { gap: 0.25rem; }
+  .ai-flow__toggle { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.28rem 0.5rem; }
+  .ai-flow__node { align-self: start; }
+  .ai-flow__status { grid-row: 2; grid-column: 2 / -1; justify-self: start; }
+  .ai-flow__header strong { font-size: 0.96rem; }
+  .ai-flow__edit { padding-inline: 0.2rem; }
+  .ai-flow__buttons { width: 100%; }
+  .ai-flow__buttons .ai-flow__btn { flex: 1 1 auto; }
+  .ai-flow__btn { min-height: 2.4rem; padding-inline: 0.58rem; }
+}
+@container flow (max-width: 19rem) {
+  .ai-flow__row { position: relative; }
+  .ai-flow__toggle { padding-block-end: 0.65rem; }
+  .ai-flow__status { grid-column: 1 / -1; margin-inline-end: 3.9rem; min-height: 1.75rem; }
+  .ai-flow__row .ai-flow__edit { position: absolute; inset-inline-end: 0; bottom: 0.4rem; }
+  .ai-flow__fields { grid-template-columns: minmax(0, 1fr); }
+  .ai-flow__header > div { flex-basis: 100%; }
+  .ai-flow__confirm { padding: 0.7rem; }
+}

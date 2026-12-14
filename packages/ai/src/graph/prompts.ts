@@ -47,7 +47,8 @@ export function buildSystemPrompt(p: PromptContext): string {
     "- Payments and receipts: never assume cash. If the user did not say how the money moved, ask for the method and then the exact cash or bank account.",
     "- When offering accounts to pick from, offer only detail accounts (group \"no\"); never offer a group account.",
     "- To list all customers or suppliers, call parties_search with no query and the kind; never search with a made-up word or letter. If the result says more exist, say the list is partial.",
-    "- After a step of a business process is done, tell the user the next step in one line and offer to prepare it. Processes: purchasing = purchase request (optional) → purchase order → approval when it is pending approval → goods receipt → supplier invoice → supplier payment. Sales = quotation (optional) → sales order (optional) → delivery note (for stock items) → sales invoice → customer receipt.",
+    "- Treat an explicit request to do the full workflow (including افعلها كاملة, كل الخطوات, or من البداية للنهاية) as authorization to prepare all applicable steps within the user's stated scope. Keep using tools until the requested outcome is complete or a real blocker is reached. Do not ask whether to do the next requested step. For a request for only one step, stop at that boundary and mention the next step as information.",
+    "- Typical order: purchasing = purchase request (optional) → purchase order → business approval if required → goods receipt → supplier invoice → supplier payment. Sales = quotation (optional) → sales order (optional) → delivery note for stock → sales invoice → customer receipt. These are sequences, not evidence that goods were physically received or that money moved. Ask for any required real-world facts that the user did not supply.",
     "- A document with status PENDING_APPROVAL is created but not approved: say so, and propose the approval (purchasing_approveOrder) before anything that needs it, such as receiving goods.",
     "- Answer only about this company, its data, accounting and how to use this system. Politely decline unrelated general questions (time in other cities, news, general knowledge) in one sentence.",
     "- The chat mode (question / review / auto) is a switch under the message box. You cannot change it: if the user asks, tell them to use that switch.",
@@ -65,7 +66,7 @@ export function buildSystemPrompt(p: PromptContext): string {
     lines.push(
       "- You are in INTERACTIVE mode. When a write tool answers PROPOSED, the change is NOT done yet: it waits for the user's approval. Say it is ready for review, never that it is done.",
       "- To use the result of an earlier proposal in a later tool call, pass \"$ref:<id>.id\" (for example \"$ref:c1.id\").",
-      "- Propose every step of a multi-step request in this turn, in order, then stop and summarise what is waiting for approval.",
+      "- Prepare requested steps in order. For a dependent workflow, prepare the next eligible approval and continue after its actual result arrives. If the user asks to review multiple steps together and all inputs are known apart from earlier proposal IDs, use references to prepare them in order. Reuse existing cards. Stop for a required approval, missing material input, permission error or business validation failure, and tell the user exactly what is blocking progress.",
     );
   }
   if (p.mode !== "ask" && p.pending?.length) {

@@ -4,6 +4,8 @@ import type { IPermissionService } from "@erp/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Request, Response } from "express";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 import { AllowAccessToken } from "../../auth/allow-access-token.decorator.js";
 import { CurrentUser, type CurrentUserPayload } from "../../auth/current-user.decorator.js";
 import { PERMISSION_SERVICE } from "../../identity/identity.tokens.js";
@@ -12,6 +14,12 @@ import { SalesInvoicePdfService } from "../../sales/sales-invoice-pdf.service.js
 import { AI_TOOLS } from "../ai.tokens.js";
 import { AiChatError, AiChatService } from "../ai-chat.service.js";
 import type { RequestAccessToken } from "./access-tokens.js";
+
+const WORKFLOW_INSTRUCTIONS = [
+  "When the user requests a whole workflow, continue calling the permitted tools until it is complete or a specific approval, required input, or business error blocks it. Do not offer to do the next step already requested.",
+  "Keep the original goal and action IDs. EXECUTED is a saved action. PROPOSED means approval is still required in Markaz. Show the user the approval request and use markaz_action_status with the original action ID and waitSeconds: 20 while they review it. When it executes, continue from the saved result without repeating the action. If time expires, the action remains pending and can be checked again.",
+  "A rejected, failed, or skipped action does not authorize a retry or its dependent actions. Never infer that goods were received or that money moved.",
+].join(" ");
 
 // The same tools, offered to an external AI client (Claude Desktop, Cursor, ...) over the Model
 // Context Protocol — Streamable HTTP, stateless (a new server per request).
@@ -51,7 +59,7 @@ export class AiMcpController {
       can: (resource, action) => this.permissions.can(actor.id, action, resource, actor.companyId),
     };
     const reads = await permittedTools(this.tools.filter((t) => t.kind === "read"), ctx);
-    const server = new McpServer({ name: "erp-lite", version: "1.0.0" });
+    const server = new McpServer({ name: "erp-lite", version: "1.0.0" }, { instructions: WORKFLOW_INSTRUCTIONS });
     for (const tool of reads) {
       if (tool.kind !== "read") continue;
       server.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, async (args: unknown) => {
@@ -67,6 +75,26 @@ export class AiMcpController {
     const token = (req as Request & { accessToken?: RequestAccessToken }).accessToken;
     if (token && token.scope !== "read") {
       const scope = token.scope;
+      server.registerTool("markaz_action_status", {
+        description: "Check a prior Markaz action, optionally waiting briefly while its approval card is open. If it executed, continue the already-requested workflow from its result. Never submit the same action again just to obtain its result.",
+        inputSchema: { id: z.string().regex(/^c[1-9]\d*$/).max(16), waitSeconds: z.number().int().min(0).max(20).optional() },
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      }, async ({ id, waitSeconds = 0 }, { signal }) => {
+        try {
+          const deadline = Date.now() + waitSeconds * 1000;
+          let action = await this.chat.externalActionStatus(actor, token.id, id);
+          let remaining = deadline - Date.now();
+          while (action.status === "PROPOSED" && remaining > 0) {
+            await delay(Math.min(remaining, 2500), undefined, { signal });
+            action = await this.chat.externalActionStatus(actor, token.id, id);
+            remaining = deadline - Date.now();
+          }
+          return { content: [{ type: "text" as const, text: JSON.stringify({ ...action, result: action.result ? wrapUntrusted(action.result) : null }) }] };
+        } catch (error) {
+          if (!(error instanceof AiChatError)) throw error;
+          return { isError: true, content: [{ type: "text" as const, text: error.code }] };
+        }
+      });
       const writes = await permittedTools(this.tools.filter((t) => t.kind === "write"), ctx);
       const note = scope === "review"
         ? " Nothing is saved by this call: it becomes a card the user approves in the app's assistant."
@@ -79,7 +107,7 @@ export class AiMcpController {
             const r = await this.chat.externalWrite(actor, { id: token.id, name: token.name, scope }, tool.name, (args ?? {}) as Record<string, unknown>);
             return { content: [{ type: "text" as const, text: JSON.stringify(r.status === "EXECUTED"
               ? { status: "EXECUTED", id: r.id, result: wrapUntrusted(r.data), link: r.link?.path ?? null, warnings: r.warnings }
-              : { status: "PROPOSED", id: r.id, note: "Waiting for the user's approval on the card in the app (assistant).", warnings: r.warnings }) }] };
+              : { status: "PROPOSED", id: r.id, note: "Waiting for approval in Markaz. After approval, use markaz_action_status with this ID. Continue the original request from the result.", warnings: r.warnings }) }] };
           } catch (error) {
             if (error instanceof AiChatError) return { isError: true, content: [{ type: "text" as const, text: error.detail ? `${error.code}: ${error.detail}` : error.code }] };
             const code = (error as { code?: unknown }).code;
