@@ -1,10 +1,13 @@
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import { statfs } from "node:fs/promises";
-import { Queue } from "bullmq";
 import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
-import { deadLetterQueueName } from "../jobs/create-monitored-worker.js";
+import { queueFailures } from "./queue-failures.js";
 import { alertsFor, type SystemAlert, type SystemMetrics } from "./system-status.js";
+
+import { Public } from "../auth/public.decorator.js";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { RedisService } from "../jobs/redis.service.js";
 
 const WATCHED_QUEUES = [
   "notifications",
@@ -12,10 +15,12 @@ const WATCHED_QUEUES = [
   "bot-delivery",
   "outbox-relay",
   "license-checkin",
+  "depreciation-auto",
+  "addon-retention",
+  "addon-reconcile",
+  "addon.alert",
+  "addon.webhook.received",
 ];
-import { Public } from "../auth/public.decorator.js";
-import { PrismaService } from "../prisma/prisma.service.js";
-import { RedisService } from "../jobs/redis.service.js";
 
 // docs/12-OPS-AND-DEPLOYMENT.md §7: liveness and readiness must be genuinely
 // different — readiness checks both the database (M0) and the queue (M3), since
@@ -87,19 +92,24 @@ export class HealthController {
         ])
       : [0, null, 0, null];
 
+    // The scheduled relay serves the installation. An empty company outbox
+    // alone cannot prove recovery. Expose only the caller's own counts above.
+    const outboxDrained =
+      databaseUp &&
+      redisUp &&
+      outboxPending === 0 &&
+      (await this.prisma.outboxMessage.count({ where: { dispatchedAt: null }, take: 1 })) === 0;
     let failedJobs = 0;
+    let recoveredScheduledJobs = 0;
     if (redisUp) {
-      for (const name of WATCHED_QUEUES.flatMap((q) => [q, deadLetterQueueName(q)])) {
-        const queue = new Queue(name, { connection: this.redis.connection });
+      for (const name of WATCHED_QUEUES) {
         try {
-          const counts = await queue.getJobCounts("failed", "waiting");
-          // Anything sitting in a dead-letter queue is a failure nobody has handled.
-          failedJobs += name.endsWith("-dlq") ? (counts.waiting ?? 0) : (counts.failed ?? 0);
+          const counts = await queueFailures(this.redis.connection, name, outboxDrained);
+          failedJobs += counts.failedJobs;
+          recoveredScheduledJobs += counts.recoveredScheduledJobs;
         } catch {
           redisUp = false;
           break;
-        } finally {
-          await queue.close();
         }
       }
     }
@@ -112,6 +122,7 @@ export class HealthController {
       outboxPending,
       outboxOldestMinutes: since(oldestOutbox?.createdAt, 60_000),
       failedJobs,
+      recoveredScheduledJobs,
       zatcaUnsent,
       zatcaOldestUnsentHours: since(oldestZatca?.createdAt, 3_600_000),
     };

@@ -7,6 +7,7 @@ const healthy: SystemMetrics = {
   outboxPending: 0,
   outboxOldestMinutes: null,
   failedJobs: 0,
+  recoveredScheduledJobs: 0,
   zatcaUnsent: 0,
   zatcaOldestUnsentHours: null,
 };
@@ -14,6 +15,7 @@ const healthy: SystemMetrics = {
 describe("alertsFor", () => {
   it("is silent on a healthy system", () => {
     expect(alertsFor(healthy)).toEqual([]);
+    expect(alertsFor({ ...healthy, recoveredScheduledJobs: 202 })).toEqual([]);
   });
 
   it("escalates at 24 hours without calling all pending records overdue reports", () => {

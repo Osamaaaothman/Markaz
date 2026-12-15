@@ -83,6 +83,6 @@ export function createNotificationProcessor(transport: EmailTransport): Processo
       message: payload.message,
     };
     const email = await renderGenericNotice(params);
-    await transport.send(email);
+    await transport.send({ ...email, idempotencyKey: job.data.outboxMessageId });
   };
 }
