@@ -48,7 +48,7 @@ export class AddonsController {
     };
   }
 
-  private async sandbox(actor: CurrentUserPayload, id: string) {
+  private async requireSandboxConnection(actor: CurrentUserPayload, id: string) {
     const row = await this.platform.connections.require(actor.companyId, id);
     if (row.addonKey !== "moyasar" || row.environment !== "SANDBOX" || row.status === "DISCONNECTED") throw new NotFoundException();
     return row;
@@ -57,13 +57,13 @@ export class AddonsController {
   @RequiresAddon("moyasar")
   @RequirePermission("sales_invoice", "read")
   currentLink(@Param("id") id: string, @Param("invoiceId") invoiceId: string, @CurrentUser() actor: CurrentUserPayload) {
-    return mapAddonErrors(this.sandbox(actor, id).then(async (row) => ({ link: await this.platform.gatewayLinks.current(row, invoiceId) })));
+    return mapAddonErrors(this.requireSandboxConnection(actor, id).then(async (row) => ({ link: await this.platform.gatewayLinks.current(row, invoiceId) })));
   }
   @Post("connections/:id/invoices/:invoiceId/link")
   @RequiresAddon("moyasar")
   @RequirePermission("sales_invoice", "create")
   createLink(@Param("id") id: string, @Param("invoiceId") invoiceId: string, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string) {
-    return mapAddonErrors(this.sandbox(actor, id).then((row) => this.platform.gatewayLinks.create(row, invoiceId, actor.id, correlationId)));
+    return mapAddonErrors(this.requireSandboxConnection(actor, id).then((row) => this.platform.gatewayLinks.create(row, invoiceId, actor.id, correlationId)));
   }
   @Delete("connections/:id/invoices/:invoiceId/link/:linkId")
   @RequiresAddon("moyasar")
@@ -75,7 +75,7 @@ export class AddonsController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ) {
-    return mapAddonErrors(this.sandbox(actor, id).then((row) => this.platform.gatewayLinks.cancel(row, invoiceId, linkId, correlationId)));
+    return mapAddonErrors(this.requireSandboxConnection(actor, id).then((row) => this.platform.gatewayLinks.cancel(row, invoiceId, linkId, correlationId)));
   }
   @Put("license")
   @RequirePermission("addon", "manage")
