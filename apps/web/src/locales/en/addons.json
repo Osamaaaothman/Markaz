@@ -6,16 +6,35 @@
   "vendorDocs": "{{vendor}} documentation",
   "references": "External references:",
   "secretStored": "Stored ({{hint}}) — type to replace",
-  "catalog": { "fake-gateway": { "name": "Test payment gateway", "description": "A development add-on that imitates a payment gateway. No money moves." } },
+  "catalog": {
+    "fake-gateway": {
+      "name": "Test payment gateway",
+      "description": "A development add-on that imitates a payment gateway. No money moves."
+    },
+    "moyasar": {
+      "name": "Moyasar",
+      "description": "Create a test link for the balance of a sales invoice. Track payment status without changing customer balances."
+    }
+  },
   "fields": {
     "apiKey": "API key",
     "apiKeyHelp": "From the provider's dashboard. Use a test key first.",
     "webhookSecret": "Webhook secret",
     "webhookSecretHelp": "Used to check that notifications really come from the provider.",
     "linkExpiryDays": "Payment link validity (days)",
-    "linkExpiryDaysHelp": "Optional. A whole number of days."
+    "linkExpiryDaysHelp": "Optional. A whole number of days.",
+    "testKeyHelp": "Use the secret test key from your Moyasar dashboard.",
+    "tokenHelp": "Use at least 16 random characters. Enter the same token in Moyasar webhook settings."
   },
-  "cardState": { "notPurchased": "Not purchased", "readOnly": "Expired — read only", "notConnected": "Not connected", "degraded": "Needs attention", "notTested": "Not tested", "live": "Live", "sandbox": "Test mode" },
+  "cardState": {
+    "notPurchased": "Not purchased",
+    "readOnly": "Expired — read only",
+    "notConnected": "Not connected",
+    "degraded": "Needs attention",
+    "notTested": "Not tested",
+    "live": "Live",
+    "sandbox": "Test mode"
+  },
   "actions": {
     "connect": "Connect",
     "manage": "Manage",
@@ -49,8 +68,15 @@
     "webhookUrl": "Paste this address into the provider's notification settings:",
     "noPublicUrl": "This installation has no public address, so updates are fetched by periodic checks only."
   },
-  "tabs": { "health": "Health", "keys": "Keys", "goLive": "Go live" },
-  "environment": { "SANDBOX": "Test keys", "PRODUCTION": "Live keys" },
+  "tabs": {
+    "health": "Health",
+    "keys": "Keys",
+    "goLive": "Go live"
+  },
+  "environment": {
+    "SANDBOX": "Test keys",
+    "PRODUCTION": "Live keys"
+  },
   "health": {
     "lastSuccess": "Last successful contact",
     "lastError": "Last error",
@@ -63,11 +89,21 @@
     "noEvents": "No notifications yet.",
     "items": "Found {{seen}}, handled {{handled}}"
   },
-  "status": { "PENDING": "Waiting", "PROCESSED": "Processed", "IGNORED": "Ignored", "FAILED": "Failed", "REJECTED": "Rejected", "RUNNING": "Running", "SUCCEEDED": "Succeeded" },
+  "status": {
+    "PENDING": "Waiting",
+    "PROCESSED": "Processed",
+    "IGNORED": "Ignored",
+    "FAILED": "Failed",
+    "REJECTED": "Rejected",
+    "RUNNING": "Running",
+    "SUCCEEDED": "Succeeded"
+  },
   "goLive": {
     "passed": "Passed",
     "failed": "Not passed",
-    "manual": { "vendorAccountActivated": "The provider has activated my live account" },
+    "manual": {
+      "vendorAccountActivated": "The provider has activated my live account"
+    },
     "auto": {
       "entitled": "The add-on is licensed",
       "liveKeys": "Live keys are saved",
@@ -87,9 +123,17 @@
     "install": "Install a licence",
     "save": "Install",
     "expiring": "Licence ends {{when}}",
-    "status": { "VALID": "A valid licence is installed.", "MISSING": "No licence is installed.", "INVALID": "The installed licence is not valid. Add-ons are blocked.", "DEVELOPMENT": "Development mode: add-ons are enabled without a licence." }
+    "status": {
+      "VALID": "A valid licence is installed.",
+      "MISSING": "No licence is installed.",
+      "INVALID": "The installed licence is not valid. Add-ons are blocked.",
+      "DEVELOPMENT": "Development mode: add-ons are enabled without a licence."
+    }
   },
-  "feedback": { "done": "Done", "copied": "Copied" },
+  "feedback": {
+    "done": "Done",
+    "copied": "Copied"
+  },
   "errors": {
     "UNKNOWN": "Something went wrong. Try again.",
     "ADDON_NOT_ENTITLED": "Your licence does not include this add-on.",
@@ -115,5 +159,25 @@
     "KEY_ENVIRONMENT_MISMATCH": "The keys belong to the other mode",
     "UNSUPPORTED": "The provider does not support this",
     "UNEXPECTED_RESPONSE": "The provider sent an unexpected answer"
+  },
+  "gateway": {
+    "title": "Test payment link",
+    "notice": "Use test credentials only. No receipts will be posted.",
+    "loading": "Checking link…",
+    "EMPTY": "Test a payment when at least SAR 1 remains due.",
+    "OPEN": "Ready to test",
+    "CREATING": "Creating link…",
+    "FAILED": "Check the test keys and try again.",
+    "PAID": "Test payment verified. The invoice balance is unchanged.",
+    "NEEDS_REVIEW": "Check the transaction in Moyasar before continuing.",
+    "LATE_PAYMENT": "Late payment received. Review it in Moyasar.",
+    "CANCELLED": "Link cancelled",
+    "EXPIRED": "Link expired",
+    "until": "Expires {{when}}",
+    "create": "Create test link",
+    "open": "Open test checkout",
+    "cancel": "Cancel link",
+    "refresh": "Refresh status",
+    "error": "Check the connection and remaining balance, then refresh."
   }
 }

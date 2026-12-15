@@ -14,9 +14,11 @@ import { redact } from "@erp/integrations-runtime";
 import type { Clock } from "@erp/shared";
 import { licensePublicKeys } from "../config/license-public-keys.js";
 import { workerLogger } from "../jobs/worker-logger.js";
+import { GatewayLinks } from "./gateway-links.js";
 import { buildAddonRegistry, buildInboundHandlers } from "./addon-registrations.js";
 
 export interface AddonPlatform {
+  readonly gatewayLinks: GatewayLinks;
   readonly registry: AddonRegistry;
   readonly entitlements: EntitlementService;
   readonly connections: ConnectionService;
@@ -31,7 +33,7 @@ export function createAddonPlatform(
   clock: Clock,
   env: NodeJS.ProcessEnv = process.env,
   registry: AddonRegistry = buildAddonRegistry(env),
-  handlers: InboundHandlers = buildInboundHandlers(),
+  handlers?: InboundHandlers,
 ): AddonPlatform {
   const production = env.NODE_ENV === "production";
   const entitlements = new EntitlementService(
@@ -51,6 +53,7 @@ export function createAddonPlatform(
   const vault = new SecretVault();
   const connections = new ConnectionService(prisma, audit, registry, vault, entitlements, clock, { publicApiUrl, logger });
   const links = new ExternalLinkService(prisma, clock);
-  const inbound = new InboundService(prisma, registry, vault, entitlements, connections, links, handlers, clock);
-  return { registry, entitlements, connections, links, inbound, publicApiUrl };
+  const gatewayLinks = new GatewayLinks(prisma, clock, registry, connections);
+  const inbound = new InboundService(prisma, registry, vault, entitlements, connections, links, handlers ?? buildInboundHandlers(gatewayLinks), clock);
+  return { gatewayLinks, registry, entitlements, connections, links, inbound, publicApiUrl };
 }

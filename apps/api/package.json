@@ -42,6 +42,7 @@
     "zod": "^4.6.7",
     "@erp/integrations-contract": "*",
     "@erp/integrations-runtime": "*",
+    "@erp/addon-moyasar": "*",
     "@erp/license-format": "*"
   },
   "devDependencies": {

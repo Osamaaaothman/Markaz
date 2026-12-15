@@ -4,8 +4,11 @@ module.exports = {
   rootDir: "src",
   testRegex: ".*\\.spec\\.ts$",
   moduleNameMapper: {
-    "^@erp/integrations-contract$": "<rootDir>/../../../packages/integrations/contract/src/index.ts",
-    "^@erp/integrations-contract/testing$": "<rootDir>/../../../packages/integrations/contract/src/testing/index.ts",
+    "^@erp/addon-moyasar$": "<rootDir>/../../../packages/integrations/moyasar/src/index.ts",
+    "^@erp/integrations-contract$":
+      "<rootDir>/../../../packages/integrations/contract/src/index.ts",
+    "^@erp/integrations-contract/testing$":
+      "<rootDir>/../../../packages/integrations/contract/src/testing/index.ts",
     "^@erp/integrations-runtime$": "<rootDir>/../../../packages/integrations/runtime/src/index.ts",
     "^@erp/license-format$": "<rootDir>/../../../packages/license-format/src/index.ts",
     "^(\\.{1,2}/.*)\\.js$": "$1",

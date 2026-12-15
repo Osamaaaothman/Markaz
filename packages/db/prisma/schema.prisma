@@ -3405,3 +3405,26 @@ model FixedAssetUsage {
   @@unique([assetId, usageDate])
   @@map("fixed_asset_usage")
 }
+
+model PaymentLink {
+ id String @id
+ companyId String @map("company_id")
+ connectionId String @map("connection_id")
+ salesInvoiceId String @map("sales_invoice_id")
+ partyId String @map("party_id")
+ createdBy String @map("created_by")
+ amount Decimal @db.Decimal(19,4)
+ currency String
+ environment String
+ status String
+ externalId String? @map("external_id")
+ paidPaymentId String? @map("paid_payment_id")
+ url String?
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ checkedAt DateTime? @map("checked_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@unique([connectionId,externalId])
+ @@unique([connectionId,paidPaymentId])
+ @@index([companyId,connectionId,status,checkedAt],map:"payment_links_poll")
+ @@map("payment_links")
+}

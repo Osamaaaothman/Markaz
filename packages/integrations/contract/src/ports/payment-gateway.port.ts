@@ -6,7 +6,7 @@ import type { Money } from "@erp/shared";
 import type { AddonAdapter, AdapterContext } from "../adapter.js";
 
 export type PaymentLinkStatus = "OPEN" | "PAID" | "EXPIRED" | "CANCELLED";
-export type GatewayPaymentStatus = "PENDING" | "AUTHORIZED" | "PAID" | "FAILED" | "REFUNDED" | "VOIDED";
+export type GatewayPaymentStatus = "PENDING" | "AUTHORIZED" | "PAID" | "FAILED" | "REFUNDED" | "VOIDED" | "PARTIALLY_REFUNDED" | "EXPIRED";
 
 export interface CreatePaymentLinkRequest {
   readonly idempotencyKey: string;
@@ -61,6 +61,7 @@ export interface PaymentGatewayPort extends AddonAdapter {
     readonly settlementReport: boolean;
   };
   createPaymentLink(ctx: AdapterContext, request: CreatePaymentLinkRequest): Promise<PaymentLink>;
+  cancelPaymentLink?(ctx: AdapterContext, id: string): Promise<void>;
   getPayment(ctx: AdapterContext, externalId: string): Promise<GatewayPayment>;
   findPaymentsForLink(ctx: AdapterContext, linkExternalId: string): Promise<readonly GatewayPayment[]>;
   refund(ctx: AdapterContext, request: RefundRequest): Promise<GatewayRefund>;

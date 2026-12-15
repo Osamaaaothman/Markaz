@@ -31,6 +31,7 @@ export interface Connection {
 }
 
 export interface Addon {
+  readonly environments: readonly Environment[];
   readonly key: string;
   readonly nameKey: string;
   readonly descriptionKey: string;
@@ -101,8 +102,9 @@ export const useActivity = (connectionId: string) =>
     refetchInterval: 10_000,
   });
 
-export const useGoLiveChecks = (connectionId: string) =>
+export const useGoLiveChecks = (connectionId: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: [...KEY, "golive", connectionId],
     queryFn: async () => (await apiClient.get<GoLiveCheck[]>(`/v1/addons/connections/${connectionId}/go-live`)).data,
   });
@@ -110,6 +112,7 @@ export const useGoLiveChecks = (connectionId: string) =>
 export const useWebhookUrl = (connectionId: string) =>
   useQuery({
     queryKey: [...KEY, "webhook", connectionId],
+    gcTime: 0,
     queryFn: async () => (await apiClient.get<{ url: string | null }>(`/v1/addons/connections/${connectionId}/webhook-url`)).data.url,
   });
 
@@ -124,6 +127,8 @@ export const useExternalReferences = (entityType: string, entityId: string, enab
 export function useAddonAction<T = unknown>() {
   const client = useQueryClient();
   return useMutation({
+    gcTime: 0,
+    retry: false,
     mutationFn: async (request: { method: "post" | "put" | "patch" | "delete"; path: string; body?: unknown }) =>
       (await apiClient.request<T>({ method: request.method, url: `/v1/addons/${request.path}`, data: request.body })).data,
     onSettled: () => client.invalidateQueries({ queryKey: KEY }),

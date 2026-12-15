@@ -42,7 +42,7 @@ import { HttpExceptionFilter } from "./common/http-exception.filter.js";
         // docs/09-SECURITY-RULES.md §7: never log request bodies of financial
         // endpoints, monetary amounts, or PII. Redaction rules grow alongside the
         // first real financial endpoint that needs them (M2+).
-        redact: ["req.headers.authorization", "req.headers.cookie", "req.body.password"],
+        redact: ["req.headers.authorization", "req.headers.cookie", "req.body.password", "req.body.secrets", "req.body.secret_token", "req.body.document"],
         serializers: {
           req: (req: { url?: string; query?: unknown; params?: unknown }) => {
             if (!req.url?.includes("/v1/hooks/")) return req;
