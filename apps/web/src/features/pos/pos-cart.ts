@@ -60,7 +60,7 @@ export interface Scan {
 export function matchScan(code: string, items: readonly CatalogItem[], rules: readonly BarcodeRule[]): Scan | null {
   const text = code.trim();
   if (!text) return null;
-  const exact = items.find((i) => i.barcodes.includes(text) || i.code.toLowerCase() === text.toLowerCase());
+  const exact = items.find((i) => i.isActive && (i.barcodes.includes(text) || i.code.toLowerCase() === text.toLowerCase()));
   if (exact) return { item: exact, quantity: "1" };
   if (!/^\d+$/.test(text)) return null;
   for (const rule of rules) {
@@ -68,7 +68,7 @@ export function matchScan(code: string, items: readonly CatalogItem[], rules: re
     const valueStart = rule.prefix.length + rule.itemDigits;
     const itemCode = text.slice(rule.prefix.length, valueStart);
     const amount = Number(text.slice(valueStart, valueStart + rule.valueDigits)) / 10 ** rule.decimals;
-    const item = items.find((i) => i.code === itemCode || i.code === String(Number(itemCode)) || i.barcodes.includes(itemCode));
+    const item = items.find((i) => i.isActive && (i.code === itemCode || i.code === String(Number(itemCode)) || i.barcodes.includes(itemCode)));
     if (!item || amount <= 0) return null;
     // A price label sells one pack at the printed price.
     return rule.value === "WEIGHT"

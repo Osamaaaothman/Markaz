@@ -75,9 +75,9 @@ export function CashDialog({ sessionId, approvers, onClose }: Omit<BaseProps, "c
   );
 }
 
-export function ReportView({ report, currency }: { report: SessionReport; currency: string }): React.JSX.Element {
+export function ReportView({ report, currency, management }: { report: SessionReport; currency: string; management?: boolean }): React.JSX.Element {
   const { t, i18n } = useTranslation("pos");
-  const { guard } = usePosError();
+  const { guard, error } = usePosError();
   const row = (label: string, value: string, money = true): React.JSX.Element => (
     <p className="pos-row" key={label}>
       <span>{label}</span>
@@ -87,7 +87,8 @@ export function ReportView({ report, currency }: { report: SessionReport; curren
   const download = (format: "csv" | "pdf"): void =>
     void guard(async () => {
       const params = { format, language: i18n.language.startsWith("ar") ? "ar" : "en" };
-      const response = await apiClient.get<Blob>(`/v1/pos/sessions/${report.sessionId}/report/export`, { params, responseType: "blob" });
+      const path = management ? `reports/${report.sessionId}` : `sessions/${report.sessionId}/report`;
+      const response = await apiClient.get<Blob>(`/v1/pos/${path}/export`, { params, responseType: "blob" });
       downloadBlob(response.data, `${report.number}.${format}`);
     });
   return (
@@ -106,6 +107,10 @@ export function ReportView({ report, currency }: { report: SessionReport; curren
       {row(t("report.expectedCash"), report.cash.expected)}
       {report.cash.counted !== null && row(t("report.countedCash"), report.cash.counted)}
       {report.cash.variance !== null && row(t("report.variance"), report.cash.variance)}
+      {report.card.counted !== null && row(t("report.expectedCard"), report.card.expected)}
+      {report.card.counted !== null && row(t("close.countedCard"), report.card.counted)}
+      {report.card.variance !== null && row(t("report.cardVariance"), report.card.variance)}
+      {error && <p role="alert" className="pos-error">{error}</p>}
       <div className="pos-actions">
         <Button outlined label={t("report.pdf")} onClick={() => download("pdf")} />
         <Button outlined label={t("report.csv")} onClick={() => download("csv")} />
@@ -119,8 +124,9 @@ export function ShiftReportDialog({ sessionId, currency, blind, onClose }: BaseP
   const [report, setReport] = useState<SessionReport | null>(null);
   const { error, guard } = usePosError();
   useEffect(() => {
+    if (blind) return;
     void guard(async () => setReport(await posApi.report(sessionId)));
-  }, [sessionId, guard]);
+  }, [sessionId, guard, blind]);
   return (
     <Dialog header={t("report.xTitle")} visible onHide={onClose} className="pos-dialog">
       {blind ? <p>{t("report.blind")}</p> : report && <ReportView report={report} currency={currency} />}
@@ -138,7 +144,7 @@ export function CloseDialog({ sessionId, currency, hasCard, onClose, onClosed }:
   const { error, busy, guard } = usePosError();
   const done = result ? onClosed : onClose;
   return (
-    <Dialog header={result ? t("report.zTitle") : t("close.title")} visible onHide={done} className="pos-dialog">
+    <Dialog header={result ? t("report.zTitle") : t("close.title")} visible onHide={() => !busy && done()} className="pos-dialog">
       {result ? (
         <ReportView report={result} currency={currency} />
       ) : (
@@ -180,35 +186,38 @@ export function CloseDialog({ sessionId, currency, hasCard, onClose, onClosed }:
   );
 }
 
-export function ReturnDialog({ sessionId, currency, hasCard, onClose, onReturned }: BaseProps & { hasCard: boolean; onReturned: (result: SaleResult) => void }): React.JSX.Element {
+export function ReturnDialog({ sessionId, currency, hasCard, onClose, onReturned }: BaseProps & { hasCard: boolean; onReturned: (result: SaleResult, cash: boolean) => void }): React.JSX.Element {
   const { t } = useTranslation("pos");
   const [query, setQuery] = useState("");
   const [sale, setSale] = useState<FoundSale | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [method, setMethod] = useState<TenderMethod>("CASH");
   // One key per attempt at this return: a retry after a timeout must not refund twice.
-  const [key] = useState(() => crypto.randomUUID());
+  const pendingReturn = "pos-return:" + sessionId;
+  const [key] = useState(() => sessionStorage.getItem(pendingReturn) ?? crypto.randomUUID());
   const { error, busy, guard } = usePosError();
   const lines = Object.entries(quantities)
     .filter(([, q]) => Number(q) > 0)
     .map(([originalLineId, quantity]) => ({ originalLineId, quantity }));
 
   return (
-    <Dialog header={t("returns.title")} visible onHide={onClose} className="pos-dialog">
+    <Dialog header={t("returns.title")} visible onHide={() => !busy && onClose()} className="pos-dialog">
       <form
         className="pos-form"
         onSubmit={(e) => {
           e.preventDefault();
+          if (busy) return;
+          setSale(null);
           void guard(async () => {
             const found = await posApi.findSale(query.trim());
             setSale(found);
             setQuantities({});
-            setMethod(found.methods[0] ?? "CASH");
+            setMethod(!hasCard ? "CASH" : found.methods[0] ?? "CASH");
           });
         }}
       >
-        <InputText autoFocus placeholder={t("returns.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
-        <Button type="submit" outlined label={t("returns.find")} disabled={!query.trim()} />
+        <InputText autoFocus placeholder={t("returns.search")} value={query} disabled={busy} onChange={(e) => { setSale(null); setQuery(e.target.value); }} />
+        <Button type="submit" outlined label={t("returns.find")} disabled={busy || !query.trim()} />
       </form>
       {sale && (
         <div className="pos-form">
@@ -221,15 +230,15 @@ export function ReturnDialog({ sessionId, currency, hasCard, onClose, onReturned
                   inputMode="decimal"
                   className="pos-qty"
                   aria-label={line.description}
-                  disabled={Number(line.returnableQuantity) <= 0}
+                  disabled={busy || Number(line.returnableQuantity) <= 0}
                   value={quantities[line.id] ?? ""}
                   onChange={(e) => setQuantities((q) => ({ ...q, [line.id]: e.target.value }))}
                 />
               </li>
             ))}
           </ul>
-          {hasCard && (
-            <select value={method} onChange={(e) => setMethod(e.target.value as TenderMethod)}>
+          {hasCard && sale.methods.includes("CARD") && (
+            <select disabled={busy} value={method} onChange={(e) => setMethod(e.target.value as TenderMethod)}>
               <option value="CASH">{t("method.CASH")}</option>
               <option value="CARD">{t("method.CARD")}</option>
             </select>
@@ -238,8 +247,16 @@ export function ReturnDialog({ sessionId, currency, hasCard, onClose, onReturned
             label={t("returns.confirm")}
             severity="danger"
             loading={busy}
-            disabled={lines.length === 0}
-            onClick={() => void guard(async () => onReturned(await posApi.refund({ sessionId, originalInvoiceId: sale.invoiceId, lines, refundMethod: method }, key)))}
+            disabled={busy || lines.length === 0 || sale.lines.some((l) => {
+              const q = quantities[l.id];
+              return q && (!/^\d+(?:\.\d{1,4})?$/.test(q) || Number(q) > Number(l.returnableQuantity));
+            })}
+            onClick={() => void guard(async () => {
+              sessionStorage.setItem(pendingReturn, key);
+              const result = await posApi.refund({ sessionId, originalInvoiceId: sale.invoiceId, lines, refundMethod: method }, key);
+              sessionStorage.removeItem(pendingReturn);
+              onReturned(result, method === "CASH");
+            })}
           />
         </div>
       )}

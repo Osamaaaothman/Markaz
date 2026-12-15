@@ -1,6 +1,7 @@
 {
   "title": "Point of sale",
   "common": {
+    "loading": "Loading…",
     "save": "Save",
     "cancel": "Cancel",
     "retry": "Try again"
@@ -12,6 +13,12 @@
     "taken": "This register has an open shift ({{number}}) by another cashier."
   },
   "sell": {
+    "actions": "Actions",
+    "recovered": "Previously recorded. Check this receipt before continuing. No new transaction was made.",
+    "catalogError": "Could not refresh items or stock.",
+    "loading": "Loading items…",
+    "receiptLoading": "Preparing receipt…",
+    "receiptError": "Recorded. Retry loading the receipt only.",
     "exit": "Back to the system",
     "online": "Online",
     "offline": "Offline — selling paused",
@@ -65,6 +72,7 @@
     "requested": "Requested"
   },
   "payment": {
+    "invalid": "Enter a valid amount with up to two decimals. Card payment cannot exceed the total.",
     "title": "Payment",
     "received": "Cash received",
     "exact": "Exact",
@@ -119,6 +127,8 @@
     "confirm": "Close the shift"
   },
   "report": {
+    "expectedCard": "Expected card total",
+    "cardVariance": "Card difference",
     "xTitle": "X report",
     "zTitle": "Z report",
     "blind": "Blind close: count the drawer before the figures are shown.",
@@ -210,6 +220,7 @@
     "BUNDLE_PRICE": "Quantity for a price"
   },
   "settings": {
+    "localOnly": "Use a local print agent address on this device or leave it blank.",
     "points": "Loyalty points per 1 riyal (0 = off)",
     "emails": "Daily summary emails",
     "scalePrefix": "Scale barcode prefix (blank = off)",

@@ -14,14 +14,19 @@ import "./pos.css";
 export function PublicReceiptPage(): React.JSX.Element {
   const { t, i18n } = useTranslation("pos");
   const { token = "" } = useParams();
+  const [renderFailed, setRenderFailed] = useState(false);
   const [image, setImage] = useState("");
   const receipt = useQuery<Receipt>({ queryKey: ["pos", "public-receipt", token], queryFn: () => posApi.publicReceipt(token), retry: false });
 
   useEffect(() => {
+    setImage("");
+    setRenderFailed(false);
     if (!receipt.data) return;
     let alive = true;
     void renderReceipt(receipt.data, i18n.getFixedT(i18n.language, "pos"), i18n.language, false).then((canvas) => {
       if (alive) setImage(canvas.toDataURL("image/png"));
+    }).catch(() => {
+      if (alive) setRenderFailed(true);
     });
     return () => {
       alive = false;
@@ -32,7 +37,12 @@ export function PublicReceiptPage(): React.JSX.Element {
   return (
     <div className="pos-start">
       <Button text label={t("sell.language")} onClick={() => void i18n.changeLanguage(i18n.language.startsWith("ar") ? "en" : "ar")} />
-      {receipt.isError ? <p className="pos-error">{t("receipt.notFound")}</p> : image && <img className="pos-receipt-image" src={image} alt={receipt.data.number} />}
+      {renderFailed || receipt.isError ? (
+        <>
+          <p className="pos-error" role="alert">{t(receipt.isError ? "receipt.notFound" : "errors.UNKNOWN")}</p>
+          <Button label={t("common.retry")} onClick={() => window.location.reload()} />
+        </>
+      ) : !image ? <p role="status">{t("sell.receiptLoading")}</p> : <img className="pos-receipt-image" src={image} alt={receipt.data.number} />}
     </div>
   );
 }

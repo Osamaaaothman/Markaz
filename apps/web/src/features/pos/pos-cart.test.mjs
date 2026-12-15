@@ -30,3 +30,9 @@ test("scale labels carry weight or price", () => {
 test("search matches Arabic names and hides inactive items", () => {
   assert.equal(searchItems([item({}), item({ id: "b", isActive: false })], "تمر", null).length, 1);
 });
+
+test("a disabled product cannot be sold by scanning its barcode or code", () => {
+  for (const query of ["628", "12345"]) {
+    assert.equal(matchScan(query, [item({ isActive: false })], []), null);
+  }
+});
