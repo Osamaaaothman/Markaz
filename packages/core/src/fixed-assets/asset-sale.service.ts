@@ -46,7 +46,7 @@ export class FixedAssetSaleService {
         correlationId,
         idempotencyKey,
         tx,
-        (saleTx, invoice) => this.disposals.recordSale(saleTx, { assetId, saleDate: input.saleDate, proceeds: price, salesInvoiceId: invoice.id, reason: `Sold on invoice ${invoice.number}` }, actor, correlationId),
+        (saleTx, invoice) => this.disposals.recordSale(saleTx, { assetId, saleDate: input.saleDate, proceeds: price, clearingAccountId: clearing, salesInvoiceId: invoice.id, reason: `Sold on invoice ${invoice.number}` }, actor, correlationId),
       );
     });
     await this.invoices.auditPosted("sales_invoice.posted", result, actor, correlationId);

@@ -1,5 +1,7 @@
 import type { PrismaClient } from "@erp/db";
 import { ACCOUNT_MAPPING_KEYS } from "../inventory/account-mapping.service.js";
+import { isWpsSettingsUsable } from "../hr/wps-file.js";
+import { MODULE_MAPPINGS, moduleReadiness, type Readiness } from "./module-readiness.js";
 
 // What a new installation still needs before it can be used for real work, in the order to do it. `required` steps block posting;
 // the others unlock a module (payroll, approvals) and can wait. Counts only, no business data.
@@ -19,13 +21,10 @@ export interface SetupStatus {
 }
 
 // The mapping keys every company needs. The three per-employee folders are optional (without them payroll uses the company-wide accounts).
-// Fixed-asset keys are needed only by a company that disposes of assets or registers opening ones, so setup does not demand them.
-const OPTIONAL_KEYS: ReadonlySet<string> = new Set(["FIXED_ASSET_DISPOSAL_LOSS", "FIXED_ASSET_DISPOSAL_GAIN", "FIXED_ASSET_IMPAIRMENT_LOSS", "FIXED_ASSET_SALE_CLEARING", "OPENING_BALANCE_EQUITY"]);
+// Asset activity and cash differences at a till are optional. Their modules report missing accounts separately.
+const OPTIONAL_KEYS: ReadonlySet<string> = new Set([...MODULE_MAPPINGS.FIXED_ASSETS, "POS_CASH_OVER_SHORT"]);
 const REQUIRED_KEYS = ACCOUNT_MAPPING_KEYS.filter((k) => !k.startsWith("EMPLOYEE_") && !OPTIONAL_KEYS.has(k));
 const EMPLOYEE_KEYS = ACCOUNT_MAPPING_KEYS.filter((k) => k.startsWith("EMPLOYEE_"));
-
-import { isWpsSettingsUsable } from "../hr/wps-file.js";
-import { moduleReadiness, type Readiness } from "./module-readiness.js";
 
 export class SetupStatusService {
   constructor(private readonly prisma: PrismaClient) {}

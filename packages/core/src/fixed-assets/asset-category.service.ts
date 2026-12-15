@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
+import { lockControlConfiguration, overlapsAssetMapping, syncControlAccounts } from "../accounting/control-accounts.js";
 import type { IAuditLogger, TransactionClient } from "../contracts.js";
 import { FixedAssetError, money, type FixedAssetActor } from "./fixed-asset-common.js";
 
@@ -100,6 +101,7 @@ export class AssetCategoryService {
 
   // The same checks inside a caller's transaction (the setup step). The caller writes the audit record.
   async createInTx(tx: TransactionClient, input: CreateAssetCategoryInput, actor: FixedAssetActor): Promise<string> {
+    await lockControlConfiguration(tx, actor.companyId);
     const id = newId();
     await this.assertUnique(tx, actor.companyId, input.code, input.numberPrefix, null);
     await this.validateAccounts(tx, actor.companyId, {
@@ -126,6 +128,7 @@ export class AssetCategoryService {
         updatedBy: actor.id,
       },
     });
+    await syncControlAccounts(tx, actor.companyId);
     return id;
   }
 
@@ -133,6 +136,7 @@ export class AssetCategoryService {
     const before = await this.get(id, actor.companyId);
     if (!before) throw new FixedAssetError("CATEGORY_NOT_FOUND", "Category not found");
     await this.prisma.$transaction(async (tx) => {
+      await lockControlConfiguration(tx, actor.companyId);
       const existing = await tx.fixedAssetCategory.findFirstOrThrow({ where: { id, companyId: actor.companyId } });
       const locked = (await this.lockedIds(tx, actor.companyId, [id])).has(id);
       const anyAsset = (await tx.fixedAsset.count({ where: { companyId: actor.companyId, categoryId: id } })) > 0;
@@ -173,6 +177,7 @@ export class AssetCategoryService {
           version: { increment: 1 },
         },
       });
+      if (accountsChanged) await syncControlAccounts(tx, actor.companyId);
     });
     const after = (await this.get(id, actor.companyId))!;
     await this.audit.log({ actorId: actor.id, action: "fixed_asset_category.updated", entityType: "FixedAssetCategory", entityId: id, before: { ...before }, after: { ...after }, correlationId });
@@ -202,13 +207,19 @@ export class AssetCategoryService {
     input: { readonly isDepreciable: boolean; readonly assetAccountId: string; readonly accumulatedDepreciationAccountId: string | null; readonly depreciationExpenseAccountId: string | null },
   ): Promise<void> {
     const ids = [input.assetAccountId, input.accumulatedDepreciationAccountId, input.depreciationExpenseAccountId].filter((x): x is string => !!x);
-    const accounts = await tx.account.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, type: true, normalBalance: true, isPostable: true, isActive: true } });
+    const accounts = await tx.account.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, type: true, normalBalance: true, isPostable: true, isActive: true, controlSource: true } });
     const byId = new Map(accounts.map((a) => [a.id, a]));
     const ok = (id: string | null, type: string, balance: string): boolean => {
       const a = id ? byId.get(id) : undefined;
-      return !!a && a.type === type && a.normalBalance === balance && a.isPostable && a.isActive;
+      return !!a && a.type === type && a.normalBalance === balance && a.isPostable && a.isActive &&
+        (a.controlSource === null || (type === "ASSET" && a.controlSource === "FIXED_ASSETS"));
     };
     if (!ok(input.assetAccountId, "ASSET", "DEBIT")) throw new FixedAssetError("ASSET_ACCOUNT_INVALID", "The asset account must be an active, postable asset account with a debit balance");
+    const accountIds = [input.assetAccountId];
+    if (input.isDepreciable && input.accumulatedDepreciationAccountId) accountIds.push(input.accumulatedDepreciationAccountId);
+    if (await overlapsAssetMapping(tx, companyId, { accountIds })) {
+      throw new FixedAssetError("ASSET_ACCOUNT_INVALID", "A category's asset accounts cannot belong to another account mapping");
+    }
     if (!input.isDepreciable) return;
     if (!input.accumulatedDepreciationAccountId || !input.depreciationExpenseAccountId) {
       throw new FixedAssetError("DEPRECIABLE_NEEDS_ACCOUNTS", "A depreciable category needs an accumulated depreciation account and a depreciation expense account");

@@ -35,6 +35,7 @@ export const NUMBERED_DOCUMENTS = {
   hr_eosb_payment_no: { prefix: "EPY", table: "hr_payments" },
   depreciation_run_no: { prefix: "DEP", table: "depreciation_runs" },
   fixed_asset_disposal_no: { prefix: "FAD", table: "fixed_asset_disposals" },
+  pos_session_no: { prefix: "PS", table: "pos_sessions" },
 } as const;
 
 export type NumberedDocumentType = keyof typeof NUMBERED_DOCUMENTS;
@@ -98,7 +99,7 @@ export class NumberFormatService {
 
   // Applies to the next number only; numbers already given never change.
   async set(documentType: string, input: NumberFormat, actor: { readonly id: string; readonly companyId: string }, correlationId: string): Promise<void> {
-    if (!(documentType in NUMBERED_DOCUMENTS)) throw new NumberFormatError("UNKNOWN_DOCUMENT_TYPE", "Unknown document type");
+    if (!Object.hasOwn(NUMBERED_DOCUMENTS, documentType)) throw new NumberFormatError("UNKNOWN_DOCUMENT_TYPE", "Unknown document type");
     const type = documentType as NumberedDocumentType;
     const prefix = input.prefix.trim().toUpperCase();
     const branchCode = input.branchCode?.trim().toUpperCase() || null;

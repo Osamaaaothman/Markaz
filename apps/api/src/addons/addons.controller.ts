@@ -1,9 +1,9 @@
 // Generic add-on administration. Nothing here knows a vendor; secrets are write-only.
 import { Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put, Query } from "@nestjs/common";
-import type { IAuditLogger } from "@erp/core";
+import type { IAuditLogger, IPermissionService } from "@erp/core";
 import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decorator.js";
 import { CorrelationId } from "../common/correlation-id.decorator.js";
-import { AUDIT_LOGGER } from "../identity/identity.tokens.js";
+import { AUDIT_LOGGER, PERMISSION_SERVICE } from "../identity/identity.tokens.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { mapAddonErrors } from "./addon-errors.js";
 import type { AddonPlatform } from "./addon-platform.js";
@@ -15,6 +15,7 @@ export class AddonsController {
   constructor(
     @Inject(ADDON_PLATFORM) private readonly platform: AddonPlatform,
     @Inject(AUDIT_LOGGER) private readonly audit: IAuditLogger,
+    @Inject(PERMISSION_SERVICE) private readonly permissions: IPermissionService,
   ) {}
 
   @Get("catalog")
@@ -148,6 +149,9 @@ export class AddonsController {
   @RequirePermission("addon", "read")
   async externalLinks(@Query("entityType") entityType: unknown, @Query("entityId") entityId: unknown, @CurrentUser() actor: CurrentUserPayload) {
     if (typeof entityType !== "string" || typeof entityId !== "string" || !entityType || !entityId) throw new NotFoundException();
+    // Add-on access does not imply permission to see the linked business record.
+    if (entityType !== "party" && entityType !== "payment" && entityType !== "sales_invoice") throw new NotFoundException();
+    if (!(await this.permissions.can(actor.id, "read", entityType, actor.companyId))) throw new NotFoundException();
     const links = await this.platform.links.forEntity(actor.companyId, entityType, entityId);
     return links.map((link) => ({
       id: link.id,

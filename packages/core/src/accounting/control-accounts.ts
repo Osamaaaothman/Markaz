@@ -16,11 +16,36 @@ export class ControlAccountError extends Error {
   }
 }
 
+// Category and mapping edits must validate against one another before either can claim a ledger account.
+export async function lockControlConfiguration(tx: TransactionClient, companyId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"control-accounts:" + companyId}, 0))`;
+}
+
+// On category edits check the proposed cost and contra accounts against all mappings. On mapping edits
+// check only the changed key against the fixed-asset subledger. A mapped parent claims its descendants too.
+export async function overlapsAssetMapping(
+  tx: TransactionClient,
+  companyId: string,
+  change: { accountIds: string[] } | { mappingKey: string },
+): Promise<boolean> {
+  const key = "mappingKey" in change ? change.mappingKey : null;
+  const ids = "accountIds" in change ? change.accountIds : [];
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE asset_tree AS (
+      SELECT id, parent_id FROM accounts WHERE company_id = ${companyId}
+        AND (id = ANY(${ids}::text[]) OR (${key}::text IS NOT NULL AND control_source = 'FIXED_ASSETS'))
+      UNION
+      SELECT p.id, p.parent_id FROM accounts p JOIN asset_tree t ON p.id = t.parent_id
+        WHERE p.company_id = ${companyId}
+    )
+    SELECT t.id FROM asset_tree t JOIN account_mappings m ON m.account_id = t.id
+      WHERE m.company_id = ${companyId} AND (${key}::text IS NULL OR m.key = ${key}) LIMIT 1`;
+  return rows.length > 0;
+}
+
 // Recomputes the flag for one company from its mappings, ledger groups and asset categories. Idempotent; call it in the same
 // transaction as any change to one of those three. An account that stops being configured keeps the flag while it has
 // postings, because its balance still belongs to the subledger that created it.
-// Hook for the fixed-assets module: call this inside the transaction that creates or updates an asset category so its
-// accounts are flagged FIXED_ASSETS at once (not wired yet; until then they are flagged at the next sync).
 export async function syncControlAccounts(tx: TransactionClient, companyId: string): Promise<void> {
   await tx.$executeRaw`
     WITH RECURSIVE ledger_tree AS (

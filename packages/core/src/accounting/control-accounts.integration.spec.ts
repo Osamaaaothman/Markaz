@@ -1,6 +1,7 @@
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
+import { AssetCategoryService } from "../fixed-assets/asset-category.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { PartyService } from "../parties/party.service.js";
 import { PrismaAccountingEngine } from "./accounting-engine.service.js";
@@ -16,6 +17,7 @@ describeIfDb("Control accounts — real database", () => {
   const audit = new PrismaAuditLogger(prisma);
   const chart = new ChartOfAccountsService(prisma, audit);
   const mappings = new AccountMappingService(prisma, audit);
+  const categories = new AssetCategoryService(prisma, audit);
   const parties = new PartyService(prisma, audit);
   const engine = new PrismaAccountingEngine(prisma, new PrismaNumberingService());
   const companyId = newId();
@@ -102,5 +104,54 @@ describeIfDb("Control accounts — real database", () => {
     expect(await source(replacement)).toBe("AR");
     await mappings.set("ACCOUNTS_RECEIVABLE", receivable, actor, newId());
     expect(await source(replacement)).toBeNull();
+  });
+
+  it("protects new category accounts immediately and releases only the unused ones after a change", async () => {
+    const cost = await account("1510", "ASSET", true);
+    const replacement = await account("1511", "ASSET", true);
+    const contra = await chart.create({ code: "1590", name: "Accumulated", type: "ASSET", isPostable: true, isContra: true }, actor, newId());
+    const expense = await chart.create({ code: "6100", name: "Depreciation", type: "EXPENSE", isPostable: true }, actor, newId());
+    const category = await categories.create({
+      code: "EQP", name: "Equipment", numberPrefix: "EQP", isDepreciable: true, defaultUsefulLifeMonths: 36,
+      assetAccountId: cost, accumulatedDepreciationAccountId: contra.id, depreciationExpenseAccountId: expense.id,
+    }, actor, newId());
+    expect(await source(cost)).toBe("FIXED_ASSETS");
+    expect(await source(contra.id)).toBe("FIXED_ASSETS");
+    expect(await source(expense.id)).toBeNull();
+    await expect(post("manual", cost)).rejects.toThrow(ControlAccountError);
+    await post("manual", cost, "approved opening correction");
+    await categories.update(category.id, { assetAccountId: replacement, isDepreciable: false }, actor, newId());
+    expect(await source(cost)).toBe("FIXED_ASSETS");
+    expect(await source(replacement)).toBe("FIXED_ASSETS");
+    expect(await source(contra.id)).toBeNull();
+  });
+
+  it("prevents mappings and fixed assets claiming the same ledger in either order", async () => {
+    const stock = await account("1520", "ASSET", true);
+    await mappings.set("INVENTORY", stock, actor, newId());
+    const land = { code: "LND", name: "Land", numberPrefix: "LND", isDepreciable: false };
+    await expect(categories.create({ ...land, assetAccountId: stock }, actor, newId())).rejects.toMatchObject({ code: "ASSET_ACCOUNT_INVALID" });
+    const folder = await account("153", "ASSET", false);
+    const cost = await chart.create({ code: "1530", name: "Land cost", type: "ASSET", isPostable: true, parentId: folder }, actor, newId());
+    const category = await categories.create({ ...land, assetAccountId: cost.id }, actor, newId());
+    await expect(categories.update(category.id, { assetAccountId: stock }, actor, newId())).rejects.toMatchObject({ code: "ASSET_ACCOUNT_INVALID" });
+    await expect(mappings.set("INVENTORY", cost.id, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
+    await expect(mappings.set("CUSTOMER_LEDGER_PARENT", folder, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
+    await expect(mappings.set("POS_CASH_OVER_SHORT", stock, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
+    await expect(prisma.$transaction((tx) => mappings.createInTx(tx, "FIXED_ASSET_SALE_CLEARING", cost.id, actor))).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
+    expect(await mappings.resolve(prisma, companyId, "INVENTORY")).toBe(stock);
+    expect(await source(stock)).toBe("INVENTORY");
+    expect(await source(cost.id)).toBe("FIXED_ASSETS");
+  });
+
+  it("serializes a category creation racing a new mapping on the same unclaimed account", async () => {
+    const id = await account("1540", "ASSET", true);
+    const [created, mapped] = await Promise.allSettled([
+      categories.create({ code: "BLD", name: "Building", numberPrefix: "BLD", isDepreciable: false, assetAccountId: id }, actor, newId()),
+      mappings.set("FIXED_ASSET_SALE_CLEARING", id, actor, newId()),
+    ]);
+    expect([created.status, mapped.status].sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await prisma.fixedAssetCategory.count({ where: { companyId, assetAccountId: id } })).toBe(created.status === "fulfilled" ? 1 : 0);
+    expect(await prisma.accountMapping.count({ where: { companyId, accountId: id } })).toBe(mapped.status === "fulfilled" ? 1 : 0);
   });
 });

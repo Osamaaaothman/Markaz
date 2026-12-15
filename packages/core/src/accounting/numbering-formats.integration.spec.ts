@@ -56,10 +56,21 @@ describeIfDb("Document number formats — real database", () => {
     expect(entry).toMatchObject({ customised: true, preview: "INV-RYD-2027-00012" });
   });
 
+  it("previews the same POS shift number that opening a register allocates, including a custom format", async () => {
+    const shift = () => prisma.$transaction((tx) => allocateDocumentNumber(tx, companyId, "pos_session_no", "PS", "FY2027"));
+    const preview = async () => (await service.list(companyId, "FY2027")).find((entry) => entry.documentType === "pos_session_no");
+    expect(await preview()).toMatchObject({ customised: false, preview: "PS-FY2027-000001" });
+    expect(await shift()).toBe("PS-FY2027-000001");
+    await service.set("pos_session_no", { ...format, prefix: "TILL" }, actor, newId());
+    expect(await preview()).toMatchObject({ customised: true, preview: "TILL-RYD-2027-00002" });
+    expect(await shift()).toBe("TILL-RYD-2027-00002");
+  });
+
   it("refuses a prefix another document in the same table uses, and bad input", async () => {
     await expect(service.set("sales_credit_note_no", format, actor, newId())).rejects.toMatchObject({ code: "PREFIX_IN_USE" });
     await expect(service.set("sales_credit_note_no", { ...format, prefix: "INV", branchCode: null }, actor, newId())).rejects.toMatchObject({ code: "PREFIX_IN_USE" });
     await expect(service.set("sales_invoice_no", { ...format, prefix: "IN-V" }, actor, newId())).rejects.toBeInstanceOf(NumberFormatError);
     await expect(service.set("nope", format, actor, newId())).rejects.toMatchObject({ code: "UNKNOWN_DOCUMENT_TYPE" });
+    await expect(service.set("constructor", format, actor, newId())).rejects.toMatchObject({ code: "UNKNOWN_DOCUMENT_TYPE" });
   });
 });

@@ -14,6 +14,7 @@ export interface AssetSaleContext {
   readonly saleDate: Date;
   // Net of VAT: VAT stays on the invoice.
   readonly proceeds: Prisma.Decimal;
+  readonly clearingAccountId: string;
   readonly salesInvoiceId: string;
   readonly reason: string;
 }
@@ -119,7 +120,7 @@ export class FixedAssetDisposalService {
   async recordSale(tx: TransactionClient, sale: AssetSaleContext, actor: FixedAssetActor, correlationId: string): Promise<void> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
     await lockAssets(tx, actor.companyId, [sale.assetId]);
-    const plan = await this.plan(tx, actor.companyId, sale.assetId, sale.saleDate, true, sale.proceeds);
+    const plan = await this.plan(tx, actor.companyId, sale.assetId, sale.saleDate, true, sale.proceeds, sale.clearingAccountId);
     await this.post(tx, plan, newId(), { disposalDate: sale.saleDate, disposalType: "SALE", reason: sale.reason }, actor, correlationId, `asset-sale:${sale.salesInvoiceId}`, sale.proceeds, sale.salesInvoiceId);
   }
 
@@ -234,7 +235,7 @@ export class FixedAssetDisposalService {
         return { id: disposalId, number, assetId, journalEntryId: posting.journalEntryId, gainLoss: money(gainLoss), assetNumber: plan.asset.number };
   }
 
-  private async plan(db: TransactionClient | PrismaClient, companyId: string, assetId: string, disposalDate: Date, resolveLoss: boolean, proceeds: Prisma.Decimal = ZERO): Promise<Plan> {
+  private async plan(db: TransactionClient | PrismaClient, companyId: string, assetId: string, disposalDate: Date, resolveLoss: boolean, proceeds: Prisma.Decimal = ZERO, clearingAccountId?: string): Promise<Plan> {
     const asset = await db.fixedAsset.findFirst({ where: { id: assetId, companyId }, include: { category: true, usage: true } });
     if (!asset) throw new FixedAssetError("ASSET_NOT_FOUND", "Asset not found");
     if (asset.status !== "ACTIVE" && asset.status !== "FULLY_DEPRECIATED") throw new FixedAssetError("ASSET_NOT_IN_SERVICE", "Only an asset in the ledger and not yet disposed of can be disposed of");
@@ -261,7 +262,7 @@ export class FixedAssetDisposalService {
       lines.push({ accountId: asset.category.accumulatedDepreciationAccountId!, credit: money(final), description: `${label} -- depreciation to disposal date` });
     }
     if (accumulatedAtDisposal.greaterThan(0)) lines.push({ accountId: asset.category.accumulatedDepreciationAccountId!, debit: money(accumulatedAtDisposal), description: label });
-    if (proceeds.greaterThan(0)) lines.push({ accountId: await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_SALE_CLEARING"), debit: money(proceeds), description: `${label} -- sale proceeds` });
+    if (proceeds.greaterThan(0)) lines.push({ accountId: clearingAccountId ?? await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_SALE_CLEARING"), debit: money(proceeds), description: `${label} -- sale proceeds` });
     if (proceeds.greaterThan(bookValue)) lines.push({ accountId: await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_DISPOSAL_GAIN"), credit: money(proceeds.minus(bookValue)), description: `${label} -- gain` });
     const loss = bookValue.minus(proceeds);
     if (loss.greaterThan(0)) {

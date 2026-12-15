@@ -37,7 +37,7 @@ describeIfDb("First-run setup — real database", () => {
     const g21111 = await make("21111", "LIABILITY", false, c21);
     await make("2111102", "LIABILITY", false, g21111);
     await make("2110602", "LIABILITY", true, c21);
-    return { companyId, actor };
+    return { companyId, actor, make };
   }
 
   afterAll(async () => {
@@ -124,6 +124,41 @@ describeIfDb("First-run setup — real database", () => {
     expect(after.requiredDone).toBe(false); // mappings and tax codes are still missing
   });
 
+  it("reports a missing variance account for active tills only, without choosing an account or blocking global setup", async () => {
+    const { companyId, actor, make } = await company();
+    const other = await company();
+    const progress = async () => (await status.status(companyId)).steps.find((s) => s.key === "ACCOUNT_MAPPINGS")!.progress;
+    const before = await progress();
+    const pos = async (id: string) => (await status.readiness(id)).modules.find((m) => m.module === "POS");
+    expect(await pos(companyId)).toBeUndefined();
+    const warehouse = await prisma.warehouse.create({ data: { id: newId(), ref: newId(), companyId, code: "STORE", name: "Store" } });
+    const customer = await prisma.party.create({ data: { id: newId(), ref: newId(), companyId, name: "Walk-in", kind: "CUSTOMER" } });
+    const register = await prisma.posRegister.create({
+      data: {
+        id: newId(), companyId, code: "T1", name: "Till", warehouseId: warehouse.id, walkInCustomerId: customer.id,
+        drawerAccountId: await make("11001", "ASSET", true), safeAccountId: await make("11002", "ASSET", true),
+      },
+    });
+    expect((await pos(companyId))?.missingMappings).toContain("POS_CASH_OVER_SHORT");
+    expect(await pos(other.companyId)).toBeUndefined();
+    expect((await suggestions.suggestions(companyId)).map((s) => s.key)).not.toContain("POS_CASH_OVER_SHORT");
+    await mappings.set("POS_CASH_OVER_SHORT", await make("5900", "EXPENSE", true), actor, cid());
+    expect((await pos(companyId))?.missingMappings).not.toContain("POS_CASH_OVER_SHORT");
+    expect(await progress()).toEqual(before);
+    await prisma.posRegister.update({ where: { id: register.id }, data: { isActive: false } });
+    expect(await pos(companyId)).toBeUndefined();
+  });
+
+  it("does not propose an asset account with an incompatible type, balance or posting status", async () => {
+    const { companyId, make } = await company();
+    await make("4910203", "REVENUE", true);
+    await make("4910204", "EXPENSE", false);
+    const clearing = await make("1112002", "ASSET", true);
+    await prisma.account.update({ where: { id: clearing }, data: { normalBalance: "CREDIT", isContra: true } });
+    const proposed = (await suggestions.suggestions(companyId)).map((s) => s.key);
+    expect(MODULE_MAPPINGS.FIXED_ASSETS.filter((key) => proposed.includes(key))).toEqual([]);
+  });
+
   it("on the seeded chart proposes every account a module needs, so applying them all makes every module's mappings ready", async () => {
     const companyId = newId();
     const actor = { id: "setup-clerk", companyId };
@@ -136,11 +171,26 @@ describeIfDb("First-run setup — real database", () => {
     });
     const needed = [...new Set(Object.values(MODULE_MAPPINGS).flat())];
 
-    expect((await status.readiness(companyId)).ready).toBe(false);
-    const proposed = (await suggestions.suggestions(companyId)).map((s) => s.key);
+    const before = await status.readiness(companyId);
+    expect(before.ready).toBe(false);
+    expect(before.modules.find((m) => m.module === "FIXED_ASSETS")?.missingMappings).toEqual(MODULE_MAPPINGS.FIXED_ASSETS);
+    const plans = await suggestions.suggestions(companyId);
+    expect(plans.filter((s) => s.key.startsWith("FIXED_ASSET_") || s.key === "OPENING_BALANCE_EQUITY").map((s) => [s.key, s.action, s.accountCode])).toEqual([
+      ["FIXED_ASSET_DISPOSAL_LOSS", "MAP_EXISTING", "4910203"],
+      ["FIXED_ASSET_DISPOSAL_GAIN", "MAP_EXISTING", "4910103"],
+      ["FIXED_ASSET_IMPAIRMENT_LOSS", "MAP_EXISTING", "4910204"],
+      ["FIXED_ASSET_SALE_CLEARING", "MAP_EXISTING", "1112002"],
+      ["OPENING_BALANCE_EQUITY", "MAP_EXISTING", "3510102"],
+    ]);
+    expect(await prisma.accountMapping.count({ where: { companyId } })).toBe(0);
+    const proposed = plans.map((s) => s.key);
     expect(needed.filter((k) => !proposed.includes(k))).toEqual([]);
-    const results = await suggestions.apply(proposed, actor, cid());
+    const assetKeys = new Set<string>(MODULE_MAPPINGS.FIXED_ASSETS);
+    const results = await suggestions.apply(proposed.filter((k) => !assetKeys.has(k)), actor, cid());
     expect(results.filter((r) => r.status !== "APPLIED")).toEqual([]);
+    expect((await status.status(companyId)).steps.find((s) => s.key === "ACCOUNT_MAPPINGS")?.done).toBe(true);
+    const assets = await suggestions.apply(MODULE_MAPPINGS.FIXED_ASSETS, actor, cid());
+    expect(assets.filter((r) => r.status !== "APPLIED")).toEqual([]);
 
     const after = await status.readiness(companyId);
     expect(after.modules.flatMap((m) => m.missingMappings)).toEqual([]);
