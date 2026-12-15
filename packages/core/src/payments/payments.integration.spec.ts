@@ -617,7 +617,7 @@ describeIfDb("Payments and allocation — real database", () => {
     });
     const sale = await prisma.posSale.create({
       data: {
-        id: newId(), companyId, sessionId: session.id, clientKey: newId(), kind: "SALE", salesInvoiceId: invoice.id,
+        id: newId(), companyId, sessionId: session.id, clientKey: newId(), requestHash: "a".repeat(64), kind: "SALE", salesInvoiceId: invoice.id,
         customerId: customer.id, totalGross: 10, totalTax: 0, payable: 10, tenderedCash: 10, cashierId: actor.id, receiptToken: newId(),
       },
     });
