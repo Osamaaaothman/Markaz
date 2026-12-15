@@ -47,6 +47,8 @@ export const ACCOUNT_MAPPING_KEYS = [
   // takes the book value of an asset brought in with its opening balance. Optional: only needed once those happen.
   "FIXED_ASSET_DISPOSAL_LOSS",
   "OPENING_BALANCE_EQUITY",
+  // Point of sale: the difference between counted and expected cash when a till session closes. REVIEW: accountant.
+  "POS_CASH_OVER_SHORT",
 ] as const;
 export type AccountMappingKey = (typeof ACCOUNT_MAPPING_KEYS)[number];
 

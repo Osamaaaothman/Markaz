@@ -499,5 +499,36 @@
     "RECOVERED": "عادت إضافة {{addon}} إلى العمل.",
     "SIGNATURE_FAILURES": "وصلت طلبات كثيرة بتوقيع خاطئ إلى إضافة {{addon}} خلال الساعة الماضية. تحقّق من مفتاح التوقيع وبدّل رابط الإشعارات.",
     "LICENSE_INVALID": "تعذّر التحقق من ترخيص الإضافات، لذلك أُوقفت جميع الإضافات. المحاسبة تعمل كالمعتاد."
+  },
+  "pos": {
+    "session": "الوردية",
+    "register": "الصندوق",
+    "cashier": "الكاشير",
+    "openedAt": "وقت الفتح",
+    "closedAt": "وقت الإغلاق",
+    "openingFloat": "رصيد الافتتاح",
+    "cashIn": "إيداع نقدي",
+    "cashOut": "سحب نقدي",
+    "salesCount": "عدد المبيعات",
+    "returnsCount": "عدد المرتجعات",
+    "salesTotal": "المبيعات",
+    "returnsTotal": "المرتجعات",
+    "salesTax": "ضريبة المبيعات",
+    "returnsTax": "ضريبة المرتجعات",
+    "discounts": "الخصومات",
+    "category": "التصنيف",
+    "expectedCash": "النقد المتوقع",
+    "countedCash": "النقد المعدود",
+    "cashVariance": "فرق النقد",
+    "expectedCard": "المتوقع بالبطاقة",
+    "countedCard": "المعدود بالبطاقة",
+    "note": "ملاحظة",
+    "xReport": "تقرير X",
+    "zReport": "تقرير Z",
+    "method": {
+      "CASH": "نقدي",
+      "CARD": "بطاقة"
+    },
+    "summary": "أُغلقت الوردية {{number}} على {{register}}. المبيعات {{sales}}، المرتجعات {{returns}}، فرق النقد {{variance}}."
   }
 }

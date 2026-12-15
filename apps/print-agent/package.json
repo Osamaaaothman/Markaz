@@ -8,7 +8,7 @@
     "dev": "tsc -p tsconfig.json --watch",
     "lint": "eslint \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "echo \"no tests yet\""
+    "test": "tsc -p tsconfig.json && node --test dist/agent.test.js"
   },
   "dependencies": {}
 }

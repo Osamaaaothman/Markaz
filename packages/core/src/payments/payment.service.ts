@@ -205,8 +205,8 @@ export class PaymentService {
     return paymentCashAccounts(this.prisma, companyId, method);
   }
 
-  async create(input: CreatePaymentInput, actor: PaymentActor, correlationId: string, idempotencyKey: string): Promise<PaymentResult> {
-    const result = await this.prisma.$transaction(async (tx) => {
+  async create(input: CreatePaymentInput, actor: PaymentActor, correlationId: string, idempotencyKey: string, external?: TransactionClient): Promise<PaymentResult> {
+    const work = async (tx: TransactionClient): Promise<PaymentResult> => {
       const counterpartyKind = input.counterpartyKind ?? (input.direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER");
       if (counterpartyKind === "ACCOUNT") {
         if (input.partyId) throw new PaymentError("PARTY_KIND_INVALID", "Choose an account without a party");
@@ -348,10 +348,16 @@ export class PaymentService {
       });
 
       return { id: paymentId, number, journalEntryId: posting.journalEntryId, unallocated: amount.minus(allocated).toFixed(4) };
-    });
-
-    await this.audit.log({ actorId: actor.id, action: input.direction === "RECEIPT" ? "customer_receipt.posted" : "supplier_payment.posted", entityType: "Payment", entityId: result.id, after: { ...result }, correlationId });
+    };
+    // With the caller's transaction, the caller calls auditPosted() after it commits.
+    if (external) return work(external);
+    const result = await this.prisma.$transaction(work);
+    await this.auditPosted(input.direction, result, actor, correlationId);
     return result;
+  }
+
+  async auditPosted(direction: PaymentDirection, result: PaymentResult, actor: PaymentActor, correlationId: string): Promise<void> {
+    await this.audit.log({ actorId: actor.id, action: direction === "RECEIPT" ? "customer_receipt.posted" : "supplier_payment.posted", entityType: "Payment", entityId: result.id, after: { ...result }, correlationId });
   }
 
   async get(id: string, companyId: string): Promise<PaymentDetail | null> {

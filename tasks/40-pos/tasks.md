@@ -147,3 +147,62 @@ languages; ZATCA Simulation reporting of POS invoices.
 
 **Scope:** per-device EGS onboarding in the print agent, local signing with secp256k1 in Node, per-device invoice counter
 and previous-hash chain, encrypted local queue, sync and conflict rules, kill switch. Not started without decision B.
+
+---
+
+# Additions from the competitor review (see COMPETITORS.md)
+
+### POS-15 · Promotions
+**User story:** As a shop owner, I want time-bound offers to apply themselves at the till, so that cashiers never calculate them.
+**Acceptance criteria:** percent/amount off an item or category, buy X get Y, bundle price; date range, weekdays and hours;
+computed on the server and recorded on the invoice line as a discount; a manual discount does not stack silently.
+
+### POS-16 · Loyalty points
+**User story:** As a shop owner, I want customers to earn and spend points, so that they come back.
+**Acceptance criteria:** earn rate and redeem value per company; append-only point ledger per customer; returns claw back
+points; accounting treatment of the liability confirmed before redemption posts (DECISION NEEDED).
+
+### POS-17 · Gift cards and store credit
+**User story:** As a customer, I want a gift card or store credit, so that I can pay with it later.
+**Acceptance criteria:** issue, redeem, balance lookup; liability account through account mapping; never negative;
+VAT point and posting confirmed by an accountant before enabling (DECISION NEEDED).
+
+### POS-18 · Held orders and layaway
+**User story:** As a cashier, I want to park a cart and recall it on any till, so that the queue keeps moving.
+**Acceptance criteria:** held carts stored on the server per register/branch with a name or phone; recall re-prices;
+no accounting or stock effect until sold. Deposits (customer advances) are out until accounting confirms them.
+
+### POS-19 · Customer-facing display
+**Acceptance criteria:** second window shows lines, totals, change and the receipt QR; AR/EN; no staff data.
+
+### POS-20 · Phone lookup and quick add customer
+**Acceptance criteria:** search by phone or name from the till; create with name and phone only; duplicate phone warns.
+
+### POS-21 · Shift and cashier performance reports
+**Acceptance criteria:** sales, returns, discounts, average basket, items per basket and variance by cashier and date range.
+
+### POS-22 · Stock at the till: low-stock alert, other branches, transfer request
+**Acceptance criteria:** on-hand in the register warehouse on each line; warning below reorder point; stock per warehouse
+for any item; create a transfer request without moving stock.
+
+### POS-23 · End-of-day summary email
+**Acceptance criteria:** recipients per company; sent after session close through the existing mail job; AR/EN.
+
+### POS-24 · Touch/kiosk mode and keyboard-only mode
+**Acceptance criteria:** large-tile mode without app chrome; every sale step reachable by keyboard with a shortcut sheet.
+
+### POS-25 · Digital receipt by QR
+**Acceptance criteria:** unguessable token per sale; public page shows only that receipt; rate limited; the ZATCA QR
+stays unchanged and separate.
+
+### POS-26 · Returns without a receipt
+**Acceptance criteria:** separate permission and manager PIN; credit note without an original reference only if the
+compliance pack allows it, otherwise blocked with a clear message.
+
+---
+
+# Restaurant phase (after all retail work; ADR first)
+
+### POS-R1 · Tables and floor plan
+### POS-R2 · Item modifiers
+### POS-R3 · Kitchen display
