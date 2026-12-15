@@ -3272,6 +3272,7 @@ model PosSalePayment {
   reference String?
   terminalProvider String? @map("terminal_provider")
   terminalTransactionId String? @map("terminal_transaction_id")
+  @@index([companyId, paymentId], map: "pos_sale_payments_company_payment_idx")
   @@map("pos_sale_payments")
 }
 
@@ -3382,6 +3383,7 @@ model FixedAssetEvent {
   asset            FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
 
   @@index([companyId, assetId])
+  @@unique([companyId, journalEntryId], map: "fixed_asset_events_company_journal_key")
   @@map("fixed_asset_events")
 }
 
