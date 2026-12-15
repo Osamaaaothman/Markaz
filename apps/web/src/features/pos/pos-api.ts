@@ -153,6 +153,7 @@ export const posApi = {
   findSale: (q: string) => get<FoundSale>("/v1/pos/sales/lookup", { q }),
   refund: (body: { sessionId: string; originalInvoiceId: string; lines: { originalLineId: string; quantity: string }[]; refundMethod: TenderMethod }, key: string) =>
     post<SaleResult>("/v1/pos/returns", body, key),
+  recover: (sessionId: string, key: string) => get<{ transaction: SaleResult | null }>(`/v1/pos/sessions/${sessionId}/transactions/${encodeURIComponent(key)}`),
   receipt: (saleId: string) => get<Receipt>(`/v1/pos/sales/${saleId}/receipt`),
   publicReceipt: (token: string) => get<Receipt>(`/v1/public/pos-receipts/${encodeURIComponent(token)}`),
   openSession: (registerId: string, openingFloat: string) => post<{ id: string }>("/v1/pos/sessions", { registerId, openingFloat }),

@@ -7,6 +7,18 @@ import type { Receipt } from "./pos-api";
 const DOTS = { 80: 576, 58: 384 } as const;
 const AGENT_KEY = "erp-pos-print-agent";
 
+// A till must never forward receipts to a remote host, including via redirects.
+export function validAgentUrl(address: string): boolean {
+  if (!address.trim()) return true;
+  try {
+    const url = new URL(address);
+    return ["http:", "https:"].includes(url.protocol) && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+      && url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 export const agentUrl = (): string => localStorage.getItem(AGENT_KEY) ?? "";
 export const setAgentUrl = (url: string): void => localStorage.setItem(AGENT_KEY, url.trim().replace(/\/$/, ""));
 
@@ -72,12 +84,13 @@ export async function renderReceipt(receipt: Receipt, t: TFunction, language: st
         ctx.fillText(row.text, width / 2, y, width);
       } else {
         ctx.textAlign = rtl ? "right" : "left";
-        ctx.fillText(row.text, rtl ? width : 0, y, row.end ? width * 0.62 : width);
+        const endWidth = row.end ? Math.min(width * 0.6, Math.ceil(ctx.measureText(row.end).width) + 2) : 0;
+        ctx.fillText(row.text, rtl ? width : 0, y, row.end ? width - endWidth - 12 : width);
         if (row.end) {
           // Amounts and dates always read left to right.
           ctx.direction = "ltr";
           ctx.textAlign = rtl ? "left" : "right";
-          ctx.fillText(row.end, rtl ? 0 : width, y);
+          ctx.fillText(row.end, rtl ? 0 : width, y, endWidth);
           ctx.direction = rtl ? "rtl" : "ltr";
         }
       }
@@ -110,9 +123,9 @@ function toRaster(canvas: HTMLCanvasElement): { widthBytes: number; height: numb
 
 async function sendToAgent(path: "print" | "drawer", body: unknown): Promise<boolean> {
   const base = agentUrl();
-  if (!base) return false;
+  if (!base || !validAgentUrl(base)) return false;
   try {
-    const response = await fetch(`${base}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const response = await fetch(`${base}/${path}`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(5000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return response.ok;
   } catch {
     return false;

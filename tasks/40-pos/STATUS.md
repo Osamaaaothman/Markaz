@@ -1,4 +1,27 @@
-# POS status (branch `claude/pos-3a6e09`, not pushed)
+# POS status
+
+## Integration branch — 2026-12-15
+
+Branch `codex/erp-pos-dec15` integrates the December 8 work with main at `320612af`.
+The parent release owns deployment. Apply `20261210090000_pos` once before starting the new API.
+This unpublished migration includes the required transaction request hash. If a database already
+has the earlier draft, reconcile it separately before upgrading. Never reset a shared database.
+
+- Admin receives the five POS permissions. Assign sell, return, approve, read and manage individually
+  to other roles as needed. Read and management screens work without sell.
+- Configure POS_CASH_OVER_SHORT, a walk-in customer, warehouse, dedicated drawer, safe, optional
+  card account, receipt width, tax codes, item sale prices and barcodes. Review the EGS assignment,
+  manager PIN, cashier assignments and open fiscal period before enabling a register.
+- Keep summary recipients empty for dry runs. Enable receipt devices only on the intended till,
+  after verifying the local agent and exact allowed browser origin. Leave the agent blank for browser print.
+- Confirm variance and sub-halala accounting with the accountant before activation. See BLOCKERS.md
+  for the remaining product decisions and hardware acceptance steps.
+- The browser smoke test runs with `node scripts/pos-browser.mjs` from the repository root after
+  building @erp/shared. It uses Edge by default and accepts POS_BROWSER=chrome. Ports 5461 and
+  5462 are reserved for the fixture and mocked device. All API calls and device jobs are intercepted.
+  Set POS_SHOTS to a temporary directory to capture desktop English and mobile Arabic screenshots.
+
+## Original handoff — 2026-12-08
 
 | Task | State | Note |
 |---|---|---|
@@ -32,7 +55,7 @@
 | Price lists (NEXT-3) | other branch | till prices through `PosPriceProvider` |
 
 
-## Resume point (paused 2026-12-08)
+### Historical resume point (paused 2026-12-08)
 
 **Next task:** no build step is half-done. Osama's review, then the hardware test (POS-5/POS-13,
 `apps/print-agent/README.md`) and the accountant's answers in `BLOCKERS.md` (POS-16 redemption, POS-17,

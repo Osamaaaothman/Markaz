@@ -9,12 +9,22 @@ import { Link } from "react-router-dom";
 import { apiClient } from "../../shared/api/client";
 import { formatDateTime } from "../../shared/lib/format-date";
 import { localizedName } from "../../shared/lib/localized-name";
-import { posApi, type Named, type PosContext, type SessionReport } from "./pos-api";
+import { usePermissions } from "../../shared/auth/use-permissions";
+import { useCurrentUser } from "../../shared/auth/use-current-user";
+import { formatAmount } from "../../shared/lib/money";
+import { type Named, type SessionReport } from "./pos-api";
 import type { BarcodeRule } from "./pos-cart";
-import { agentUrl, setAgentUrl } from "./receipt-print";
+import { agentUrl, setAgentUrl, validAgentUrl } from "./receipt-print";
 import { ReportView } from "./ShiftDialogs";
 import { usePosError } from "./use-pos-error";
 import "./pos.css";
+
+function ListState({ query }: { query: { isPending: boolean; isError: boolean; data: unknown[] | undefined; refetch: () => Promise<unknown> } }): React.JSX.Element | null {
+  const { t } = useTranslation("pos");
+  if (query.isPending) return <li role="status">{t("common.loading")}</li>;
+  if (query.isError) return <li className="pos-error pos-row" role="alert">{t("errors.UNKNOWN")}<Button outlined label={t("common.retry")} onClick={() => void query.refetch()} /></li>;
+  return query.data?.length ? null : <li className="pos-empty">{t("admin.none")}</li>;
+}
 
 interface Option extends Named {
   code?: string;
@@ -141,6 +151,7 @@ function Registers({ options }: { options: Options }): React.JSX.Element {
     <>
       <Button label={t("admin.newRegister")} icon="pi pi-plus" onClick={() => setEditing("new")} />
       <ul className="pos-list">
+        <ListState query={list} />
         {list.data?.map((r) => (
           <li key={r.id}>
             <button type="button" onClick={() => setEditing(r)}>
@@ -200,6 +211,7 @@ function Items({ options }: { options: Options }): React.JSX.Element {
     <>
       <InputText placeholder={t("admin.searchItems")} value={query} onChange={(e) => setQuery(e.target.value)} />
       <ul className="pos-list">
+        <ListState query={list} />
         {list.data?.map((item) => (
           <li key={item.id}>
             <button type="button" onClick={() => void read<Profile>(`/v1/pos/items/${item.id}/profile`).then((profile) => setEditing({ item, profile }))}>
@@ -282,6 +294,7 @@ function Offers(): React.JSX.Element {
     <>
       <Button label={t("admin.newOffer")} icon="pi pi-plus" onClick={() => setEditing("new")} />
       <ul className="pos-list">
+        <ListState query={list} />
         {list.data?.map((p) => (
           <li key={p.id}>
             <button type="button" onClick={() => setEditing(p)}>
@@ -340,6 +353,7 @@ function SettingsForm({ initial }: { initial: Settings }): React.JSX.Element {
       onSubmit={(e) => {
         e.preventDefault();
         setSaved(false);
+        if (!validAgentUrl(agent)) return;
         void guard(async () => {
           await apiClient.put("/v1/pos/settings", {
             barcodeRules: rule?.prefix ? [rule, ...initial.barcodeRules.slice(1)] : [],
@@ -373,6 +387,7 @@ function SettingsForm({ initial }: { initial: Settings }): React.JSX.Element {
           </label>
         </>
       )}
+      {!validAgentUrl(agent) && <p role="alert" className="pos-error">{t("settings.localOnly")}</p>}
       <label>{t("settings.printAgent")}<InputText dir="ltr" placeholder="http://127.0.0.1:9321" value={agent} onChange={(e) => setAgent(e.target.value)} /></label>
       <label>{t("settings.pin")}<InputText type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} /></label>
       {error && <p className="pos-error">{error}</p>}
@@ -388,32 +403,35 @@ function Shifts({ currency }: { currency: string }): React.JSX.Element {
     queryKey: ["pos", "sessions"],
     queryFn: () => read<{ id: string; number: string; cashier: string; status: string; openedAt: string; cashVariance: string | null }[]>("/v1/pos/sessions"),
   });
+  const { guard, error } = usePosError();
   const [report, setReport] = useState<SessionReport | null>(null);
   return (
     <>
       <ul className="pos-list">
+        <ListState query={list} />
         {list.data?.map((s) => (
           <li key={s.id}>
-            <button type="button" onClick={() => void posApi.report(s.id).then(setReport)}>
+            <button type="button" onClick={() => void guard(async () => setReport(await read<SessionReport>(`/v1/pos/reports/${s.id}`)))}>
               <span dir="ltr">{s.number}</span>
               <span>{formatDateTime(s.openedAt, i18n.language)}</span>
               <span>{s.cashier}</span>
               <span>{t(`status.${s.status}`)}</span>
-              <span dir="ltr">{s.cashVariance === null ? "—" : Number(s.cashVariance).toFixed(2)}</span>
+              <span dir="ltr">{s.cashVariance === null ? "—" : formatAmount(s.cashVariance, currency)}</span>
             </button>
           </li>
         ))}
       </ul>
+      {error && <p role="alert" className="pos-error">{error}</p>}
       {report && (
         <Dialog header={report.number} visible onHide={() => setReport(null)} className="pos-dialog">
-          <ReportView report={report} currency={currency} />
+          <ReportView management report={report} currency={currency} />
         </Dialog>
       )}
     </>
   );
 }
 
-function Cashiers(): React.JSX.Element {
+function Cashiers({ currency }: { currency: string }): React.JSX.Element {
   const { t } = useTranslation("pos");
   const today = new Date().toISOString().slice(0, 10);
   const [from, setFrom] = useState(today);
@@ -425,13 +443,15 @@ function Cashiers(): React.JSX.Element {
         `/v1/pos/performance?from=${from}&to=${to}`,
       ),
   });
-  const money = (v: string): string => Number(v).toFixed(2);
+  const money = (v: string): string => formatAmount(v, currency);
   return (
     <>
       <div className="pos-actions">
-        <InputText type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        <InputText type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        <InputText type="date" aria-label={t("field.startsOn")} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <InputText type="date" aria-label={t("field.endsOn")} value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
+      <ul className="pos-list"><ListState query={list} /></ul>
+      <div className="pos-table-scroll">
       <table className="p-datatable-table pos-table">
         <thead>
           <tr>
@@ -449,12 +469,13 @@ function Cashiers(): React.JSX.Element {
               <td dir="ltr">{money(row.returnsTotal)}</td>
               <td dir="ltr">{money(row.discounts)}</td>
               <td dir="ltr">{money(row.averageBasket)}</td>
-              <td dir="ltr">{money(row.itemsPerBasket)}</td>
+              <td dir="ltr">{row.itemsPerBasket}</td>
               <td dir="ltr">{money(row.cashVariance)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
     </>
   );
 }
@@ -466,10 +487,15 @@ function Transfers({ canManage }: { canManage: boolean }): React.JSX.Element {
     queryFn: () => read<{ id: string; status: string; quantity: string; item: Named | null; from: Named | null; to: Named | null }[]>("/v1/pos/transfer-requests"),
   });
   const name = (n: Named | null): string => (n ? localizedName(n, i18n.language) : "—");
-  const setStatus = (id: string, status: "DONE" | "CANCELLED"): void => void apiClient.post(`/v1/pos/transfer-requests/${id}/status`, { status }).then(() => list.refetch());
+  const { error, busy, guard } = usePosError();
+  const setStatus = (id: string, status: "DONE" | "CANCELLED"): void => void guard(async () => {
+    await apiClient.post(`/v1/pos/transfer-requests/${id}/status`, { status });
+    await list.refetch();
+  });
   return (
     <ul className="pos-list">
-      {list.data?.length === 0 && <li>{t("admin.none")}</li>}
+      <ListState query={list} />
+      {error && <li role="alert" className="pos-error">{error}</li>}
       {list.data?.map((r) => (
         <li key={r.id} className="pos-row">
           <span>{name(r.item)} × {Number(r.quantity)}</span>
@@ -477,7 +503,7 @@ function Transfers({ canManage }: { canManage: boolean }): React.JSX.Element {
           <span>{t(`status.${r.status}`)}</span>
           {canManage && r.status === "OPEN" && (
             <span className="pos-actions">
-              <Button outlined label={t("admin.done")} onClick={() => setStatus(r.id, "DONE")} />
+              <Button outlined disabled={busy} label={t("admin.done")} onClick={() => setStatus(r.id, "DONE")} />
               <Button outlined severity="danger" label={t("common.cancel")} onClick={() => setStatus(r.id, "CANCELLED")} />
             </span>
           )}
@@ -489,24 +515,33 @@ function Transfers({ canManage }: { canManage: boolean }): React.JSX.Element {
 
 export function PosAdminPage(): React.JSX.Element {
   const { t } = useTranslation("pos");
-  const context = useQuery<PosContext>({ queryKey: ["pos", "context"], queryFn: posApi.context });
-  const canManage = context.data?.can.manage ?? false;
+  const { can } = usePermissions();
+  const currency = useCurrentUser().data?.companyDefaultCurrency;
+  const canManage = can("pos:manage");
+  const canRead = can("pos:read") && currency !== undefined;
   const options = useQuery({ queryKey: ["pos", "setup-options"], queryFn: () => read<Options>("/v1/pos/setup-options"), enabled: canManage });
   const settings = useQuery({ queryKey: ["pos", "settings"], queryFn: () => read<Settings>("/v1/pos/settings"), enabled: canManage });
   return (
-    <div className="erp-page">
+    <div className="erp-page pos-admin">
       <div className="pos-row">
         <h1>{t("admin.title")}</h1>
-        <Link to="/pos" className="erp-button-link">{t("admin.openTill")}</Link>
+        {can("pos:sell") && <Link to="/pos" className="erp-button-link">{t("admin.openTill")}</Link>}
       </div>
-      <TabView>
-        <TabPanel header={t("admin.shifts")}>{context.data && <Shifts currency={context.data.currency} />}</TabPanel>
-        <TabPanel header={t("admin.cashiers")}><Cashiers /></TabPanel>
-        <TabPanel header={t("admin.transfers")}><Transfers canManage={canManage} /></TabPanel>
-        {options.data && <TabPanel header={t("admin.registers")}><Registers options={options.data} /></TabPanel>}
-        {options.data && <TabPanel header={t("admin.items")}><Items options={options.data} /></TabPanel>}
+      {canManage && (options.isPending || settings.isPending) && <p role="status">{t("common.loading")}</p>}
+      {canManage && (options.isError || settings.isError) && (
+        <div role="alert" className="pos-row pos-error">
+          {t("errors.UNKNOWN")}
+          <Button outlined label={t("common.retry")} onClick={() => { void options.refetch(); void settings.refetch(); }} />
+        </div>
+      )}
+      <TabView scrollable>
+        {canRead && <TabPanel header={t("admin.shifts")}><Shifts currency={currency} /></TabPanel>}
+        {canRead && <TabPanel header={t("admin.cashiers")}><Cashiers currency={currency} /></TabPanel>}
+        {canRead && <TabPanel header={t("admin.transfers")}><Transfers canManage={canManage} /></TabPanel>}
+        {canManage && options.data && <TabPanel header={t("admin.registers")}><Registers options={options.data} /></TabPanel>}
+        {canManage && options.data && <TabPanel header={t("admin.items")}><Items options={options.data} /></TabPanel>}
         {canManage && <TabPanel header={t("admin.offers")}><Offers /></TabPanel>}
-        {settings.data && <TabPanel header={t("admin.settings")}><SettingsForm initial={settings.data} /></TabPanel>}
+        {canManage && settings.data && <TabPanel header={t("admin.settings")}><SettingsForm initial={settings.data} /></TabPanel>}
       </TabView>
     </div>
   );

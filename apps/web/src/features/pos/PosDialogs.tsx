@@ -208,17 +208,22 @@ export function PaymentDialog({ payable, currency, hasCard, busy, error, onClose
   const input = useRef<HTMLInputElement>(null);
 
   // Halalas as integers: the split and the change are exact.
-  const halalas = (v: string): number => Math.round(Number(v || "0") * 100);
-  const money = (v: number): string => (v / 100).toFixed(2);
+  const halalas = (v: string): number => {
+    const [whole, fraction = ""] = v.split(".");
+    return Number((whole || "0") + fraction.padEnd(2, "0"));
+  };
+  const money = (v: number): string => Math.trunc(v / 100) + "." + String(v % 100).padStart(2, "0");
+  const valid = (v: string): boolean => v === "" || /^\d{1,12}(?:\.\d{1,2})?$/.test(v);
   const total = halalas(payable);
-  const cardPart = Math.min(halalas(card), total);
+  const invalid = !valid(card) || halalas(card) > total || !valid(received);
+  const cardPart = valid(card) ? Math.min(halalas(card), total) : 0;
   const cashPart = total - cardPart;
-  const handed = received === "" ? cashPart : halalas(received);
+  const handed = !cashPart || received === "" || !valid(received) ? cashPart : halalas(received);
   const change = handed - cashPart;
   const needsReference = cardPart > 0 && !reference.trim();
 
   const pay = (): void => {
-    if (busy || change < 0 || needsReference) return;
+    if (busy || invalid || change < 0 || needsReference) return;
     onPay({
       tenders: [
         ...(cashPart > 0 ? [{ method: "CASH" as const, amount: money(cashPart) }] : []),
@@ -229,7 +234,7 @@ export function PaymentDialog({ payable, currency, hasCard, busy, error, onClose
   };
 
   return (
-    <Dialog header={t("payment.title")} visible onHide={onClose} className="pos-dialog" onShow={() => input.current?.focus()}>
+    <Dialog header={t("payment.title")} visible onHide={() => !busy && onClose()} className="pos-dialog" onShow={() => input.current?.focus()}>
       <form
         className="pos-form"
         onSubmit={(e) => {
@@ -272,7 +277,8 @@ export function PaymentDialog({ payable, currency, hasCard, busy, error, onClose
           <strong dir="ltr">{formatMoney(money(Math.max(change, 0)), currency)}</strong>
         </p>
         {error && <p className="pos-error" role="alert">{error}</p>}
-        <Button type="submit" className="pos-primary" label={t("payment.confirm")} loading={busy} disabled={change < 0 || needsReference} />
+        {invalid && <p role="alert" className="pos-error">{t("payment.invalid")}</p>}
+        <Button type="submit" className="pos-primary" label={t("payment.confirm")} loading={busy} disabled={invalid || change < 0 || needsReference} />
       </form>
     </Dialog>
   );

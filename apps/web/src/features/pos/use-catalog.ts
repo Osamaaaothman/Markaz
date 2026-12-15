@@ -39,7 +39,8 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
   }
 }
 
-export function useCatalog(registerId: string): { items: CatalogItem[]; stock: Record<string, string>; ready: boolean; refresh: () => Promise<void> } {
+export function useCatalog(registerId: string): { items: CatalogItem[]; stock: Record<string, string>; ready: boolean; failed: boolean; refresh: () => Promise<void> } {
+  const [failed, setFailed] = useState(false);
   const [data, setData] = useState<Stored | null>(null);
   const latest = useRef<Stored | null>(null);
 
@@ -53,10 +54,11 @@ export function useCatalog(registerId: string): { items: CatalogItem[]; stock: R
       for (const row of delta.stock) stock[row.itemId] = row.quantity;
       const next = { asOf: delta.asOf, items: [...items.values()], stock };
       latest.current = next;
+      setFailed(false);
       setData(next);
       await run("readwrite", (store) => store.put(next, registerId));
     } catch {
-      /* offline: keep showing the cached copy */
+      setFailed(true);
     }
   }, [registerId]);
 
@@ -79,5 +81,5 @@ export function useCatalog(registerId: string): { items: CatalogItem[]; stock: R
     };
   }, [registerId, refresh]);
 
-  return { items: data?.items ?? [], stock: data?.stock ?? {}, ready: data !== null, refresh };
+  return { items: data?.items ?? [], stock: data?.stock ?? {}, ready: data !== null, failed, refresh };
 }
