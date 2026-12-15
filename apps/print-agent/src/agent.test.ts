@@ -16,7 +16,7 @@ const server = createAgent({
 let base = "";
 
 before(async () => {
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(Number(process.env["POS_TEST_AGENT_PORT"] ?? 0), "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 after(() => server.close());
@@ -43,4 +43,6 @@ void test("only the configured web origin may print", async () => {
   assert.equal((await post("/print", "http://shop.local", job)).status, 204);
   assert.equal((await post("/drawer", "http://shop.local", {})).status, 204);
   assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], encode(job));
+  assert.deepEqual(sent[1], DRAWER_KICK);
 });
