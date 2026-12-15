@@ -1,3 +1,4 @@
+import { cameFrom } from "../../shared/lib/document-path";
 import { RangeStatus } from "./RangeStatus";
 import { useReportRange, calendarDate } from "./use-report-range";
 import { useMemo } from "react";
@@ -69,7 +70,7 @@ export function AccountStatementPage(): React.JSX.Element {
     <div className="erp-page">
       <div className="erp-page__header">
         <div>
-          {location.state?.fromReport === true ? (
+          {cameFrom(location.state, "fromReport") ? (
             <button type="button" className="erp-button-link" onClick={() => void navigate(-1)}>
               {t("shell.backToReport")}
             </button>

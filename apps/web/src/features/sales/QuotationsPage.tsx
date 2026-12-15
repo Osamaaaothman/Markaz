@@ -1,3 +1,4 @@
+import { cameFrom } from "../../shared/lib/document-path";
 import { newId } from "@erp/shared";
 import { QuotationEmailHistory } from "./QuotationEmailHistory";
 import { DocumentTrail } from "../documents/DocumentTrail";
@@ -91,7 +92,7 @@ export function QuotationsPage(): React.JSX.Element {
         </>
       )}
 
-      <QuotationDialog id={viewId} onHide={() => origin.state?.fromSearch ? void navigate(-1) : setViewId(null)} />
+      <QuotationDialog id={viewId} onHide={() => cameFrom(origin.state, "fromSearch") ? void navigate(-1) : setViewId(null)} />
     </div>
   );
 }
