@@ -161,7 +161,7 @@ describeIfDb("Changes to an asset in service — real database", () => {
     await mappings.set("FIXED_ASSET_SALE_CLEARING", clearing, t.actor, newId());
     await mappings.set("FIXED_ASSET_DISPOSAL_GAIN", await make("4900", "REVENUE"), t.actor, newId());
     const invoiceId = newId();
-    await prisma.$transaction((tx) => disposals.recordSale(tx, { assetId: t.id, saleDate: d(2026, 3, 31), proceeds: dec(11000), salesInvoiceId: invoiceId, reason: "sold" }, t.actor, newId()));
+    await prisma.$transaction((tx) => disposals.recordSale(tx, { assetId: t.id, saleDate: d(2026, 3, 31), proceeds: dec(11000), clearingAccountId: clearing, salesInvoiceId: invoiceId, reason: "sold" }, t.actor, newId()));
     const sold = await get(t);
     expect(sold.status).toBe("DISPOSED");
     // 90 days of 365 on 12,000 were taken first; the rest of the price over book value is the gain.
