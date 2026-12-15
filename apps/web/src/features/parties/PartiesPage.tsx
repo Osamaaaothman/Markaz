@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { ImportButton } from "../../shared/ui/imports/ImportButton";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -37,6 +38,8 @@ function PartiesTab({
 }): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { can } = usePermissions();
+  const [params, setParams] = useSearchParams();
+  const recordId = params.get("view");
   const [query, setQuery] = useState("");
   const [created, setCreated] = useState<CreatedInfo | null>(null);
   const [includeInactive, setIncludeInactive] = useState(false);
@@ -45,9 +48,10 @@ function PartiesTab({
 
   const debouncedQuery = useDebouncedValue(query);
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useParties({
-    q: debouncedQuery,
+    q: recordId ? "" : debouncedQuery,
+    ...(recordId ? {recordId} : {}),
     kind,
-    includeInactive,
+    includeInactive: !!recordId || includeInactive,
   });
   // The "others" tab (kind=null) shows only legacy kinds not covered by the main tabs.
   const parties = (data?.pages.flatMap((page) => page.data) ?? []).filter(
@@ -63,17 +67,17 @@ function PartiesTab({
     <div>
       <div className="erp-page__header" style={{ marginBlockEnd: "1rem" }}>
         <div className="coa-toolbar" style={{ flex: 1 }}>
-          <div className="coa-search">
+          {recordId ? <button className="erp-button-link" type="button" onClick={()=>setParams(kind ? {kind} : {kind:"OTHER"}, {replace:true})}>{t("shell.showAll")}</button> : <div className="coa-search">
             <InputText
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("parties.searchPlaceholder")}
               aria-label={t("parties.searchPlaceholder")}
             />
-          </div>
+          </div>}
           <div className="coa-levels">
             <label className="coa-levels" htmlFor={`partiesInactive-${kind}`}>
-              <InputSwitch inputId={`partiesInactive-${kind}`} checked={includeInactive} onChange={(e) => setIncludeInactive(Boolean(e.value))} />
+              <InputSwitch disabled={!!recordId} inputId={`partiesInactive-${kind}`} checked={!!recordId || includeInactive} onChange={(e) => setIncludeInactive(Boolean(e.value))} />
               <span className="coa-levels__label">{t("parties.showInactive")}</span>
             </label>
           </div>
@@ -171,6 +175,9 @@ function PartiesTab({
 }
 
 export function PartiesPage(): React.JSX.Element {
+  const [params, setParams] = useSearchParams();
+  const kind = params.get("kind");
+  const index = kind === "CUSTOMER_SUPPLIER" ? 0 : TABS.findIndex(tab => tab.kind === kind);
   const { t } = useTranslation();
 
   return (
@@ -182,7 +189,7 @@ export function PartiesPage(): React.JSX.Element {
         </div>
       </div>
 
-      <TabView className="erp-tabs">
+      <TabView className="erp-tabs" activeIndex={!kind ? 0 : index < 0 ? TABS.length-1 : index} onTabChange={e=>setParams({kind:TABS[e.index]?.kind ?? "OTHER"},{replace:true})}>
         {TABS.map((tab) => (
           <TabPanel key={tab.kind ?? "others"} header={t(tab.labelKey)} leftIcon={`${tab.icon} me-2`}>
             <PartiesTab kind={tab.kind} defaultKind={tab.kind ?? "COMPANY"} />

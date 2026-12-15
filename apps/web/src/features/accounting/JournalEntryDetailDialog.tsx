@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { usePermissions } from "../../shared/auth/use-permissions";
+import { documentPath } from "../../shared/lib/document-path";
 import { useTranslation } from "react-i18next";
 import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
@@ -19,9 +22,19 @@ export function JournalEntryDetailDialog({
   onHide: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { data: entry, isPending, isError, refetch } = useJournalEntry(entryId);
+  const { can } = usePermissions();
+  const sourceType = entry?.sourceDocumentType;
+  const kind = sourceType === "customer_receipt" || sourceType === "supplier_payment" ? "payment" : sourceType;
+  const permission = kind === "goods_return" ? "supplier_invoice" : kind;
+  const sourcePath = kind && entry?.sourceDocumentId && can(permission + ":read")
+    ? documentPath(kind, entry.sourceDocumentId)
+    : null;
+  const sourceLabel = sourceType
+    ? t(`accounting.journalEntries.sourceTypes.${sourceType}`, { defaultValue: sourceType })
+    : null;
   const accountLabel = useAccountLabel();
   const labelKey = useAccountLabelKey();
-  const { data: entry, isPending, isError } = useJournalEntry(entryId);
 
   return (
     <Dialog
@@ -34,7 +47,7 @@ export function JournalEntryDetailDialog({
       {isPending ? (
         <PageSkeleton />
       ) : isError || !entry ? (
-        <p className="erp-page__error">{t("accounting.journalEntries.loadError")}</p>
+        <div role="alert"><p className="erp-page__error">{t("accounting.journalEntries.loadError")}</p><button type="button" className="erp-button-link" onClick={() => void refetch()}>{t("actions.retry")}</button></div>
       ) : (
         <div className="erp-form">
           {entry.isReversal ? (
@@ -71,7 +84,7 @@ export function JournalEntryDetailDialog({
             <div className="erp-form__row">
               <div className="erp-field">
                 <label>{t("accounting.journalEntries.sourceDocumentType")}</label>
-                <p>{t(`accounting.journalEntries.sourceTypes.${entry.sourceDocumentType}`, { defaultValue: entry.sourceDocumentType })}</p>
+                <p>{sourcePath ? <Link className="mk-drill" to={sourcePath}>{sourceLabel}</Link> : sourceLabel}</p>
               </div>
             </div>
           ) : null}

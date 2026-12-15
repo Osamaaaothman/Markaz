@@ -463,8 +463,7 @@ html body .p-dialog-mask.p-component-overlay {
   backdrop-filter: blur(4px);
 }
 
-html body .p-dialog,
-html body .mk-palette {
+html body .p-dialog {
   /* Shared sizing also covers confirmation and created dialogs with legacy inline widths. */
   width: 80vw !important;
   inline-size: 80vw !important;
@@ -490,8 +489,7 @@ html body .p-dialog.p-dialog-maximized {
 }
 
 @media (max-width: 640px) {
-  html body .p-dialog,
-  html body .mk-palette {
+  html body .p-dialog {
     width: 96vw !important;
     inline-size: 96vw !important;
   }

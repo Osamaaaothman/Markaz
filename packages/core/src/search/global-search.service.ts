@@ -5,6 +5,8 @@ export interface SearchHit {
   readonly kind: string;
   readonly id: string;
   readonly title: string;
+  readonly titleAr?: string;
+  readonly partyKind?: string;
 }
 
 const PER_KIND = 5;
@@ -19,13 +21,17 @@ export class GlobalSearchService {
   ) {}
 
   async search(companyId: string, actorId: string, rawQuery: string): Promise<SearchHit[]> {
-    const q = rawQuery.trim().slice(0, 100);
-    if (q.length < 2) return [];
+    const input = rawQuery.trim().slice(0, 100);
+    if (input.length < 2) return [];
+    const q = input.replace(/[\\%_]/g, (character) => "\\" + character);
     const finders = this.finders();
     const results = await Promise.all(
-      Object.entries(finders).map(async ([resource, find]) =>
-        (await this.permissions.can(actorId, "read", resource, companyId)) ? find(companyId, q) : [],
-      ),
+      Object.entries(finders).map(async ([resource, find]) => {
+        if (!(await this.permissions.can(actorId, "read", resource, companyId))) return [];
+        if (resource === "account" && !(await this.permissions.can(actorId, "read", "journal_entry", companyId)))
+          return [];
+        return find(companyId, q);
+      }),
     );
     return results.flat();
   }
@@ -35,7 +41,7 @@ export class GlobalSearchService {
     const byNumber = (companyId: string, q: string) => ({
       where: { companyId, number: like(q) },
       select: { id: true, number: true },
-      orderBy: { number: "desc" as const },
+      orderBy: [{ number: "desc" as const }, { id: "asc" as const }],
       take: PER_KIND,
     });
     const numbered = (kind: string, rows: Promise<{ id: string; number: string }[]>): Promise<SearchHit[]> =>
@@ -45,30 +51,53 @@ export class GlobalSearchService {
       party: async (companyId, q) =>
         (
           await this.prisma.party.findMany({
-            where: { companyId, OR: [{ name: like(q) }, { nameAr: like(q) }, { vatNumber: like(q) }] },
-            select: { id: true, name: true },
-            orderBy: { name: "asc" },
+            where: {
+              companyId,
+              OR: [{ ref: like(q) }, { name: like(q) }, { nameAr: like(q) }, { vatNumber: like(q) }],
+            },
+            select: { id: true, kind: true, ref: true, name: true, nameAr: true },
+            orderBy: [{ name: "asc" }, { id: "asc" }],
             take: PER_KIND,
           })
-        ).map((p) => ({ kind: "party", id: p.id, title: p.name })),
+        ).map((p) => ({
+          kind: "party",
+          id: p.id,
+          partyKind: p.kind,
+          title: p.ref + " · " + p.name,
+          titleAr: p.ref + " · " + (p.nameAr || p.name),
+        })),
       item: async (companyId, q) =>
         (
           await this.prisma.item.findMany({
-            where: { companyId, OR: [{ code: like(q) }, { name: like(q) }, { nameAr: like(q) }] },
-            select: { id: true, code: true, name: true },
+            where: { companyId, OR: [{ ref: like(q) }, { code: like(q) }, { name: like(q) }, { nameAr: like(q) }] },
+            select: { id: true, code: true, name: true, nameAr: true },
             orderBy: { code: "asc" },
             take: PER_KIND,
           })
-        ).map((i) => ({ kind: "item", id: i.id, title: `${i.code} · ${i.name}` })),
+        ).map((i) => ({
+          kind: "item",
+          id: i.id,
+          title: `${i.code} · ${i.name}`,
+          titleAr: i.code + " · " + (i.nameAr || i.name),
+        })),
       account: async (companyId, q) =>
         (
           await this.prisma.account.findMany({
-            where: { companyId, OR: [{ code: { startsWith: q } }, { name: like(q) }, { nameAr: like(q) }] },
-            select: { id: true, code: true, name: true },
+            where: {
+              companyId,
+              isPostable: true,
+              OR: [{ ref: like(q) }, { code: like(q) }, { name: like(q) }, { nameAr: like(q) }],
+            },
+            select: { id: true, code: true, name: true, nameAr: true },
             orderBy: { code: "asc" },
             take: PER_KIND,
           })
-        ).map((a) => ({ kind: "account", id: a.id, title: `${a.code} · ${a.name}` })),
+        ).map((a) => ({
+          kind: "account",
+          id: a.id,
+          title: `${a.code} · ${a.name}`,
+          titleAr: a.code + " · " + (a.nameAr || a.name),
+        })),
       quotation: (c, q) => numbered("quotation", this.prisma.quotation.findMany(byNumber(c, q))),
       sales_order: (c, q) => numbered("sales_order", this.prisma.salesOrder.findMany(byNumber(c, q))),
       sales_invoice: (c, q) => numbered("sales_invoice", this.prisma.salesInvoice.findMany(byNumber(c, q))),

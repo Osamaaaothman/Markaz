@@ -23,6 +23,7 @@ interface ItemListPage {
 
 export interface ItemFilter {
   readonly q: string;
+  readonly recordId?: string;
   readonly includeInactive: boolean;
 }
 
@@ -49,6 +50,7 @@ function listParams(filter: ItemFilter, cursor?: string): Record<string, string>
   return {
     limit: "50",
     ...(q ? { q } : {}),
+    ...(filter.recordId ? { recordId: filter.recordId } : {}),
     ...(filter.includeInactive ? { includeInactive: "true" } : {}),
     ...(cursor ? { cursor } : {}),
   };

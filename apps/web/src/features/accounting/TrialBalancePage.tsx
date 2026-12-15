@@ -1,5 +1,5 @@
 import { AccountDrillLink } from "./AccountDrillLink";
-import { useState } from "react";
+import { useReportRange } from "./use-report-range";
 import { useTranslation } from "react-i18next";
 import { Calendar } from "primereact/calendar";
 import { Column } from "primereact/column";
@@ -30,7 +30,9 @@ export function TrialBalancePage(): React.JSX.Element {
   const accountLabel = useAccountLabel();
   const labelKey = useAccountLabelKey();
   const { data: currentUser } = useCurrentUser();
-  const [period, setPeriod] = useState(defaultPeriod);
+  const {range, update} = useReportRange();
+  const defaults = defaultPeriod();
+  const period = {from: range.from ?? defaults.from, to: range.to ?? defaults.to};
   const from = toDateOnlyIsoString(period.from);
   const to = toDateOnlyIsoString(period.to);
   const { data, isPending, isError, refetch } = useTrialBalance(from, to);
@@ -77,11 +79,11 @@ export function TrialBalancePage(): React.JSX.Element {
           <label className="coa-levels__label" htmlFor="tbFrom">
             {t("accounting.trialBalance.from")}
           </label>
-          <Calendar inputId="tbFrom" value={period.from} onChange={(e) => e.value && setPeriod((p) => ({ ...p, from: e.value as Date }))} dateFormat="yy-mm-dd" maxDate={period.to} />
+          <Calendar inputId="tbFrom" value={period.from} onChange={(e) => e.value && update("from", e.value)} dateFormat="yy-mm-dd" maxDate={period.to} />
           <label className="coa-levels__label" htmlFor="tbTo">
             {t("accounting.trialBalance.to")}
           </label>
-          <Calendar inputId="tbTo" value={period.to} onChange={(e) => e.value && setPeriod((p) => ({ ...p, to: e.value as Date }))} dateFormat="yy-mm-dd" minDate={period.from} />
+          <Calendar inputId="tbTo" value={period.to} onChange={(e) => e.value && update("to", e.value)} dateFormat="yy-mm-dd" minDate={period.from} />
         </div>
       </div>
 

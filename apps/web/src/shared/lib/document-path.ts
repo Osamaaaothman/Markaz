@@ -28,3 +28,22 @@ export function documentPath(kind: string, id: string): string | null {
       ? `${dialogs[kind]}?view=${encodeURIComponent(id)}`
       : null;
 }
+
+export interface SearchRecord {
+  kind: string;
+  id: string;
+  title: string;
+  titleAr?: string;
+  partyKind?: string;
+}
+
+export function recordPath({ kind, id, partyKind }: SearchRecord): string | null {
+  const params = new URLSearchParams({ view: id });
+  if (kind === "party") {
+    params.set("kind", partyKind ?? "OTHER");
+    return "/parties?" + params.toString();
+  }
+  if (kind === "item") return "/inventory/items?" + params.toString();
+  if (kind === "account") return "/accounting/account-statement?account=" + encodeURIComponent(id);
+  return documentPath(kind, id);
+}

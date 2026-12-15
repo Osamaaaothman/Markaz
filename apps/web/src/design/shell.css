@@ -802,6 +802,14 @@ html[dir="rtl"] .erp-breadcrumb__sep {
 /* ---------- command palette ---------- */
 
 .mk-palette-backdrop {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  margin: 0;
+  color: var(--mk-text);
   position: fixed;
   inset: 0;
   z-index: 90;
@@ -815,8 +823,8 @@ html[dir="rtl"] .erp-breadcrumb__sep {
 }
 
 .mk-palette {
-  width: min(40rem, 100%);
-  max-height: 70vh;
+  width: min(42rem, 100%);
+  max-height: 74dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -857,11 +865,9 @@ html[dir="rtl"] .erp-breadcrumb__sep {
 .mk-palette__heading {
   display: block;
   padding: 0.7rem 0.75rem 0.3rem;
-  color: var(--mk-text-subtle);
-  font-size: 0.7rem;
+  color: var(--mk-text-muted);
+  font-size: .8125rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .mk-palette__item {
@@ -899,14 +905,8 @@ html[dir="rtl"] .erp-breadcrumb__sep {
 }
 
 .mk-palette__hint {
-  color: var(--mk-text-subtle);
-  font-size: var(--mk-text-xs);
-}
-
-.mk-palette__empty {
-  padding: 2rem 1rem;
-  text-align: center;
   color: var(--mk-text-muted);
+  font-size: .8125rem;
 }
 
 .mk-palette__foot {
@@ -1056,4 +1056,37 @@ html body .p-overlaypanel.erp-profile .p-overlaypanel-content {
 
 .erp-profile__action--danger {
   color: var(--mk-danger);
+}
+
+.mk-palette-backdrop::backdrop { background: transparent; }
+.mk-palette__search:focus-within { border-color: var(--mk-primary); }
+.mk-palette__close {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: var(--mk-radius-sm);
+  cursor: pointer;
+}
+.mk-palette__close:hover { background: var(--mk-primary-soft); }
+.mk-palette__label { overflow-wrap: anywhere; }
+.mk-palette__hint { max-width: 40%; text-align: end; }
+.mk-palette__status:not(:empty) {
+  padding: .85rem 1.15rem;
+  font-size: var(--mk-text-sm);
+  color: var(--mk-text-muted);
+}
+.mk-palette__item--active { color: var(--mk-primary); font-weight: 600; }
+.mk-drill { color: var(--mk-primary); text-underline-offset: .22em; }
+.mk-drill:hover { text-decoration-thickness: 2px; }
+.mk-drill:focus-visible { outline: 2px solid var(--mk-primary); outline-offset: 3px; }
+@media (max-width: 36rem) {
+  .mk-palette-backdrop { padding: 1rem .6rem; }
+  .mk-palette { max-height: calc(100dvh - 2rem); }
+  .mk-palette__item { min-height: 3rem; gap: .55rem; }
+  .mk-palette__foot { display: none; }
+  .mk-palette__search { padding: .5rem .8rem; }
 }
