@@ -21,6 +21,18 @@ has the earlier draft, reconcile it separately before upgrading. Never reset a s
   5462 are reserved for the fixture and mocked device. All API calls and device jobs are intercepted.
   Set POS_SHOTS to a temporary directory to capture desktop English and mobile Arabic screenshots.
 
+### Verification on this branch
+
+- PostgreSQL 17, database `markaz_dec15_pos`: all 74 migrations applied, no pending migrations on recheck.
+  The 19 POS tests passed, including duplicate checkout, changed request rejection, receipt recovery,
+  posted payments, stock, partial return, drawer variance, closed shift immutability and trial balance.
+  The local run used a longer connection and Jest timeout under host load.
+- Edge with simulated API and devices: English desktop and Arabic mobile, catalog and pricing retries,
+  hold/recall, offline shortcut, split payment and retry, receipt recovery, print and copy, card refund,
+  X report and Z close. Cashier UI and PostgreSQL were exercised separately.
+- 103 web tests, 3 simulated print agent tests, API and web TypeScript checks and locale parity passed.
+- No actual terminal, hardware, production migration, outbound email or live signing was exercised.
+
 ## Original handoff — 2026-12-08
 
 | Task | State | Note |
