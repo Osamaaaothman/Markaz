@@ -28,16 +28,15 @@ describe("createNotificationProcessor", () => {
     const transport = new RecordingTransport();
     const processor = createNotificationProcessor(transport);
 
-    await processor(
-      fakeJob({
-        to: "user@example.com",
-        language: "en",
-        recipientName: "Sara",
-        companyName: "Markaz",
-        message: "Your invoice is ready.",
-      }),
-    );
-
+    const job = fakeJob({
+      to: "user@example.com",
+      language: "en",
+      recipientName: "Sara",
+      companyName: "Markaz",
+      message: "Your invoice is ready.",
+    });
+    await processor(job);
+    expect(transport.sent[0]?.idempotencyKey).toBe(job.data.outboxMessageId);
     expect(transport.sent).toHaveLength(1);
     expect(transport.sent[0]?.to).toBe("user@example.com");
     expect(transport.sent[0]?.subject).toBe("Notice from Markaz");

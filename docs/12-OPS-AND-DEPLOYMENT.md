@@ -244,3 +244,33 @@ This is Osama's own standing infrastructure, not part of any customer deployment
 - Alerting: check-in failure spikes across many deployments at once likely means the
   Activation Service itself is down, not that many customers went offline
   simultaneously — alert on that pattern specifically.
+
+## Recovering a scheduled database poll
+
+The worker probes the application role before starting any queues. A failed boot logs
+`worker.start_failed` with a sanitized code. Check the deployment and the runtime
+role on both services. For P1000, reconcile the configured application credentials
+with the database owner through the approved secret and rotation process. Do not
+substitute the migration role. Confirm both scheduled reads before releasing the worker.
+
+The outbox runs every ten seconds. A transient database disconnect gets three short
+retries on reads and conditional acknowledgements only. The relay enqueues with
+a stable `outbox-<message id>` job ID and verifies the stored job before recording
+dispatch. The consumer can also commit that receipt before any side effects if
+the publisher stopped. Pending rows stay available for the next poll. Dispatch
+confirms handoff to the queue. Verify any downstream outcome separately.
+
+For `outbox-relay` and `license-checkin` connectivity failures, verify the
+original repeat ID, the later scheduled completion, and any outstanding outbox
+rows. The administrative status distinguishes recovered scheduled polls from
+active failures, keeps the original dead letters and counts paired source and
+dead-letter failures once. The check is bounded and errs on the side of alerting.
+A completed licence poll may report an unconfigured licence.
+
+Do not replay old scheduler ticks, clear `dispatched_at`, recreate a sale or
+manually post a ledger entry to repair a relay. Match each committed outbox ID
+to its company, document, journal, downstream status and original queue job.
+Leave rejected or uncertain submissions for explicit document review. The
+normal recurring relay picks up pending messages. If Redis history is missing,
+verify the outcome from durable records before considering any manual repair.
+External providers still need their own idempotency and reconciliation.

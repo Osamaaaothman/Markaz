@@ -13,6 +13,7 @@ export interface SystemMetrics {
   readonly outboxPending: number;
   readonly outboxOldestMinutes: number | null;
   readonly failedJobs: number;
+  readonly recoveredScheduledJobs: number;
   readonly zatcaUnsent: number;
   readonly zatcaOldestUnsentHours: number | null;
 }
