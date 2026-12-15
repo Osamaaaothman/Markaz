@@ -10,6 +10,11 @@ export class PartiesQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  recordId?: string;
+
+  @IsOptional()
+  @IsString()
   limit?: string;
 
   @IsOptional()

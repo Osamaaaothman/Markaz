@@ -12,6 +12,9 @@ module.exports = {
     // Test-only (fixture convenience: posting a real balanced journal entry so a SalesInvoice
     // row satisfies its FK) — zatca-sa's own src never imports @erp/core.
     "^@erp/core$": "<rootDir>/../../../core/src/index.ts",
+    "^@erp/license-format$": "<rootDir>/../../../license-format/src/index.ts",
+    "^@erp/integrations-contract$": "<rootDir>/../../../integrations/contract/src/index.ts",
+    "^@erp/integrations-runtime$": "<rootDir>/../../../integrations/runtime/src/index.ts",
   },
   transform: {
     "^.+\\.tsx?$": ["ts-jest", { tsconfig: { module: "commonjs" } }],

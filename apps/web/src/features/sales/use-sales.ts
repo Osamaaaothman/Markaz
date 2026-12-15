@@ -542,7 +542,10 @@ export function useVoidRejectedInvoice(invoiceId: string) {
     meta: { feedback: "dialog" },
     mutationFn: async (reason: string) =>
       (await apiClient.post<{ id: string; journalEntryId: string }>(`/v1/sales-invoices/${invoiceId}/void-rejected`, { reason })).data,
-    onSuccess: () => invalidateAfterPosting(qc),
+    onSuccess: () => {
+      invalidateAfterPosting(qc);
+      for (const key of ["fixedAssets", "fixedAssetReports", "depreciationRuns"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 }
 

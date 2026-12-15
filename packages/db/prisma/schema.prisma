@@ -136,7 +136,10 @@ model Company {
   inventoryShortfalls      InventoryShortfall[]
   inventoryCostSettlements InventoryCostSettlement[]
   salesInvoiceVoids        SalesInvoiceVoid[]
+  depreciationSetting DepreciationSetting?
+  depreciationJobLogs DepreciationJobLog[]
 
+  emailAttempts SalesInvoiceEmailAttempt[]
   @@map("companies")
 }
 
@@ -278,6 +281,8 @@ model LicenseState {
   lastAttemptAt           DateTime? @map("last_attempt_at")
   seatsAllowed            Int?      @map("seats_allowed")
   seatsUsed               Int?      @map("seats_used")
+  // Latest signed licence (packages/license-format). Verified again on every read; never trusted as stored.
+  licenseDocument         String?   @map("license_document")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
   @@map("license_state")
@@ -379,6 +384,8 @@ model Account {
   nameAr        String?  @map("name_ar") // Arabic display name; the English `name` stays the fallback
   type          String // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
   normalBalance String   @map("normal_balance") // DEBIT | CREDIT
+  // A contra account carries the opposite normal balance of its type (accumulated depreciation is a CREDIT asset).
+  isContra      Boolean  @default(false) @map("is_contra")
   parentId      String?  @map("parent_id")
   isPostable    Boolean  @default(true) @map("is_postable")
   isActive      Boolean  @default(true) @map("is_active")
@@ -387,6 +394,8 @@ model Account {
   partyId       String?  @map("party_id")
   // #RRGGBB, chosen for a top-level account only; its whole branch is drawn in this colour.
   color         String?
+  // AR | AP | INVENTORY | VAT | FIXED_ASSETS: owned by a subledger, refuses manual journal lines. Derived, never typed.
+  controlSource String?  @map("control_source")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   createdBy     String?  @map("created_by")
@@ -507,6 +516,22 @@ model DocumentNumberSeries {
   @@map("document_number_series")
 }
 
+// How a document type's numbers read; absent means <PREFIX>-<fiscal year>-000001.
+model DocumentNumberFormat {
+  id           String   @id
+  companyId    String   @map("company_id")
+  documentType String   @map("document_type")
+  prefix       String
+  branchCode   String?  @map("branch_code")
+  yearStyle    String   @map("year_style")
+  padding      Int
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  updatedBy    String?  @map("updated_by")
+
+  @@unique([companyId, documentType])
+  @@map("document_number_formats")
+}
+
 // Posted entries are immutable — docs/05-ACCOUNTING-INTEGRITY-RULES.md §2: "A posted
 // journal entry is never updated and never deleted. If you find yourself writing an
 // UPDATE against journal_entries or journal_entry_lines, stop." Corrections are
@@ -515,6 +540,7 @@ model DocumentNumberSeries {
 // UPDATE/DELETE grant for erp_app — see the M2 migration), the same pattern already
 // proven for audit_log in M1.
 model JournalEntry {
+  fixedAssetSaleReversals FixedAssetDisposal[] @relation("FixedAssetSaleReversal")
   id                 String   @id
   companyId          String   @map("company_id")
   fiscalPeriodId     String   @map("fiscal_period_id")
@@ -530,6 +556,8 @@ model JournalEntry {
   correlationId      String   @map("correlation_id")
   idempotencyKey     String   @map("idempotency_key")
   reversalOfEntryId  String?  @map("reversal_of_entry_id")
+  // Why a manual entry was allowed onto a control account.
+  controlOverrideReason String? @map("control_override_reason")
   createdAt          DateTime @default(now()) @map("created_at")
 
   company                 Company                  @relation(fields: [companyId], references: [id])
@@ -1228,6 +1256,7 @@ model SupplierInvoice {
   @@unique([companyId, supplierId, supplierInvoiceNumber])
   @@index([companyId, supplierId])
   @@index([companyId, documentType])
+  @@index([originalInvoiceId])
   @@map("supplier_invoices")
 }
 
@@ -1525,6 +1554,7 @@ model SalesInvoiceVoid {
 }
 
 model SalesInvoice {
+  fixedAssetSale FixedAssetDisposal?
   id                 String    @id
   companyId          String    @map("company_id")
   documentType       String    @map("document_type") // INVOICE | CREDIT_NOTE | DEBIT_NOTE
@@ -1572,9 +1602,11 @@ model SalesInvoice {
   zatcaRecord        ZatcaInvoiceRecord?
   voidRecord         SalesInvoiceVoid?
 
+  emailAttempts SalesInvoiceEmailAttempt[]
   @@unique([companyId, number])
   @@index([companyId, customerId])
   @@index([companyId, documentType])
+  @@index([originalInvoiceId])
   @@map("sales_invoices")
 }
 
@@ -1732,6 +1764,11 @@ model CashExpenseLine {
   taxAmount        Decimal     @default(0) @map("tax_amount") @db.Decimal(19, 4)
   costCenterRef    String?     @map("cost_center_ref")
   description      String?
+  // The tax invoice behind recoverable VAT; null on untaxed lines.
+  supplierName          String?   @map("supplier_name")
+  supplierVatNumber     String?   @map("supplier_vat_number")
+  supplierInvoiceNumber String?   @map("supplier_invoice_number")
+  supplierInvoiceDate   DateTime? @map("supplier_invoice_date") @db.Date
 
   cashExpense    CashExpense @relation(fields: [cashExpenseId], references: [id], onDelete: Cascade)
   expenseAccount Account     @relation("CashExpenseLineExpenseAccount", fields: [expenseAccountId], references: [id], onDelete: Restrict)
@@ -2295,6 +2332,30 @@ model ZatcaSubmissionAttempt {
   @@map("zatca_submission_attempts")
 }
 
+// Invoices sent by email; see SalesInvoiceEmailService.
+model SalesInvoiceEmailAttempt {
+  id             String    @id
+  companyId      String    @map("company_id")
+  salesInvoiceId String    @map("sales_invoice_id")
+  requestKey     String    @map("request_key")
+  recipient      String
+  language       String
+  status         String
+  provider       String?
+  providerId     String?   @map("provider_id")
+  errorCode      String?   @map("error_code")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(3)
+  createdBy      String    @map("created_by")
+
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, requestKey])
+  @@index([companyId, salesInvoiceId])
+  @@map("sales_invoice_email_attempts")
+}
+
 // Outgoing quotation correspondence. Provider acceptance is distinct from delivery.
 model QuotationEmailAttempt {
   id          String    @id
@@ -2445,7 +2506,16 @@ model FixedAsset {
   location                       String?
   serialNumber                   String?   @map("serial_number")
   barcode                        String?
-  sourceType                     String    @default("MANUAL") @map("source_type") // MANUAL | OPENING | SUPPLIER_INVOICE
+  sourceType                     String    @default("MANUAL") @map("source_type") // MANUAL | OPENING | SUPPLIER_INVOICE | SPLIT
+  quantity                       Int       @default(1)
+  basisAccumulated               Decimal?  @map("basis_accumulated") @db.Decimal(19, 4)
+  basisAsOfDate                  DateTime? @map("basis_as_of_date") @db.Date
+  endDateOverride                DateTime? @map("end_date_override") @db.Date
+  pausedFrom                     DateTime? @map("paused_from") @db.Date
+  registerFrom                   DateTime? @map("register_from") @db.Date
+  decliningRatePercent           Decimal?  @map("declining_rate_percent") @db.Decimal(7, 4)
+  switchToStraightLine           Boolean   @default(true) @map("switch_to_straight_line")
+  expectedUnits                  Decimal?  @map("expected_units") @db.Decimal(19, 4)
   sourceAccountId                String?   @map("source_account_id")
   supplierInvoiceLineId          String?   @unique @map("supplier_invoice_line_id")
   capitalizationJournalEntryId   String?   @map("capitalization_journal_entry_id")
@@ -2465,7 +2535,9 @@ model FixedAsset {
   supplierInvoiceLine        SupplierInvoiceLine?  @relation(fields: [supplierInvoiceLineId], references: [id], onDelete: Restrict)
   capitalizationJournalEntry JournalEntry?         @relation("FixedAssetCapitalization", fields: [capitalizationJournalEntryId], references: [id])
   depreciationLines          DepreciationRunLine[]
-  disposal                   FixedAssetDisposal?
+  disposals                  FixedAssetDisposal[]
+  events                     FixedAssetEvent[]
+  usage                      FixedAssetUsage[]
   transfers                  FixedAssetTransfer[]
 
   @@unique([companyId, number])
@@ -2534,17 +2606,25 @@ model DepreciationRunLine {
 
 // Insert-only. Taking an asset off the register (scrapped, lost, written off): its cost and depreciation leave the ledger.
 model FixedAssetDisposal {
+  salesInvoice SalesInvoice? @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  reversalEntry JournalEntry? @relation("FixedAssetSaleReversal", fields: [reversalJournalEntryId], references: [id], onDelete: Restrict)
   id                      String   @id
   companyId               String   @map("company_id")
   number                  String
-  assetId                 String   @unique @map("asset_id")
+  assetId                 String   @map("asset_id")
+  proceeds                Decimal  @default(0) @db.Decimal(19, 4)
+  salesInvoiceId          String?  @unique @map("sales_invoice_id")
+  previousStatus          String   @default("ACTIVE") @map("previous_status")
+  previousDepreciatedThrough DateTime? @map("previous_depreciated_through") @db.Date
+  reversalJournalEntryId  String?  @map("reversal_journal_entry_id")
+  reversedAt              DateTime? @map("reversed_at")
   disposalDate            DateTime @map("disposal_date") @db.Date
-  disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF
+  disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF | SALE
   costAtDisposal          Decimal  @map("cost_at_disposal") @db.Decimal(19, 4)
   accumulatedAtDisposal   Decimal  @map("accumulated_at_disposal") @db.Decimal(19, 4)
   finalDepreciationAmount Decimal  @map("final_depreciation_amount") @db.Decimal(19, 4)
   finalDepreciationDays   Int      @map("final_depreciation_days")
-  // Negative = loss. Without proceeds (asset sales wait on plan decision D-FA-5) it is minus the book value.
+  // Net proceeds less carrying value. Negative means a loss.
   gainLoss                Decimal  @map("gain_loss") @db.Decimal(19, 4)
   reason                  String
   journalEntryId          String   @map("journal_entry_id")
@@ -2954,4 +3034,397 @@ model AiUsageDaily {
 
   @@id([companyId, userId, day])
   @@map("ai_usage_daily")
+}
+
+// ============================================================================
+// Add-on platform (docs/adr/0006-paid-addons-and-integration-adapters.md)
+// ============================================================================
+
+model IntegrationConnection {
+  id                          String    @id
+  companyId                   String    @map("company_id")
+  addonKey                    String    @map("addon_key")
+  label                       String
+  environment                 String    @default("SANDBOX")
+  status                      String    @default("DRAFT")
+  inboundMode                 String    @default("WEBHOOK_AND_POLLING") @map("inbound_mode")
+  config                      Json
+  // AES-256-GCM, one blob per environment. Never logged, never returned by an API.
+  sandboxSecretsCiphertext    Bytes?    @map("sandbox_secrets_ciphertext")
+  productionSecretsCiphertext Bytes?    @map("production_secrets_ciphertext")
+  sandboxTestedAt             DateTime? @map("sandbox_tested_at")
+  productionTestedAt          DateTime? @map("production_tested_at")
+  sandboxRunAt                DateTime? @map("sandbox_run_at")
+  webhookToken                String    @map("webhook_token")
+  webhookVerifiedAt           DateTime? @map("webhook_verified_at")
+  pollCursor                  String?   @map("poll_cursor")
+  nextPollAt                  DateTime? @map("next_poll_at")
+  lastSuccessAt               DateTime? @map("last_success_at")
+  lastErrorAt                 DateTime? @map("last_error_at")
+  lastErrorCode               String?   @map("last_error_code")
+  consecutiveFailures         Int       @default(0) @map("consecutive_failures")
+  signatureAlertAt            DateTime? @map("signature_alert_at")
+  manualChecks                Json      @default("{}") @map("manual_checks")
+  wentLiveAt                  DateTime? @map("went_live_at")
+  wentLiveBy                  String?   @map("went_live_by")
+  dataSharingAcceptedAt       DateTime  @map("data_sharing_accepted_at")
+  dataSharingAcceptedBy       String    @map("data_sharing_accepted_by")
+  createdAt                   DateTime  @default(now()) @map("created_at")
+  updatedAt                   DateTime  @updatedAt @map("updated_at")
+  createdBy                   String    @map("created_by")
+  updatedBy                   String    @map("updated_by")
+  version                     Int       @default(1)
+
+  @@unique([companyId, addonKey, label])
+  @@unique([companyId, id])
+  @@index([status, nextPollAt])
+  @@map("integration_connections")
+}
+
+model IntegrationWebhookEvent {
+  id                String    @id
+  companyId         String    @map("company_id")
+  connectionId      String    @map("connection_id")
+  addonKey          String    @map("addon_key")
+  externalEventId   String    @map("external_event_id")
+  eventType         String?   @map("event_type")
+  environment       String
+  signatureValid    Boolean   @map("signature_valid")
+  bodySha256        String    @map("body_sha256")
+  // Encrypted headers + body; set to null after the retention period.
+  payloadCiphertext Bytes?    @map("payload_ciphertext")
+  status            String    @default("PENDING")
+  errorCode         String?   @map("error_code")
+  attempts          Int       @default(0)
+  receivedAt        DateTime  @default(now()) @map("received_at")
+  processedAt       DateTime? @map("processed_at")
+
+  @@unique([addonKey, connectionId, externalEventId])
+  @@index([companyId, connectionId, receivedAt])
+  @@map("integration_webhook_events")
+}
+
+model ExternalLink {
+  id           String   @id
+  companyId    String   @map("company_id")
+  addonKey     String   @map("addon_key")
+  connectionId String   @map("connection_id")
+  environment  String
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id")
+  externalType String   @map("external_type")
+  externalId   String   @map("external_id")
+  externalUrl  String?  @map("external_url")
+  status       String?
+  lastSyncedAt DateTime @map("last_synced_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([connectionId, externalType, externalId])
+  @@unique([connectionId, entityType, entityId, externalType])
+  @@index([companyId, entityType, entityId])
+  @@map("external_links")
+}
+
+model IntegrationSyncRun {
+  id           String    @id
+  companyId    String    @map("company_id")
+  connectionId String    @map("connection_id")
+  environment  String
+  status       String    @default("RUNNING")
+  startedAt    DateTime  @map("started_at")
+  finishedAt   DateTime? @map("finished_at")
+  itemsSeen    Int       @default(0) @map("items_seen")
+  itemsHandled Int       @default(0) @map("items_handled")
+  itemsFailed  Int       @default(0) @map("items_failed")
+  cursor       String?
+  errorCode    String?   @map("error_code")
+
+  @@index([companyId, connectionId, startedAt])
+  @@map("integration_sync_runs")
+}
+
+// ── Point of Sale (ADR-0006) ──
+// Scalar ids only: foreign keys, checks and the partial unique index live in migration 20261210090000_pos.
+model ItemSalesProfile {
+  itemId String @id @map("item_id")
+  companyId String @map("company_id")
+  price Decimal @db.Decimal(19, 4)
+  priceIncludesTax Boolean @default(true) @map("price_includes_tax")
+  taxCodeId String @map("tax_code_id")
+  category String?
+  isFavourite Boolean @default(false) @map("is_favourite")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  @@map("item_sales_profiles")
+}
+
+model ItemBarcode {
+  id String @id
+  companyId String @map("company_id")
+  itemId String @map("item_id")
+  barcode String
+
+  @@unique([companyId, barcode])
+  @@map("item_barcodes")
+}
+
+model PosSettings {
+  companyId String @id @map("company_id")
+  barcodeRules Json @default("[]") @map("barcode_rules")
+  loyaltyPointsPerUnit Decimal @default(0) @map("loyalty_points_per_unit") @db.Decimal(19, 4)
+  summaryEmails String[] @default([]) @map("summary_emails")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  updatedBy String? @map("updated_by")
+  @@map("pos_settings")
+}
+
+model PosRegister {
+  id String @id
+  companyId String @map("company_id")
+  code String
+  name String
+  nameAr String? @map("name_ar")
+  warehouseId String @map("warehouse_id")
+  drawerAccountId String @map("drawer_account_id")
+  safeAccountId String @map("safe_account_id")
+  cardAccountId String? @map("card_account_id")
+  walkInCustomerId String @map("walk_in_customer_id")
+  egsUnitId String? @map("egs_unit_id")
+  maxDiscountPercent Decimal @default(0) @map("max_discount_percent") @db.Decimal(7, 4)
+  varianceNoteThreshold Decimal @default(0) @map("variance_note_threshold") @db.Decimal(19, 4)
+  blindClose Boolean @default(true) @map("blind_close")
+  receiptWidth Int @default(80) @map("receipt_width")
+  receiptHeader String? @map("receipt_header")
+  receiptFooter String? @map("receipt_footer")
+  cashierIds String[] @default([]) @map("cashier_ids")
+  isActive Boolean @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([companyId, code])
+  @@map("pos_registers")
+}
+
+model PosSession {
+  id String @id
+  companyId String @map("company_id")
+  registerId String @map("register_id")
+  number String
+  cashierId String @map("cashier_id")
+  status String @default("OPEN")
+  openedAt DateTime @default(now()) @map("opened_at")
+  openingFloat Decimal @map("opening_float") @db.Decimal(19, 4)
+  closedAt DateTime? @map("closed_at")
+  closedBy String? @map("closed_by")
+  expectedCash Decimal? @map("expected_cash") @db.Decimal(19, 4)
+  countedCash Decimal? @map("counted_cash") @db.Decimal(19, 4)
+  expectedCard Decimal? @map("expected_card") @db.Decimal(19, 4)
+  countedCard Decimal? @map("counted_card") @db.Decimal(19, 4)
+  closeNote String? @map("close_note")
+  zReport Json? @map("z_report")
+
+  @@unique([companyId, number])
+  @@map("pos_sessions")
+}
+
+model PosSessionMovement {
+  id String @id
+  companyId String @map("company_id")
+  sessionId String @map("session_id")
+  kind String
+  amount Decimal @default(0) @db.Decimal(19, 4)
+  reason String
+  journalEntryId String? @map("journal_entry_id")
+  actorId String @map("actor_id")
+  approverId String? @map("approver_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_session_movements")
+}
+
+model PosSale {
+  id String @id
+  companyId String @map("company_id")
+  sessionId String @map("session_id")
+  clientKey String @map("client_key")
+  requestHash String @map("request_hash")
+  kind String
+  salesInvoiceId String @map("sales_invoice_id")
+  customerId String @map("customer_id")
+  totalGross Decimal @map("total_gross") @db.Decimal(19, 4)
+  totalTax Decimal @map("total_tax") @db.Decimal(19, 4)
+  payable Decimal @db.Decimal(19, 4)
+  tenderedCash Decimal @default(0) @map("tendered_cash") @db.Decimal(19, 4)
+  changeDue Decimal @default(0) @map("change_due") @db.Decimal(19, 4)
+  discountTotal Decimal @default(0) @map("discount_total") @db.Decimal(19, 4)
+  discounts Json @default("[]")
+  approverId String? @map("approver_id")
+  cashierId String @map("cashier_id")
+  receiptToken String @map("receipt_token")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([companyId, clientKey])
+  @@unique([salesInvoiceId])
+  @@unique([receiptToken])
+  @@map("pos_sales")
+}
+
+model PosSalePayment {
+  id String @id
+  companyId String @map("company_id")
+  posSaleId String @map("pos_sale_id")
+  method String
+  amount Decimal @db.Decimal(19, 4)
+  paymentId String @map("payment_id")
+  reference String?
+  terminalProvider String? @map("terminal_provider")
+  terminalTransactionId String? @map("terminal_transaction_id")
+  @@index([companyId, paymentId], map: "pos_sale_payments_company_payment_idx")
+  @@map("pos_sale_payments")
+}
+
+model PosHeldCart {
+  id String @id
+  companyId String @map("company_id")
+  registerId String @map("register_id")
+  label String
+  cart Json
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_held_carts")
+}
+
+model PosUserPin {
+  userId String @id @map("user_id")
+  companyId String @map("company_id")
+  pinHash String @map("pin_hash")
+  failedAttempts Int @default(0) @map("failed_attempts")
+  lockedUntil DateTime? @map("locked_until")
+  @@map("pos_user_pins")
+}
+
+model PosPromotion {
+  id String @id
+  companyId String @map("company_id")
+  name String
+  nameAr String? @map("name_ar")
+  kind String
+  itemId String? @map("item_id")
+  category String?
+  value Decimal @default(0) @db.Decimal(19, 4)
+  buyQuantity Int @default(0) @map("buy_quantity")
+  freeQuantity Int @default(0) @map("free_quantity")
+  startsOn DateTime? @map("starts_on") @db.Date
+  endsOn DateTime? @map("ends_on") @db.Date
+  weekdays Int[] @default([])
+  startMinute Int? @map("start_minute")
+  endMinute Int? @map("end_minute")
+  isActive Boolean @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_promotions")
+}
+
+model PosLoyaltyEntry {
+  id String @id
+  companyId String @map("company_id")
+  customerId String @map("customer_id")
+  posSaleId String @map("pos_sale_id")
+  points Decimal @db.Decimal(19, 4)
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_loyalty_entries")
+}
+
+model PosTransferRequest {
+  id String @id
+  companyId String @map("company_id")
+  itemId String @map("item_id")
+  fromWarehouseId String @map("from_warehouse_id")
+  toWarehouseId String @map("to_warehouse_id")
+  quantity Decimal @db.Decimal(19, 4)
+  status String @default("OPEN")
+  requestedBy String @map("requested_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_transfer_requests")
+}
+
+model DepreciationSetting {
+  companyId      String   @id @map("company_id")
+  autoEnabled    Boolean  @default(false) @map("auto_enabled")
+  dayOfMonth     Int      @default(1) @map("day_of_month")
+  notifyEmail    String?  @map("notify_email")
+  notifyLanguage String   @default("ar") @map("notify_language")
+  updatedBy      String   @map("updated_by")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  company        Company  @relation(fields: [companyId], references: [id])
+
+  @@map("depreciation_settings")
+}
+
+model DepreciationJobLog {
+  id          String   @id
+  companyId   String   @map("company_id")
+  periodYear  Int      @map("period_year")
+  periodMonth Int      @map("period_month")
+  outcome     String
+  runId       String?  @map("run_id")
+  errorCode   String?  @map("error_code")
+  createdAt   DateTime @default(now()) @map("created_at")
+  company     Company  @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, periodYear, periodMonth, outcome], map: "depreciation_job_logs_once_key")
+  @@map("depreciation_job_logs")
+}
+
+model FixedAssetEvent {
+  id               String   @id
+  companyId        String   @map("company_id")
+  assetId          String   @map("asset_id")
+  eventType        String   @map("event_type")
+  effectiveDate    DateTime @map("effective_date") @db.Date
+  costDelta        Decimal  @default(0) @map("cost_delta") @db.Decimal(19, 4)
+  accumulatedDelta Decimal  @default(0) @map("accumulated_delta") @db.Decimal(19, 4)
+  journalEntryId   String?  @map("journal_entry_id")
+  note             String?
+  actorId          String   @map("actor_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  asset            FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, assetId])
+  @@unique([companyId, journalEntryId], map: "fixed_asset_events_company_journal_key")
+  @@map("fixed_asset_events")
+}
+
+model FixedAssetUsage {
+  id        String   @id
+  companyId String   @map("company_id")
+  assetId   String   @map("asset_id")
+  usageDate DateTime @map("usage_date") @db.Date
+  units     Decimal  @db.Decimal(19, 4)
+  actorId   String   @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  asset     FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([assetId, usageDate])
+  @@map("fixed_asset_usage")
+}
+
+model PaymentLink {
+ id String @id
+ companyId String @map("company_id")
+ connectionId String @map("connection_id")
+ salesInvoiceId String @map("sales_invoice_id")
+ partyId String @map("party_id")
+ createdBy String @map("created_by")
+ amount Decimal @db.Decimal(19,4)
+ currency String
+ environment String
+ status String
+ externalId String? @map("external_id")
+ paidPaymentId String? @map("paid_payment_id")
+ url String?
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ checkedAt DateTime? @map("checked_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@unique([connectionId,externalId])
+ @@unique([connectionId,paidPaymentId])
+ @@index([companyId,connectionId,status,checkedAt],map:"payment_links_poll")
+ @@map("payment_links")
 }

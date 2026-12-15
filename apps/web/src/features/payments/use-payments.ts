@@ -45,6 +45,7 @@ export interface PaymentDetail extends PaymentSummary {
   readonly journalEntryId: string;
   readonly allocations: readonly PaymentAllocationView[];
   readonly unallocated: string;
+  readonly fromPointOfSale: boolean;
   readonly voidedAt: string | null;
   readonly reversesPaymentId: string | null;
   readonly reversedByPaymentId: string | null;

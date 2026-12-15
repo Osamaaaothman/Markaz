@@ -16,7 +16,8 @@ export class CashExpenseError extends Error {
       | "NO_OPEN_PERIOD"
       | "LINES_EMPTY"
       | "COST_CENTER_INVALID"
-      | "TAX_CODE_INVALID",
+      | "TAX_CODE_INVALID"
+      | "SUPPLIER_DETAILS_REQUIRED",
     message: string,
   ) {
     super(message);
@@ -33,6 +34,11 @@ export interface CashExpenseLineInput {
   readonly taxCodeId?: string | undefined;
   readonly costCenterRef?: string | undefined;
   readonly description?: string | undefined;
+  // Required on a taxed line: input VAT is only recorded against a supplier's tax invoice.
+  readonly supplierName?: string | undefined;
+  readonly supplierVatNumber?: string | undefined;
+  readonly supplierInvoiceNumber?: string | undefined;
+  readonly supplierInvoiceDate?: Date | undefined;
 }
 
 export interface CreateCashExpenseInput {
@@ -83,6 +89,31 @@ export interface CashExpenseLineDetail {
   readonly total: string;
   readonly costCenterRef: string | null;
   readonly description: string | null;
+  readonly supplierName: string | null;
+  readonly supplierVatNumber: string | null;
+  readonly supplierInvoiceNumber: string | null;
+  readonly supplierInvoiceDate: string | null;
+}
+
+export interface CashExpenseVatLine {
+  readonly id: string;
+  readonly cashExpenseId: string;
+  readonly number: string;
+  readonly expenseDate: string;
+  readonly supplierName: string | null;
+  readonly supplierVatNumber: string | null;
+  readonly supplierInvoiceNumber: string | null;
+  readonly supplierInvoiceDate: string | null;
+  readonly taxRate: string;
+  readonly net: string;
+  readonly tax: string;
+  readonly hasAttachment: boolean;
+}
+
+export interface CashExpenseVatReport {
+  readonly lines: readonly CashExpenseVatLine[];
+  readonly totalNet: string;
+  readonly totalTax: string;
 }
 
 // A cash expense with everything needed to print it: the summary row plus its posted lines.
@@ -150,7 +181,7 @@ export class CashExpenseService {
       if (input.lines.length < 1) throw new CashExpenseError("LINES_EMPTY", "Add at least one expense line");
 
       const currency = await companyCurrency(tx, actor.companyId);
-      const lines: { expenseAccountId: string; amount: Prisma.Decimal; taxMode: ExpenseTaxMode; taxCodeId: string | null; taxRate: Prisma.Decimal; taxAmount: Prisma.Decimal; costCenterId: string | null; costCenterRef: string | null; description: string | null }[] = [];
+      const lines: { expenseAccountId: string; amount: Prisma.Decimal; taxMode: ExpenseTaxMode; taxCodeId: string | null; taxRate: Prisma.Decimal; taxAmount: Prisma.Decimal; costCenterId: string | null; costCenterRef: string | null; description: string | null; supplierName: string | null; supplierVatNumber: string | null; supplierInvoiceNumber: string | null; supplierInvoiceDate: Date | null }[] = [];
       for (const line of input.lines) {
         const expense = await tx.account.findFirst({ where: { id: line.expenseAccountId, companyId: actor.companyId } });
         if (!expense) throw new CashExpenseError("EXPENSE_ACCOUNT_NOT_FOUND", "The expense account was not found");
@@ -161,6 +192,15 @@ export class CashExpenseService {
         if ((taxMode === "NONE") !== !line.taxCodeId) throw new CashExpenseError("TAX_CODE_INVALID", "Choose a tax code for a taxed line only");
         const taxCode = line.taxCodeId ? await tx.taxCode.findFirst({ where: { id: line.taxCodeId, companyId: actor.companyId, isActive: true } }) : null;
         if (line.taxCodeId && !taxCode) throw new CashExpenseError("TAX_CODE_INVALID", "Choose an active tax code in this company");
+        const supplier = {
+          supplierName: taxMode === "NONE" ? null : blankToNull(line.supplierName),
+          supplierVatNumber: taxMode === "NONE" ? null : blankToNull(line.supplierVatNumber),
+          supplierInvoiceNumber: taxMode === "NONE" ? null : blankToNull(line.supplierInvoiceNumber),
+          supplierInvoiceDate: taxMode === "NONE" ? null : (line.supplierInvoiceDate ?? null),
+        };
+        if (taxMode !== "NONE" && Object.values(supplier).some((value) => value === null)) {
+          throw new CashExpenseError("SUPPLIER_DETAILS_REQUIRED", "A line with VAT needs the supplier's name, VAT number, invoice number and invoice date");
+        }
         const taxRate = taxCode?.rate ?? new Prisma.Decimal(0);
         const split = splitTax(line.amount, taxRate.toFixed(4), taxMode, currency);
         lines.push({
@@ -173,6 +213,7 @@ export class CashExpenseService {
           costCenterId: center?.id ?? null,
           costCenterRef: center ? `${center.code} — ${center.name}` : blankToNull(line.costCenterRef),
           description: blankToNull(line.description),
+          ...supplier,
         });
       }
 
@@ -248,6 +289,10 @@ export class CashExpenseService {
           costCenterRef: line.costCenterRef,
           costCenterId: line.costCenterId,
           description: line.description,
+          supplierName: line.supplierName,
+          supplierVatNumber: line.supplierVatNumber,
+          supplierInvoiceNumber: line.supplierInvoiceNumber,
+          supplierInvoiceDate: line.supplierInvoiceDate,
         })),
       });
 
@@ -287,7 +332,47 @@ export class CashExpenseService {
         total: line.amount.plus(line.taxAmount).toFixed(4),
         costCenterRef: line.costCenterRef,
         description: line.description,
+        supplierName: line.supplierName,
+        supplierVatNumber: line.supplierVatNumber,
+        supplierInvoiceNumber: line.supplierInvoiceNumber,
+        supplierInvoiceDate: line.supplierInvoiceDate ? dateOnly(line.supplierInvoiceDate) : null,
       })),
+    };
+  }
+
+  // The input VAT paid in cash between two voucher dates, with the supplier invoice behind each line.
+  async vatLines(companyId: string, from: Date, to: Date): Promise<CashExpenseVatReport> {
+    const rows = await this.prisma.cashExpenseLine.findMany({
+      where: { taxMode: { not: "NONE" }, cashExpense: { companyId, expenseDate: { gte: from, lte: to } } },
+      include: { cashExpense: { select: { id: true, number: true, expenseDate: true } } },
+      orderBy: [{ cashExpense: { expenseDate: "asc" } }, { id: "asc" }],
+    });
+    const attached = new Set(
+      (
+        await this.prisma.attachment.findMany({
+          where: { companyId, ownerType: "CASH_EXPENSE", ownerId: { in: rows.map((r) => r.cashExpenseId) }, deletedAt: null },
+          select: { ownerId: true },
+        })
+      ).map((a) => a.ownerId),
+    );
+    const zero = new Prisma.Decimal(0);
+    return {
+      lines: rows.map((row) => ({
+        id: row.id,
+        cashExpenseId: row.cashExpense.id,
+        number: row.cashExpense.number,
+        expenseDate: dateOnly(row.cashExpense.expenseDate),
+        supplierName: row.supplierName,
+        supplierVatNumber: row.supplierVatNumber,
+        supplierInvoiceNumber: row.supplierInvoiceNumber,
+        supplierInvoiceDate: row.supplierInvoiceDate ? dateOnly(row.supplierInvoiceDate) : null,
+        taxRate: row.taxRate.toFixed(4),
+        net: row.amount.toFixed(4),
+        tax: row.taxAmount.toFixed(4),
+        hasAttachment: attached.has(row.cashExpenseId),
+      })),
+      totalNet: rows.reduce((sum, r) => sum.add(r.amount), zero).toFixed(4),
+      totalTax: rows.reduce((sum, r) => sum.add(r.taxAmount), zero).toFixed(4),
     };
   }
 

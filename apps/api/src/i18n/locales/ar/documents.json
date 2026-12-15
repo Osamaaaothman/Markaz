@@ -485,6 +485,19 @@
       "depreciationOnDisposals": "على المستبعد",
       "depreciationClosing": "مجمع الإهلاك آخر المدة",
       "netBookValueClosing": "صافي القيمة الدفترية"
+    },
+    "reconciliation": {
+      "title": "مطابقة سجل الأصول مع دفتر الأستاذ",
+      "code": "الرمز",
+      "account": "الحساب",
+      "balance": "الرصيد",
+      "register": "السجل",
+      "ledger": "الدفاتر",
+      "difference": "الفرق",
+      "COST": "التكلفة",
+      "ACCUMULATED_DEPRECIATION": "مجمع الإهلاك",
+      "agrees": "السجل مطابق للدفاتر.",
+      "differs": "السجل غير مطابق للدفاتر."
     }
   },
   "voucherJournal": {
@@ -493,5 +506,52 @@
     "debit": "مدين",
     "credit": "دائن",
     "total": "الإجمالي"
+  },
+  "addonAlerts": {
+    "DEGRADED": "تعذّر الاتصال بإضافة {{addon}} عدة مرات متتالية. افتح الإعدادات ← الإضافات لمعرفة السبب.",
+    "RECOVERED": "عادت إضافة {{addon}} إلى العمل.",
+    "SIGNATURE_FAILURES": "وصلت طلبات كثيرة بتوقيع خاطئ إلى إضافة {{addon}} خلال الساعة الماضية. تحقّق من مفتاح التوقيع وبدّل رابط الإشعارات.",
+    "LICENSE_INVALID": "تعذّر التحقق من ترخيص الإضافات، لذلك أُوقفت جميع الإضافات. المحاسبة تعمل كالمعتاد."
+  },
+  "pos": {
+    "session": "الوردية",
+    "register": "الصندوق",
+    "cashier": "الكاشير",
+    "openedAt": "وقت الفتح",
+    "closedAt": "وقت الإغلاق",
+    "openingFloat": "رصيد الافتتاح",
+    "cashIn": "إيداع نقدي",
+    "cashOut": "سحب نقدي",
+    "salesCount": "عدد المبيعات",
+    "returnsCount": "عدد المرتجعات",
+    "salesTotal": "المبيعات",
+    "returnsTotal": "المرتجعات",
+    "salesTax": "ضريبة المبيعات",
+    "returnsTax": "ضريبة المرتجعات",
+    "discounts": "الخصومات",
+    "category": "التصنيف",
+    "expectedCash": "النقد المتوقع",
+    "countedCash": "النقد المعدود",
+    "cashVariance": "فرق النقد",
+    "expectedCard": "المتوقع بالبطاقة",
+    "countedCard": "المعدود بالبطاقة",
+    "note": "ملاحظة",
+    "xReport": "تقرير X",
+    "zReport": "تقرير Z",
+    "method": {
+      "CASH": "نقدي",
+      "CARD": "بطاقة"
+    },
+    "summary": "أُغلقت الوردية {{number}} على {{register}}. المبيعات {{sales}}، المرتجعات {{returns}}، فرق النقد {{variance}}."
+  },
+  "invoiceEmail": {
+    "subject": "الفاتورة {{number}} من {{company}}",
+    "body": "مرفق لكم الفاتورة {{number}} الصادرة من {{company}}."
+  },
+  "depreciationJob": {
+    "posted": "تم ترحيل إهلاك {{period}} تلقائياً.",
+    "skippedLocked": "لم يُرحَّل إهلاك {{period}} لأن الفترة مقفلة أو غير موجودة، وسيُعوَّض في أول شهر مفتوح.",
+    "stoppedReversed": "توقف الإهلاك التلقائي عند {{period}} لأن تشغيله عُكس. رحّل ذلك الشهر يدوياً ليستأنف.",
+    "failed": "تعذّر الإهلاك التلقائي لشهر {{period}} ({{code}}). افتح تشغيلات الإهلاك لمعالجته."
   }
 }

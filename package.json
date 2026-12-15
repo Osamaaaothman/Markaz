@@ -6,13 +6,17 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "packages/compliance/*"
+    "packages/compliance/*",
+    "packages/integrations/*"
   ],
   "engines": {
     "node": ">=22"
   },
   "overrides": {
     "multer": "^2.3.0",
+    "@prisma/config": {
+      "effect": "^3.22.1"
+    },
     "deepmerge-ts": "^8.0.2",
     "vite": "^6.4.5",
     "source-map-js": "^1.2.2",
@@ -26,10 +30,13 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "boundaries": "depcruise --config .dependency-cruiser.cjs apps packages",
+    "boundaries": "depcruise --config .dependency-cruiser.cjs \"apps/*/src\" \"packages/*/src\" \"packages/*/*/src\"",
     "i18n:parity": "node scripts/check-i18n-parity.mjs",
     "prepare": "husky",
-    "postinstall": "npm run generate --workspace=@erp/db"
+    "postinstall": "npm run generate --workspace=@erp/db",
+    "test:paths": "node scripts/check-test-paths.mjs",
+    "review:check": "node scripts/review-register.mjs",
+    "i18n:keys": "node scripts/check-i18n-keys.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.6.1",

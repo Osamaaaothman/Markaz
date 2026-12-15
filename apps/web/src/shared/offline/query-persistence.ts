@@ -9,10 +9,10 @@ import { deletePersistedCache, readPersistedCache, writePersistedCache } from ".
 //  - the copy belongs to ONE signed-in user; a different user (or no user) finds it deleted, never shown;
 //  - logging out deletes it immediately (auth-store.clear), and it expires after MAX_AGE_MS anyway;
 //  - it is only ever shown offline or until fresh data arrives: online, every query is stale after 30 s and refetched;
-//  - pictures/attachment bytes are not saved.
+//  - pictures, attachment bytes, search terms and search results are not saved.
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const SAVE_DELAY_MS = 2000;
-const NOT_SAVED: ReadonlySet<string> = new Set(["api-image"]);
+const NOT_SAVED: ReadonlySet<string> = new Set(["api-image", "addons", "gateway-link", "globalSearch"]);
 
 interface Snapshot {
   readonly version: 1;
@@ -39,7 +39,7 @@ async function restore(): Promise<void> {
     await deletePersistedCache();
     return;
   }
-  hydrate(queryClient, stored.state);
+  hydrate(queryClient, { ...stored.state, queries: stored.state.queries.filter((query) => !NOT_SAVED.has(String(query.queryKey[0]))) });
 }
 
 async function save(): Promise<void> {

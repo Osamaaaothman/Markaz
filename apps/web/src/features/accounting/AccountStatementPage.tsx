@@ -1,6 +1,9 @@
-import { useMemo, useState } from "react";
+import { cameFrom } from "../../shared/lib/document-path";
+import { RangeStatus } from "./RangeStatus";
+import { useReportRange, calendarDate } from "./use-report-range";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Calendar } from "primereact/calendar";
 import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
@@ -20,14 +23,18 @@ import { useLedger, type LedgerStatementLine } from "./use-ledger";
 export function AccountStatementPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { data: currentUser } = useCurrentUser();
-  const { data: accounts } = useChartOfAccounts();
-  const { data: fiscalPeriods } = useFiscalPeriods();
+  const { data: accounts } = useChartOfAccounts(true);
+  const {
+    data: fiscalPeriods,
+    isLoading: loadingPeriods,
+    isError: periodsError,
+    refetch: retryPeriods,
+  } = useFiscalPeriods();
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
 
-  // The chart of accounts links here with ?account=<id>, so the statement opens already on that account.
-  const [searchParams] = useSearchParams();
-  const [accountId, setAccountId] = useState(searchParams.get("account") ?? "");
-  const [range, setRange] = useState<{ from: Date | null; to: Date | null }>({ from: null, to: null });
+  const { range, update, accountId } = useReportRange();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   // Same default as the income statement: the whole fiscal calendar, adjustable.
   const defaultRange = useMemo(() => {
@@ -43,13 +50,31 @@ export function AccountStatementPage(): React.JSX.Element {
   const postableAccounts = (accounts ?? []).filter((a) => a.isPostable);
   const { data, isFetching, isError, refetch } = useLedger(accountId, from, to);
 
+  const options = postableAccounts.map((a) => ({
+    label: a.code + " — " + localizedName(a, i18n.language),
+    value: a.id,
+  }));
+  if (data && !options.some((o) => o.value === data.accountId)) {
+    options.push({ value: data.accountId, label: data.accountCode + " — " + data.accountName });
+  }
+
   const handleExport = (format: ExportFormat) =>
-    exportReport("/v1/ledger/export", { lang: i18n.language, accountId, from, to }, `ledger-${data?.accountCode ?? "account"}`, format);
+    exportReport(
+      "/v1/ledger/export",
+      { lang: i18n.language, accountId, from, to },
+      `ledger-${data?.accountCode ?? "account"}`,
+      format,
+    );
 
   return (
     <div className="erp-page">
       <div className="erp-page__header">
         <div>
+          {cameFrom(location.state, "fromReport") ? (
+            <button type="button" className="erp-button-link" onClick={() => void navigate(-1)}>
+              {t("shell.backToReport")}
+            </button>
+          ) : null}
           <h1 className="erp-page__title">{t("accounting.accountStatement.title")}</h1>
           <p className="erp-page__subtitle">{t("accounting.accountStatement.subtitle")}</p>
         </div>
@@ -66,8 +91,8 @@ export function AccountStatementPage(): React.JSX.Element {
           <Dropdown
             inputId="statementAccount"
             value={accountId || null}
-            onChange={(e) => setAccountId((e.value as string | null) ?? "")}
-            options={postableAccounts.map((a) => ({ label: `${a.code} — ${localizedName(a, i18n.language)}`, value: a.id }))}
+            onChange={(e) => update("account", e.value as string | null)}
+            options={options}
             placeholder={t("accounting.accountStatement.pickAccount")}
             filter
           />
@@ -76,8 +101,8 @@ export function AccountStatementPage(): React.JSX.Element {
           <label htmlFor="statementFrom">{t("accounting.incomeStatement.from")}</label>
           <Calendar
             inputId="statementFrom"
-            value={range.from ?? (defaultRange ? new Date(defaultRange.from) : null)}
-            onChange={(e) => setRange((prev) => ({ ...prev, from: e.value ?? null }))}
+            value={range.from ?? (defaultRange ? calendarDate(defaultRange.from) : null)}
+            onChange={(e) => update("from", e.value ?? null)}
             dateFormat="yy-mm-dd"
           />
         </div>
@@ -85,8 +110,8 @@ export function AccountStatementPage(): React.JSX.Element {
           <label htmlFor="statementTo">{t("accounting.incomeStatement.to")}</label>
           <Calendar
             inputId="statementTo"
-            value={range.to ?? (defaultRange ? new Date(defaultRange.to) : null)}
-            onChange={(e) => setRange((prev) => ({ ...prev, to: e.value ?? null }))}
+            value={range.to ?? (defaultRange ? calendarDate(defaultRange.to) : null)}
+            onChange={(e) => update("to", e.value ?? null)}
             dateFormat="yy-mm-dd"
           />
         </div>
@@ -94,6 +119,8 @@ export function AccountStatementPage(): React.JSX.Element {
 
       {!accountId ? (
         <p className="erp-page__empty">{t("accounting.accountStatement.choose")}</p>
+      ) : !from || !to ? (
+        <RangeStatus loading={loadingPeriods} error={periodsError} retry={retryPeriods} />
       ) : isFetching && !data ? (
         <PageSkeleton />
       ) : isError || !data ? (
@@ -120,7 +147,19 @@ export function AccountStatementPage(): React.JSX.Element {
             emptyMessage={t("accounting.accountStatement.empty")}
           >
             <Column field="entryDate" header={t("accounting.accountStatement.date")} />
-            <Column field="entryNumber" header={t("accounting.accountStatement.entry")} />
+            <Column
+              field="entryNumber"
+              header={t("accounting.accountStatement.entry")}
+              body={(line: LedgerStatementLine) => (
+                <Link
+                  className="mk-drill"
+                  state={{ fromLedger: true }}
+                  to={"/accounting/journal-entries?view=" + encodeURIComponent(line.entryId)}
+                >
+                  <bdi>{line.entryNumber}</bdi>
+                </Link>
+              )}
+            />
             <Column field="description" header={t("accounting.accountStatement.description")} />
             <Column
               field="debit"

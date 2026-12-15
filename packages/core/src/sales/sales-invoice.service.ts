@@ -264,6 +264,12 @@ export interface VoidSalesInvoiceInput {
   readonly reason: string;
 }
 
+// What other modules hang on an invoice (a fixed asset sold on it). Composition supplies them; sales knows nothing of assets.
+export interface SalesInvoiceLinkedHooks {
+  readonly beforeCreditNote: (tx: TransactionClient, companyId: string, originalInvoiceId: string) => Promise<void>;
+  readonly afterVoid: (tx: TransactionClient, salesInvoiceId: string, actor: SalesActor, correlationId: string) => Promise<void>;
+}
+
 export class SalesInvoiceService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -272,6 +278,7 @@ export class SalesInvoiceService {
     private readonly audit: IAuditLogger,
     private readonly beforeIssue?: SalesInvoiceIssueValidator,
     private readonly voidGuard?: SalesInvoiceVoidGuard,
+    private readonly linked?: SalesInvoiceLinkedHooks,
   ) {}
 
   async createInvoice(
@@ -279,8 +286,12 @@ export class SalesInvoiceService {
     actor: SalesActor,
     correlationId: string,
     idempotencyKey: string,
+    // The caller's transaction (docs/02 §5). The caller then calls auditPosted() after it commits.
+    external?: TransactionClient,
+    // Runs after the invoice is written, in its transaction; throwing rolls the invoice back.
+    afterPost?: (tx: TransactionClient, invoice: { readonly id: string; readonly number: string; readonly net: Prisma.Decimal }) => Promise<void>,
   ): Promise<SalesInvoiceResult> {
-    const result = await this.prisma.$transaction(async (tx) => {
+    const work = async (tx: TransactionClient): Promise<SalesInvoiceResult> => {
       await assertNotFutureDate(tx, actor.companyId, input.invoiceDate);
       await lockCustomer(tx, actor.companyId, input.customerId);
       const previous = await tx.salesInvoice.findFirst({
@@ -599,25 +610,18 @@ export class SalesInvoiceService {
         });
       }
 
+      await afterPost?.(tx, { id: invoiceId, number, net: totals.net });
+
       return {
         id: invoiceId,
         number,
         journalEntryId: posting.journalEntryId,
         totalGross: totals.gross.toFixed(4),
       };
-    });
-
-    await this.audit.log({
-      actorId: actor.id,
-      action: "sales_invoice.posted",
-      entityType: "SalesInvoice",
-      entityId: result.id,
-      after: {
-        ...result,
-        ...(await invoiceAuditSnapshot(this.prisma, actor.companyId, result.id, "sales")),
-      },
-      correlationId,
-    });
+    };
+    if (external) return work(external);
+    const result = await this.prisma.$transaction(work);
+    await this.auditPosted("sales_invoice.posted", result, actor, correlationId);
     return result;
   }
 
@@ -626,8 +630,10 @@ export class SalesInvoiceService {
     actor: SalesActor,
     correlationId: string,
     idempotencyKey: string,
+    // The caller's transaction (docs/02 §5). The caller then calls auditPosted() after it commits.
+    external?: TransactionClient,
   ): Promise<SalesInvoiceResult> {
-    const result = await this.prisma.$transaction(async (tx) => {
+    const work = async (tx: TransactionClient): Promise<SalesInvoiceResult> => {
       await assertNotFutureDate(tx, actor.companyId, input.creditDate);
       // Invoice tables are immutable for the runtime role; serialize returns without UPDATE privileges.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.companyId + ":sales-return:" + input.originalInvoiceId}, 0))::text`;
@@ -664,6 +670,7 @@ export class SalesInvoiceService {
         );
       if (await tx.salesInvoiceVoid.findUnique({ where: { salesInvoiceId: original.id } }))
         throw new SalesError("VOIDED_INVOICE", "This invoice was voided");
+      await this.linked?.beforeCreditNote(tx, actor.companyId, original.id);
       await lockCustomer(tx, actor.companyId, original.customerId);
       // A credit note inherits the original invoice's issuing unit by default -- it is the same
       // legal document lineage, not a fresh choice -- unless the caller explicitly overrides it.
@@ -989,11 +996,22 @@ export class SalesInvoiceService {
         journalEntryId: posting.journalEntryId,
         totalGross: totals.gross.toFixed(4),
       };
-    });
+    };
+    if (external) return work(external);
+    const result = await this.prisma.$transaction(work);
+    await this.auditPosted("sales_credit_note.posted", result, actor, correlationId);
+    return result;
+  }
 
+  async auditPosted(
+    action: "sales_invoice.posted" | "sales_credit_note.posted",
+    result: SalesInvoiceResult,
+    actor: SalesActor,
+    correlationId: string,
+  ): Promise<void> {
     await this.audit.log({
       actorId: actor.id,
-      action: "sales_credit_note.posted",
+      action,
       entityType: "SalesInvoice",
       entityId: result.id,
       after: {
@@ -1002,7 +1020,6 @@ export class SalesInvoiceService {
       },
       correlationId,
     });
-    return result;
   }
 
   // The AR mirror of the purchasing debit note (packages/core/src/purchasing/supplier-invoice.service.ts
@@ -1323,6 +1340,7 @@ export class SalesInvoiceService {
           await tx.salesOrder.update({ where: { id: orderId }, data: { status: started ? "PARTIALLY_INVOICED" : "OPEN", version: { increment: 1 } } });
         }
       }
+      await this.linked?.afterVoid(tx, original.id, actor, correlationId);
       return { id: voidId, journalEntryId: posting.journalEntryId };
     });
 

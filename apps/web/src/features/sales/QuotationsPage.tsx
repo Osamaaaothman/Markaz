@@ -1,9 +1,10 @@
+import { cameFrom } from "../../shared/lib/document-path";
 import { newId } from "@erp/shared";
 import { QuotationEmailHistory } from "./QuotationEmailHistory";
 import { DocumentTrail } from "../documents/DocumentTrail";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Button } from "primereact/button";
 import { Column } from "primereact/column";
 import { selectFilter } from "../../shared/ui/column-filters";
@@ -42,6 +43,7 @@ export function QuotationsPage(): React.JSX.Element {
   const navigate = useNavigate();
   const [status, setStatus] = useState<QuotationStatus | null>(null);
   const [params, setParams] = useSearchParams();
+  const origin = useLocation();
   const viewId = params.get("view");
   const setViewId = (id: string | null): void => { setParams((previous) => { const next = new URLSearchParams(previous); if (id) next.set("view", id); else next.delete("view"); return next; }); };
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useQuotations(status);
@@ -90,7 +92,7 @@ export function QuotationsPage(): React.JSX.Element {
         </>
       )}
 
-      <QuotationDialog id={viewId} onHide={() => setViewId(null)} />
+      <QuotationDialog id={viewId} onHide={() => cameFrom(origin.state, "fromSearch") ? void navigate(-1) : setViewId(null)} />
     </div>
   );
 }

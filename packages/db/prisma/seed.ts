@@ -57,6 +57,8 @@ const PERMISSION_CATALOG = [
   { code: "journal_entry:create", description: "Post a manual journal entry" },
   { code: "journal_entry:read", description: "View journal entries" },
   { code: "journal_entry:reverse", description: "Reverse a posted journal entry" },
+  // Admin only: the preset roles grant journal_entry "*", so it is excluded there.
+  { code: "journal_entry:override_control", description: "Post a manual entry to a control account, with a recorded reason" },
   { code: "trial_balance:read", description: "View the trial balance" },
   { code: "balance_sheet:read", description: "View the balance sheet" },
   { code: "income_statement:read", description: "View the income statement and cash flow statement" },
@@ -113,6 +115,8 @@ const PERMISSION_CATALOG = [
   { code: "sales_delivery_note:read", description: "View goods delivery notes" },
   { code: "bot_connection:read", description: "View chat bot connections, linked accounts and delivery history" },
   { code: "bot_connection:manage", description: "Connect, configure, disable and remove chat bots" },
+  { code: "addon:read", description: "View add-ons, their connections and sync health" },
+  { code: "addon:manage", description: "Install a licence, connect add-ons, rotate keys and go live" },
   { code: "ai_assistant:use", description: "Use the AI assistant to ask questions (read only)" },
   { code: "ai_assistant:interact", description: "Let the AI assistant propose changes for review" },
   { code: "ai_assistant:auto", description: "Let the AI assistant run low-risk changes without review" },
@@ -163,6 +167,12 @@ const PERMISSION_CATALOG = [
   { code: "depreciation_run:read", description: "View depreciation runs" },
   { code: "depreciation_run:post", description: "Post a monthly depreciation run" },
   { code: "depreciation_run:reverse", description: "Reverse the latest depreciation run" },
+  // Point of sale (ADR-0006)
+  { code: "pos:sell", description: "Use the point of sale: open and close own shift and sell" },
+  { code: "pos:return", description: "Take returns at the point of sale" },
+  { code: "pos:approve", description: "Approve till exceptions: discount above the limit, drawer opening, price override" },
+  { code: "pos:read", description: "View POS sessions, X and Z reports and cashier performance" },
+  { code: "pos:manage", description: "Set up registers, POS prices, barcodes, promotions and settings" },
 ] as const;
 
 // Roles offered on a fresh install besides Admin, so a company does not start by building them. Each maps a resource to the actions it
@@ -171,7 +181,7 @@ const PERMISSION_CATALOG = [
 // version does not reach an existing preset role: grant it by hand).
 const PRESET_ROLES: Readonly<Record<string, Readonly<Record<string, readonly string[] | "*">>>> = {
   Accountant: {
-    journal_entry: "*", trial_balance: "*", balance_sheet: "*", income_statement: "*", aging_report: "*", party_statement: "*", fiscal_period: "*",
+    journal_entry: ["create", "read", "reverse"], trial_balance: "*", balance_sheet: "*", income_statement: "*", aging_report: "*", party_statement: "*", fiscal_period: "*",
     account: ["read", "create", "update"], account_mapping: "*", tax_code: "*", party: "*", payment: "*", cash_expense: "*", customer_receipt: "*", supplier_payment: "*",
     supplier_invoice: ["read"], sales_invoice: ["read"], purchase_order: ["read"], goods_receipt: ["read"], stock: ["read"], item: ["read"],
     debit_note: "*", credit_note: "*", hr_payment: "*", payroll_run: ["read"], company: ["read"], attachment: "*", compliance: ["read"],
@@ -187,6 +197,7 @@ const PRESET_ROLES: Readonly<Record<string, Readonly<Record<string, readonly str
   Sales: {
     quotation: "*", sales_order: "*", sales_delivery_note: "*", sales_invoice: "*", credit_note: "*", debit_note: "*", customer_receipt: "*", party: ["read", "create", "update"], item: ["read"], warehouse: ["read"], stock: ["read"], attachment: ["read", "create"],
   },
+  Cashier: { pos: ["sell"] },
   // Only the AI assistant (asking, proposing changes, low-risk auto mode); give it to whoever may use the assistant.
   "AI assistant": { ai_assistant: "*" },
   "Human resources": {
@@ -204,6 +215,8 @@ interface AccountTemplateEntry {
   readonly normalBalance: "DEBIT" | "CREDIT";
   readonly isPostable: boolean;
   readonly parentCode?: string;
+  // Added to a chart created now, never silently into a chart a company already has (the setup wizard does that).
+  readonly freshOnly?: boolean;
 }
 
 // The template is data, not code (docs/05-ACCOUNTING-INTEGRITY-RULES.md §4) — it lives
@@ -217,8 +230,10 @@ const CHART_OF_ACCOUNTS_TEMPLATE = (
 
 async function seedChartOfAccounts(companyId: string): Promise<void> {
   const codeToId = new Map<string, string>();
+  const isFresh = (await prisma.account.count({ where: { companyId } })) === 0;
   // Parents first (the template is ordered that way), then children.
   for (const entry of CHART_OF_ACCOUNTS_TEMPLATE) {
+    if (entry.freshOnly && !isFresh) continue;
     const parentId = entry.parentCode ? codeToId.get(entry.parentCode) : undefined;
     if (entry.parentCode && !parentId) {
       throw new Error(`Template account ${entry.code}: parent ${entry.parentCode} not seeded before it`);
@@ -234,6 +249,7 @@ async function seedChartOfAccounts(companyId: string): Promise<void> {
         nameAr: entry.nameAr,
         type: entry.type,
         normalBalance: entry.normalBalance,
+        isContra: entry.normalBalance !== (entry.type === "ASSET" || entry.type === "EXPENSE" ? "DEBIT" : "CREDIT"),
         isPostable: entry.isPostable,
         ...(parentId ? { parentId } : {}),
       },

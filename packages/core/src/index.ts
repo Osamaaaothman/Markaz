@@ -18,6 +18,8 @@ export * from "./licensing/activation-client.js";
 export * from "./licensing/license-checkin.service.js";
 export * from "./accounting/numbering.service.js";
 export * from "./accounting/accounting-engine.service.js";
+export * from "./accounting/control-accounts.js";
+export * from "./accounting/numbering-formats.js";
 export * from "./accounting/trial-balance.service.js";
 export * from "./accounting/account-balances.util.js";
 export * from "./accounting/account-balances.service.js";
@@ -53,6 +55,7 @@ export * from "./sales/unit-codes.js";
 // Payments
 export * from "./payments/outstanding.js";
 export * from "./payments/payment.service.js";
+export * from "./payments/payment-accounts.js";
 export * from "./payments/cash-expense.service.js";
 export * from "./payments/aging.util.js";
 export * from "./payments/aging.service.js";
@@ -78,6 +81,7 @@ export * from "./hr/salary-advance.service.js";
 export * from "./hr/end-of-service.service.js";
 export * from "./hr/wps-file.js";
 export * from "./setup/mapping-suggestions.js";
+export * from "./setup/module-readiness.js";
 export * from "./setup/setup-status.service.js";
 export * from "./setup/company-settings.service.js";
 export * from "./documents/document-draft.service.js";
@@ -87,3 +91,9 @@ export * from "./master-data/import.service.js";
 export * from "./inventory/replenishment.service.js";
 export * from "./accounting/cost-center.service.js";
 export * from "./fixed-assets/index.js";
+
+// Paid add-on platform (docs/adr/0006)
+export * from "./addons/index.js";
+// Point of sale (ADR-0006)
+export * from "./pos/index.js";
+export * from "./search/global-search.service.js";

@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
+import { lockControlConfiguration, overlapsAssetMapping, syncControlAccounts } from "../accounting/control-accounts.js";
 import type { IAuditLogger, TransactionClient } from "../contracts.js";
 
 // What each amount in an M4 posting means — never an account code or name, that is tenant
@@ -46,7 +47,11 @@ export const ACCOUNT_MAPPING_KEYS = [
   // Fixed assets: the loss when an asset leaves the register before it is fully written down, and the equity account that
   // takes the book value of an asset brought in with its opening balance. Optional: only needed once those happen.
   "FIXED_ASSET_DISPOSAL_LOSS",
+  // The gain when an asset is sold for more than its book value.
+  "FIXED_ASSET_DISPOSAL_GAIN", "FIXED_ASSET_IMPAIRMENT_LOSS", "FIXED_ASSET_SALE_CLEARING",
   "OPENING_BALANCE_EQUITY",
+  // Point of sale: the difference between counted and expected cash when a till session closes. REVIEW: accountant.
+  "POS_CASH_OVER_SHORT",
 ] as const;
 export type AccountMappingKey = (typeof ACCOUNT_MAPPING_KEYS)[number];
 
@@ -137,14 +142,18 @@ export class AccountMappingService {
       throw new AccountMappingError("ACCOUNT_NOT_POSTABLE", "Only a postable (leaf) account can be mapped");
     }
 
-    const before = await this.prisma.accountMapping.findUnique({
-      where: { companyId_key: { companyId: actor.companyId, key } },
-    });
-
-    await this.prisma.accountMapping.upsert({
-      where: { companyId_key: { companyId: actor.companyId, key } },
-      create: { id: newId(), companyId: actor.companyId, key, accountId, updatedBy: actor.id },
-      update: { accountId, updatedBy: actor.id },
+    const before = await this.prisma.$transaction(async (tx) => {
+      await lockControlConfiguration(tx, actor.companyId);
+      const previous = await tx.accountMapping.findUnique({
+        where: { companyId_key: { companyId: actor.companyId, key } },
+      });
+      await tx.accountMapping.upsert({
+        where: { companyId_key: { companyId: actor.companyId, key } },
+        create: { id: newId(), companyId: actor.companyId, key, accountId, updatedBy: actor.id },
+        update: { accountId, updatedBy: actor.id },
+      });
+      await this.syncMapping(tx, actor.companyId, key, accountId);
+      return previous;
     });
 
     await this.audit.log({
@@ -158,6 +167,28 @@ export class AccountMappingService {
     });
 
     return { key, accountId: account.id, accountCode: account.code, accountName: account.name };
+  }
+
+  // Maps a key that is not mapped yet, inside a caller's transaction (the fixed-assets setup step, which has just
+  // created or checked the postable account). The caller writes the audit record.
+  async createInTx(tx: TransactionClient, key: AccountMappingKey, accountId: string, actor: AccountMappingActor): Promise<void> {
+    await lockControlConfiguration(tx, actor.companyId);
+    const account = await tx.account.findFirst({ where: { id: accountId, companyId: actor.companyId, isPostable: true }, select: { id: true } });
+    if (!account) throw new AccountMappingError("ACCOUNT_NOT_FOUND", "Account not found");
+    await tx.accountMapping.create({ data: { id: newId(), companyId: actor.companyId, key, accountId, updatedBy: actor.id } });
+    await this.syncMapping(tx, actor.companyId, key, accountId);
+  }
+
+  private async syncMapping(tx: TransactionClient, companyId: string, key: AccountMappingKey, accountId: string): Promise<void> {
+    // Check before the sync can replace a fixed-asset control flag with the mapping's higher-priority flag.
+    if (await overlapsAssetMapping(tx, companyId, { mappingKey: key })) {
+      throw new AccountMappingError("ACCOUNT_WRONG_TYPE", "This account or one of its children is controlled by fixed assets");
+    }
+    if (key.startsWith("FIXED_ASSET_") || key === "OPENING_BALANCE_EQUITY" || key === "POS_CASH_OVER_SHORT") {
+      const controlled = await tx.account.findFirst({ where: { id: accountId, companyId, controlSource: { not: null } }, select: { id: true } });
+      if (controlled) throw new AccountMappingError("ACCOUNT_WRONG_TYPE", "Choose an account that is not controlled by a subledger");
+    }
+    await syncControlAccounts(tx, companyId);
   }
 
   // Resolves a key to its mapped account id inside the caller's own transaction — used by the

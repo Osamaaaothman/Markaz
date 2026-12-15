@@ -50,3 +50,11 @@ this release. Credentials alone do not establish inbox delivery.
 
 See [operations upgrade details](OPERATIONS-UPGRADES.md) and the
 [Resend retrieve-email API](https://resend.com/docs/api-reference/emails/retrieve-email).
+
+## Sales invoices
+
+The invoice page has the same kind of button: PDF plus, for e-invoicing companies, the cleared XML (or the signed
+XML once reported). An invoice the authority has not accepted is not sent. Each attempt is recorded on the invoice;
+**Check delivery** shows a bounce when the provider is Resend. Publish the provider's SPF and DKIM records (step 1
+above) and add a DMARC record (`_dmarc` TXT, start with `v=DMARC1; p=none; rua=mailto:<your address>`) before
+sending to customers.

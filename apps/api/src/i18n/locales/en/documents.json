@@ -485,6 +485,19 @@
       "depreciationOnDisposals": "On disposals",
       "depreciationClosing": "Depreciation, closing",
       "netBookValueClosing": "Net book value"
+    },
+    "reconciliation": {
+      "title": "Fixed asset register against the ledger",
+      "code": "Code",
+      "account": "Account",
+      "balance": "Balance",
+      "register": "Register",
+      "ledger": "Ledger",
+      "difference": "Difference",
+      "COST": "Cost",
+      "ACCUMULATED_DEPRECIATION": "Accumulated depreciation",
+      "agrees": "The register agrees with the ledger.",
+      "differs": "The register does not agree with the ledger."
     }
   },
   "voucherJournal": {
@@ -493,5 +506,52 @@
     "debit": "Debit",
     "credit": "Credit",
     "total": "Total"
+  },
+  "addonAlerts": {
+    "DEGRADED": "The {{addon}} add-on failed several times in a row. Open Settings → Add-ons to see why.",
+    "RECOVERED": "The {{addon}} add-on is working again.",
+    "SIGNATURE_FAILURES": "Many requests with a wrong signature reached the {{addon}} add-on in the last hour. Check the signing secret and change the webhook URL.",
+    "LICENSE_INVALID": "The add-on licence could not be verified, so all add-ons are switched off. Accounting works as usual."
+  },
+  "pos": {
+    "session": "Session",
+    "register": "Register",
+    "cashier": "Cashier",
+    "openedAt": "Opened",
+    "closedAt": "Closed",
+    "openingFloat": "Opening float",
+    "cashIn": "Cash in",
+    "cashOut": "Cash out",
+    "salesCount": "Number of sales",
+    "returnsCount": "Number of returns",
+    "salesTotal": "Sales",
+    "returnsTotal": "Returns",
+    "salesTax": "VAT on sales",
+    "returnsTax": "VAT on returns",
+    "discounts": "Discounts",
+    "category": "Category",
+    "expectedCash": "Expected cash",
+    "countedCash": "Counted cash",
+    "cashVariance": "Cash difference",
+    "expectedCard": "Expected card",
+    "countedCard": "Counted card",
+    "note": "Note",
+    "xReport": "X report",
+    "zReport": "Z report",
+    "method": {
+      "CASH": "Cash",
+      "CARD": "Card"
+    },
+    "summary": "Shift {{number}} on {{register}} closed. Sales {{sales}}, returns {{returns}}, cash difference {{variance}}."
+  },
+  "invoiceEmail": {
+    "subject": "Invoice {{number}} from {{company}}",
+    "body": "Please find attached invoice {{number}} from {{company}}."
+  },
+  "depreciationJob": {
+    "posted": "Depreciation for {{period}} was posted automatically.",
+    "skippedLocked": "Depreciation for {{period}} was not posted because the period is closed or missing. It will be caught up in the next open month.",
+    "stoppedReversed": "Automatic depreciation stopped at {{period}} because its run was reversed. Post that month by hand to resume.",
+    "failed": "Automatic depreciation for {{period}} failed ({{code}}). Open Depreciation runs to resolve it."
   }
 }

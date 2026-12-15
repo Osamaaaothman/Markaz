@@ -1,4 +1,7 @@
-import { useMemo, useState } from "react";
+import { AccountDrillLink } from "./AccountDrillLink";
+import { RangeStatus } from "./RangeStatus";
+import { useReportRange, calendarDate } from "./use-report-range";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Calendar } from "primereact/calendar";
 import { DataTable } from "primereact/datatable";
@@ -16,7 +19,7 @@ import { useIncomeStatement, type IncomeStatementLine } from "./use-income-state
 export function IncomeStatementPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { data: currentUser } = useCurrentUser();
-  const { data: fiscalPeriods } = useFiscalPeriods();
+  const { data: fiscalPeriods, isLoading: loadingPeriods, isError: periodsError, refetch: retryPeriods } = useFiscalPeriods();
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
 
   // Defaults to the current (open) fiscal year's full span — the earliest open
@@ -30,7 +33,7 @@ export function IncomeStatementPage(): React.JSX.Element {
     return { from: starts[0]!.slice(0, 10), to: ends[ends.length - 1]!.slice(0, 10) };
   }, [fiscalPeriods]);
 
-  const [range, setRange] = useState<{ from: Date | null; to: Date | null }>({ from: null, to: null });
+  const {range, update} = useReportRange();
 
   const from = range.from ? toDateOnlyIsoString(range.from) : (defaultRange?.from ?? "");
   const to = range.to ? toDateOnlyIsoString(range.to) : (defaultRange?.to ?? "");
@@ -59,8 +62,8 @@ export function IncomeStatementPage(): React.JSX.Element {
           <label htmlFor="incomeStatementFrom">{t("accounting.incomeStatement.from")}</label>
           <Calendar
             inputId="incomeStatementFrom"
-            value={range.from ?? (defaultRange ? new Date(defaultRange.from) : null)}
-            onChange={(e) => setRange((prev) => ({ ...prev, from: e.value ?? null }))}
+            value={range.from ?? (defaultRange ? calendarDate(defaultRange.from) : null)}
+            onChange={(e) => update("from", e.value ?? null)}
             dateFormat="yy-mm-dd"
           />
         </div>
@@ -68,14 +71,16 @@ export function IncomeStatementPage(): React.JSX.Element {
           <label htmlFor="incomeStatementTo">{t("accounting.incomeStatement.to")}</label>
           <Calendar
             inputId="incomeStatementTo"
-            value={range.to ?? (defaultRange ? new Date(defaultRange.to) : null)}
-            onChange={(e) => setRange((prev) => ({ ...prev, to: e.value ?? null }))}
+            value={range.to ?? (defaultRange ? calendarDate(defaultRange.to) : null)}
+            onChange={(e) => update("to", e.value ?? null)}
             dateFormat="yy-mm-dd"
           />
         </div>
       </div>
 
-      {isPending ? (
+      {!from || !to ? (
+        <RangeStatus loading={loadingPeriods} error={periodsError} retry={retryPeriods} />
+      ) : isPending ? (
         <PageSkeleton />
       ) : isError || !data ? (
         <div className="erp-page">
@@ -90,7 +95,7 @@ export function IncomeStatementPage(): React.JSX.Element {
         <>
           <section className="erp-statement-section">
             <h2 className="erp-form__section-title">{t("accounting.incomeStatement.revenue")}</h2>
-            <IncomeStatementTable lines={data.revenue.lines} currency={currency} />
+            <IncomeStatementTable from={from} to={to} lines={data.revenue.lines} currency={currency} />
             <div className="erp-table-footer">
               <span>
                 {t("accounting.incomeStatement.totalRevenue")}: <strong>{formatMoney(data.revenue.total, currency)}</strong>
@@ -100,7 +105,7 @@ export function IncomeStatementPage(): React.JSX.Element {
 
           <section className="erp-statement-section">
             <h2 className="erp-form__section-title">{t("accounting.incomeStatement.expense")}</h2>
-            <IncomeStatementTable lines={data.expense.lines} currency={currency} />
+            <IncomeStatementTable from={from} to={to} lines={data.expense.lines} currency={currency} />
             <div className="erp-table-footer">
               <span>
                 {t("accounting.incomeStatement.totalExpense")}: <strong>{formatMoney(data.expense.total, currency)}</strong>
@@ -121,9 +126,12 @@ export function IncomeStatementPage(): React.JSX.Element {
 }
 
 function IncomeStatementTable({
+  from, to,
   lines,
   currency,
 }: {
+  readonly from: string;
+  readonly to: string;
   readonly lines: readonly IncomeStatementLine[];
   readonly currency: string;
 }): React.JSX.Element {
@@ -146,7 +154,7 @@ function IncomeStatementTable({
         body={(line: IncomeStatementLine) => (
           <span className="erp-table__account">
             <span className="erp-table__account-code">{line.accountCode}</span>
-            <span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span>
+            <AccountDrillLink from={from} to={to} accountId={line.accountId}><span className="erp-table__account-name">{accountLabel(line.accountId, line.accountName)}</span></AccountDrillLink>
           </span>
         )}
       />

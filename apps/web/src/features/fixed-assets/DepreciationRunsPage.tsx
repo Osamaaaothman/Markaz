@@ -24,9 +24,9 @@ import {
   type DepreciationLine,
   type DepreciationRunSummary,
 } from "./use-fixed-assets";
+import { DepreciationAutomationDialog } from "./DepreciationAutomationDialog";
+import { MONTH_KEYS } from "./depreciation-months";
 import "./fixed-assets.css";
-
-export const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
 
 // The month after the latest posted run, or the current month when nothing has run yet.
 function nextPeriod(runs: readonly DepreciationRunSummary[]): { periodYear: number; periodMonth: number } {
@@ -46,6 +46,7 @@ export function DepreciationRunsPage(): React.JSX.Element {
   const { data, isPending, isError, refetch } = useDepreciationRuns();
   const post = usePostDepreciationRun();
   const [open, setOpen] = useState(false);
+  const [automationOpen, setAutomationOpen] = useState(false);
   const [period, setPeriod] = useState<{ periodYear: number; periodMonth: number }>({ periodYear: new Date().getFullYear(), periodMonth: new Date().getMonth() + 1 });
   const preview = useDepreciationPreview(open ? period : null);
   const periodLabel = (y: number, m: number): string => `${t(`fixedAssets.months.${MONTH_KEYS[m - 1]}`)} ${y}`;
@@ -70,7 +71,10 @@ export function DepreciationRunsPage(): React.JSX.Element {
           <h1 className="erp-page__title">{t("fixedAssets.runs.title")}</h1>
           <p className="erp-page__subtitle">{t("fixedAssets.runs.subtitle")}</p>
         </div>
-        <PermissionButton allowed={can("depreciation_run:post")} label={t("fixedAssets.runs.run")} icon="pi pi-play" onClick={openDialog} />
+        <div className="fa-header-actions">
+          <PermissionButton allowed={can("depreciation_run:post")} label={t("fixedAssets.automation.title")} icon="pi pi-clock" outlined onClick={() => setAutomationOpen(true)} />
+          <PermissionButton allowed={can("depreciation_run:post")} label={t("fixedAssets.runs.run")} icon="pi pi-play" onClick={openDialog} />
+        </div>
       </div>
 
       {suggested && data && data.length > 0 ? <p className="fa-notice"><i className="pi pi-calendar" /> {t("fixedAssets.runs.nextHint", { period: periodLabel(suggested.periodYear, suggested.periodMonth) })}</p> : null}
@@ -94,6 +98,8 @@ export function DepreciationRunsPage(): React.JSX.Element {
           <Column header={t("fixedAssets.fields.status")} body={(r: DepreciationRunSummary) => <Tag value={t(`fixedAssets.runs.status.${r.status}`)} severity={r.status === "POSTED" ? "success" : "secondary"} />} />
         </DataGrid>
       )}
+
+      <DepreciationAutomationDialog visible={automationOpen} onHide={() => setAutomationOpen(false)} />
 
       <Dialog header={t("fixedAssets.runs.run")} visible={open} onHide={() => setOpen(false)} className="erp-dialog" modal style={{ width: "min(60rem, 96vw)" }}>
         <div className="erp-form">
@@ -122,7 +128,7 @@ export function DepreciationRunsPage(): React.JSX.Element {
                 <Column header={t("fixedAssets.fields.number")} body={(l: DepreciationLine) => <span className="coa-code" dir="ltr">{l.assetNumber}</span>} />
                 <Column header={t("fixedAssets.fields.name")} body={(l: DepreciationLine) => localizedName({ name: l.assetName, nameAr: l.assetNameAr }, i18n.language)} />
                 <Column header={t("fixedAssets.detail.from")} body={(l: DepreciationLine) => (
-                  <span dir="ltr">{l.fromDate}{l.isCatchUp ? <Tag className="fa-catchup" value={t("fixedAssets.detail.catchUp")} severity="warning" /> : null}</span>
+                  <span className="fa-nowrap" dir="ltr">{l.fromDate}{l.isCatchUp ? <Tag className="fa-catchup" value={t("fixedAssets.detail.catchUp")} severity="warning" /> : null}</span>
                 )} />
                 <Column header={t("fixedAssets.detail.days")} align="right" body={(l: DepreciationLine) => l.days} />
                 <Column header={t("fixedAssets.detail.amount")} align="right" body={(l: DepreciationLine) => <span dir="ltr">{formatAmount(l.amount, preview.data.currency)}</span>} />

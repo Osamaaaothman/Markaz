@@ -463,8 +463,7 @@ html body .p-dialog-mask.p-component-overlay {
   backdrop-filter: blur(4px);
 }
 
-html body .p-dialog,
-html body .mk-palette {
+html body .p-dialog {
   /* Shared sizing also covers confirmation and created dialogs with legacy inline widths. */
   width: 80vw !important;
   inline-size: 80vw !important;
@@ -490,8 +489,7 @@ html body .p-dialog.p-dialog-maximized {
 }
 
 @media (max-width: 640px) {
-  html body .p-dialog,
-  html body .mk-palette {
+  html body .p-dialog {
     width: 96vw !important;
     inline-size: 96vw !important;
   }
@@ -2385,3 +2383,19 @@ html body .p-selectbutton.mk-segmented .p-button {
     width: 100%;
   }
 }
+
+/* Inside a dialog there is no top bar to stick under: the offset would push the header over the first rows. */
+html body .p-dialog .erp-table .p-datatable-thead > tr > th {
+  position: static;
+}
+
+.invoice-mail { display:grid; gap:1rem; overflow-wrap:anywhere; }
+.invoice-mail__file { display:flex; align-items:center; gap:.875rem; background:var(--surface-ground); padding:1rem; border-radius:.625rem; }
+.invoice-mail__file i { font-size:1.5rem; color:var(--primary-color); }
+.invoice-mail h3,.invoice-mail p,.invoice-mail ul { margin:0; padding:0; font-size:1rem; }
+.invoice-mail li { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr)); gap:.5rem; padding-block:.875rem; border-block-start:1px solid var(--surface-border); }
+.invoice-mail small,.invoice-mail__file div div { display:block; color:var(--text-color-secondary); font-size:.875rem; margin-block-start:.25rem; }
+.invoice-mail li button { display:block; padding-inline:0; }
+html body .p-dialog.invoice-mail-dialog { max-width: min(36rem, 96vw) !important; }
+html body .invoice-mail .erp-form { gap: .875rem; }
+html body .invoice-mail .erp-form__actions { margin-block: 0; padding-block: 0; }

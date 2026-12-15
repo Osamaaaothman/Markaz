@@ -21,6 +21,9 @@
     "tagline": "Accounting, done right"
   },
   "nav": {
+    "addons": "Add-ons",
+    "pos": "Point of sale",
+    "posAdmin": "POS management",
     "dashboard": "Dashboard",
     "chartOfAccounts": "Chart of accounts",
     "trialBalance": "Trial balance",
@@ -330,10 +333,15 @@
           "children": "Sub-accounts",
           "linkedParty": "Linked to a person or company",
           "salaryAdvanceRepayments": "Salary advance repayments",
-          "employeeAccounts": "Employee accounts (advances, salary payable, end of service)"
+          "employeeAccounts": "Employee accounts (advances, salary payable, end of service)",
+          "cashExpenses": "Cash expense vouchers",
+          "fixedAssets": "Fixed asset categories and assets"
         }
       },
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "contra": "Contra account",
+      "contraHint": "Turn on for an account that reduces its group, such as accumulated depreciation. It then carries the opposite balance side.",
+      "hasPostings": "Entries are already posted to this account, so its contra setting cannot be changed."
     },
     "trialBalance": {
       "title": "Trial balance",
@@ -560,7 +568,22 @@
         "company": "Company settings",
         "bot_connection": "Chat bots",
         "ai_assistant": "AI assistant",
-        "ai_settings": "AI settings"
+        "ai_settings": "AI settings",
+        "fixed_asset": "Fixed assets",
+        "fixed_asset_category": "Fixed asset categories",
+        "depreciation_run": "Depreciation runs",
+        "pos": "Point of sale",
+        "sales_delivery_note": "Sales delivery notes",
+        "cash_expense": "Cash expenses",
+        "compliance": "E-invoicing compliance",
+        "audit_log": "Audit log",
+        "employee": "Employees",
+        "allowance_type": "Allowance types",
+        "salary_advance": "Salary advances",
+        "payroll_run": "Payroll runs",
+        "end_of_service": "End-of-service settlements",
+        "hr_payment": "Payroll and benefit payments",
+        "addon": "Add-ons"
       },
       "actions": {
         "create": "Create",
@@ -576,6 +599,14 @@
         "manage": "Manage",
         "use": "Use (questions)",
         "interact": "Propose changes",
+        "sell": "Sell and manage own shift",
+        "return": "Process returns",
+        "capitalize": "Capitalize assets",
+        "dispose": "Dispose of assets",
+        "override_control": "Post to a control account with justification",
+        "review": "Review",
+        "repay": "Record repayment",
+        "void_rejected": "Void rejected invoices",
         "auto": "Auto mode"
       },
       "createUserSuccess": "User created.",
@@ -615,7 +646,8 @@
       "edit": "Edit",
       "createError": "Could not add this warehouse.",
       "updateError": "Could not save this warehouse.",
-      "duplicateCode": "A warehouse with this code already exists."
+      "duplicateCode": "A warehouse with this code already exists.",
+      "stockOnHand": "This warehouse still holds stock. Move or count it to zero before stopping it."
     },
     "items": {
       "title": "Items",
@@ -642,7 +674,8 @@
       "picture": "Item picture",
       "pictureAfterSave": "Save the item first; you can add a picture right after.",
       "savedAddPicture": "The item is saved. You can add a picture now, then press Save to close.",
-      "displayName": "Name"
+      "displayName": "Name",
+      "stockOnHand": "This item still has stock on hand. Move or count it to zero before stopping it."
     },
     "stockLevels": {
       "title": "Stock levels",
@@ -715,7 +748,9 @@
       "draft": "Draft",
       "post": "Post",
       "item": "Item",
-      "expectedQuantity": "Expected"
+      "expectedQuantity": "Expected",
+      "missingAccounts": "Posting needs these accounts linked first: {{accounts}}",
+      "linkAccounts": "Link accounts"
     },
     "accountMapping": {
       "title": "Inventory account mapping",
@@ -735,6 +770,7 @@
         "SALES_REVENUE": "Sales revenue",
         "VAT_OUTPUT": "Output VAT",
         "COST_OF_GOODS_SOLD": "Cost of goods sold",
+        "POS_CASH_OVER_SHORT": "POS cash over and short",
         "SALARY_EXPENSE": "Salary expense",
         "GOSI_EMPLOYER_EXPENSE": "GOSI expense (employer share)",
         "GOSI_PAYABLE": "GOSI payable",
@@ -750,8 +786,11 @@
         "CASH_ACCOUNTS_PARENT": "Cash accounts folder",
         "BANK_ACCOUNTS_PARENT": "Bank accounts folder",
         "FIXED_ASSET_DISPOSAL_LOSS": "Loss on disposal of fixed assets",
+        "FIXED_ASSET_DISPOSAL_GAIN": "Gain on disposal of fixed assets",
         "OPENING_BALANCE_EQUITY": "Opening balance equity",
-        "BANK_FEES_EXPENSE": "Bank fees expense"
+        "BANK_FEES_EXPENSE": "Bank fees expense",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Fixed asset impairment loss",
+        "FIXED_ASSET_SALE_CLEARING": "Fixed asset sale clearing"
       },
       "keyHints": {
         "CUSTOMER_LEDGER_PARENT": "An asset folder, not a postable account. Individual customer accounts are created under it.",
@@ -768,6 +807,7 @@
         "SALES_REVENUE": "Credited with the net of sales invoices (a line can name its own account instead).",
         "VAT_OUTPUT": "Credited with the VAT charged on sales invoices.",
         "COST_OF_GOODS_SOLD": "Debited with the cost of the stock sold, at weighted-average cost.",
+        "POS_CASH_OVER_SHORT": "Takes the difference between the counted and expected cash when a shift closes.",
         "SALARY_EXPENSE": "Debited with the gross salary of every payroll run.",
         "GOSI_EMPLOYER_EXPENSE": "Debited with the employer's share of GOSI contributions.",
         "GOSI_PAYABLE": "Credited with the combined GOSI liability (employee + employer) until remitted.",
@@ -781,8 +821,11 @@
         "CASH_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "BANK_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "FIXED_ASSET_DISPOSAL_LOSS": "Debited with the book value still left on an asset when it is scrapped or written off.",
+        "FIXED_ASSET_DISPOSAL_GAIN": "Credited with what an asset is sold for above its book value.",
         "OPENING_BALANCE_EQUITY": "An equity account. Credited with the book value of an asset registered with its opening balance.",
-        "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher."
+        "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher.",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Records the approved reduction in the asset’s carrying value.",
+        "FIXED_ASSET_SALE_CLEARING": "Links the sale invoice to the asset disposal. The two entries should net to zero for this sale."
       }
     },
     "movements": {
@@ -1228,7 +1271,40 @@
     },
     "item": "Item (or service)",
     "priceLocked": "Price is fixed by the linked sales order.",
-    "unitCost": "Cost: {{cost}}"
+    "unitCost": "Cost: {{cost}}",
+    "invoiceEmail": {
+      "history": "Delivery history",
+      "empty": "This invoice has no email attempts yet.",
+      "loading": "Loading history…",
+      "retry": "Try again",
+      "loadError": "Couldn’t load delivery history.",
+      "checkError": "Couldn’t check delivery. Try again.",
+      "untracked": "This provider does not offer delivery tracking.",
+      "files": "PDF copy and XML for electronic invoices",
+      "accepted": "The provider accepted the email. Delivery is still unconfirmed.",
+      "invalid": "Enter a valid email address.",
+      "button": "Email",
+      "title": "Email this invoice",
+      "to": "Recipient",
+      "send": "Send",
+      "check": "Check delivery",
+      "statuses": {
+        "SENDING": "Sending",
+        "ACCEPTED": "Accepted by the provider",
+        "DELIVERED": "Delivered",
+        "BOUNCED": "Bounced",
+        "COMPLAINED": "Marked as spam",
+        "DELAYED": "Delayed",
+        "FAILED": "Failed",
+        "UNKNOWN": "Unknown — check with the provider"
+      },
+      "errors": {
+        "EMAIL_NOT_CONFIGURED": "Email is not set up on this installation.",
+        "INVOICE_NOT_ACCEPTED": "The tax authority has not accepted this invoice yet.",
+        "EMAIL_DELIVERY_UNCERTAIN": "The result is unknown. Check with the provider before sending again.",
+        "generic": "The invoice could not be sent."
+      }
+    }
   },
   "payments": {
     "title": "Payments",
@@ -1291,6 +1367,11 @@
       "INVOICE_NOT_FOUND": "An invoice to settle was not found for this party.",
       "DUPLICATE_ALLOCATION": "An invoice appears twice.",
       "ALREADY_VOIDED": "This payment has already been reversed.",
+      "POS_PAYMENT_REVERSAL_BLOCKED": "This payment belongs to a point-of-sale transaction. Process the return at the till.",
+      "PARTY_NOT_FOUND": "This party could not be found. Select a party again.",
+      "CASH_ACCOUNT_NOT_FOUND": "Select an existing cash or bank account.",
+      "INSUFFICIENT_BALANCE": "The available balance does not cover this allocation.",
+      "NOT_FOUND": "The payment could not be found.",
       "PARTY_KIND_INVALID": "The party does not match the selected type. Select it again.",
       "COUNTER_ACCOUNT_INVALID": "Choose an active account for the party, different from the bank or cash account.",
       "ALLOCATION_NOT_ALLOWED": "This voucher type cannot allocate amounts to invoices.",
@@ -1333,7 +1414,8 @@
     },
     "bankFee": "Bank transfer fee (before VAT)",
     "bankFeeTax": "VAT on the fee",
-    "totalFromBank": "Total taken from bank"
+    "totalFromBank": "Total taken from bank",
+    "posReversalBlocked": "This payment belongs to a POS sale. Open its receipt in Point of sale to process the return and update the shift balance."
   },
   "costCenters": {
     "title": "Cost center directory",
@@ -1357,7 +1439,7 @@
   },
   "cashExpenses": {
     "title": "Cash Expenses",
-    "subtitle": "Small cash outlays straight to an expense — no supplier, no invoice.",
+    "subtitle": "Small cash outlays straight to an expense, without a supplier account. A line with VAT records the supplier tax invoice.",
     "new": "New cash expense",
     "newTitle": "New cash expense",
     "newSubtitle": "Pick where the money came from and what it was spent on.",
@@ -1382,7 +1464,8 @@
       "COST_CENTER_INVALID": "Choose an active cost center belonging to this company.",
       "generic": "Something went wrong. Please try again.",
       "TAX_CODE_INVALID": "Pick an active tax code for every taxed line.",
-      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first."
+      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first.",
+      "SUPPLIER_DETAILS_REQUIRED": "A line with VAT needs the supplier's name, VAT number, invoice number and invoice date."
     },
     "taxMode": "VAT",
     "taxModes": {
@@ -1394,7 +1477,21 @@
     "pickTaxCode": "Pick a tax code",
     "net": "Net",
     "tax": "VAT",
-    "lineTotal": "Total"
+    "lineTotal": "Total",
+    "vat": {
+      "title": "Input VAT on cash expenses",
+      "from": "From",
+      "to": "To",
+      "supplierName": "Supplier name",
+      "supplierVatNumber": "Supplier VAT number",
+      "invoiceNumber": "Supplier invoice number",
+      "invoiceDate": "Supplier invoice date",
+      "supplierInvoice": "Supplier tax invoice",
+      "attached": "Invoice attached",
+      "yes": "Yes",
+      "no": "No",
+      "vatNumberFormat": "15 digits, starting and ending with 3"
+    }
   },
   "aging": {
     "title": "Ageing",
@@ -1447,7 +1544,7 @@
     "profileRole": "Role",
     "profileCanDo": "What you can do",
     "search": "Search or jump to…",
-    "searchPlaceholder": "Type a screen, a document to create, or a setting",
+    "searchPlaceholder": "Search by name, number or screen",
     "noResults": "Nothing matches that.",
     "navigate": "to move",
     "open": "to open",
@@ -1455,7 +1552,8 @@
     "sections": {
       "pages": "Screens",
       "create": "Create",
-      "settings": "Settings"
+      "settings": "Settings",
+      "records": "Records"
     },
     "collapseSidebar": "Collapse menu",
     "expandSidebar": "Expand menu",
@@ -1465,7 +1563,26 @@
     "breadcrumb": "You are here",
     "toggleTheme": "Switch light / dark",
     "designSystem": "Design system",
-    "pendingCount": "{{count}} waiting for action"
+    "pendingCount": "{{count}} waiting for action",
+    "backToReport": "Back to report",
+    "chooseDates": "Choose start and end dates to view results.",
+    "closeSearch": "Close search",
+    "searchError": "Couldn’t search records.",
+    "searching": "Searching records…",
+    "searchMinimum": "Enter at least two characters to search records.",
+    "showAll": "Show all",
+    "recordKinds": {
+      "party": "Party",
+      "item": "Item",
+      "account": "Account",
+      "quotation": "Quotation",
+      "sales_order": "Sales order",
+      "sales_invoice": "Sales invoice",
+      "purchase_order": "Purchase order",
+      "supplier_invoice": "Supplier invoice",
+      "payment": "Payment",
+      "journal_entry": "Journal entry"
+    }
   },
   "authHero": {
     "titleA": "Your books,",
@@ -1648,7 +1765,8 @@
       "PURCHASE_ORDER": "Purchase order",
       "PARTY": "Party",
       "ITEM": "Item",
-      "COMPANY": "Company logo"
+      "COMPANY": "Company logo",
+      "CASH_EXPENSE": "Cash expense"
     },
     "errors": {
       "type": "Only PDF, PNG, JPEG and WebP files are accepted.",
@@ -2585,7 +2703,63 @@
     "apply": "Apply the {{count}} ticked",
     "noSuggestions": "No proposals: everything that can be proposed is already linked, or your chart is not the standard one. Link the rest by hand.",
     "applied": "{{applied}} applied, {{skipped}} skipped (no longer applicable).",
-    "applyError": "Could not apply the proposals."
+    "applyError": "Could not apply the proposals.",
+    "explain": {
+      "INVENTORY": "Value of the stock you hold.",
+      "GRNI": "Goods received before the supplier invoice arrives.",
+      "PROJECT_ISSUE_EXPENSE": "Cost of materials issued to a project.",
+      "COUNT_LOSS": "Used when a stock count finds less than the books show.",
+      "COUNT_GAIN": "Used when a stock count finds more than the books show.",
+      "ACCOUNTS_PAYABLE": "What you owe suppliers.",
+      "VAT_INPUT": "VAT paid on purchases.",
+      "PURCHASE_PRICE_VARIANCE": "Difference between the order price and the supplier invoice price.",
+      "BANK_FEES_EXPENSE": "Charges the bank takes on transfers.",
+      "ACCOUNTS_RECEIVABLE": "What customers owe you.",
+      "SALES_REVENUE": "Revenue from sales invoices.",
+      "VAT_OUTPUT": "VAT charged on sales.",
+      "COST_OF_GOODS_SOLD": "Cost of the stock you sold.",
+      "SALARY_EXPENSE": "Gross salaries in payroll.",
+      "GOSI_EMPLOYER_EXPENSE": "The company share of social insurance.",
+      "GOSI_PAYABLE": "Social insurance owed until paid.",
+      "NET_PAY_PAYABLE": "Net salaries owed until paid.",
+      "SALARY_ADVANCES_RECEIVABLE": "Salary advances not yet repaid.",
+      "EOSB_EXPENSE": "End-of-service cost.",
+      "EOSB_PAYABLE": "End-of-service amounts owed.",
+      "EMPLOYEE_ADVANCES_PARENT": "Folder for each employee advance account.",
+      "EMPLOYEE_SALARY_PAYABLE_PARENT": "Folder for each employee salary account.",
+      "EMPLOYEE_EOSB_PARENT": "Folder for each employee end-of-service account.",
+      "CUSTOMER_LEDGER_PARENT": "Folder where each new customer gets an account.",
+      "SUPPLIER_LEDGER_PARENT": "Folder where each new supplier gets an account.",
+      "CASH_ACCOUNTS_PARENT": "Folder holding the cash boxes.",
+      "BANK_ACCOUNTS_PARENT": "Folder holding the bank accounts.",
+      "FIXED_ASSET_DISPOSAL_LOSS": "Used when an asset is scrapped before it is fully depreciated.",
+      "OPENING_BALANCE_EQUITY": "Balancing side for assets you owned before using this system.",
+      "FIXED_ASSET_DISPOSAL_GAIN": "Records the gain when net proceeds exceed the asset’s book value.",
+      "FIXED_ASSET_IMPAIRMENT_LOSS": "Records the approved reduction in the asset’s carrying value.",
+      "FIXED_ASSET_SALE_CLEARING": "Links the sale invoice to the asset disposal. The two entries should net to zero for this sale.",
+      "POS_CASH_OVER_SHORT": "Records the difference between counted and expected cash at shift close."
+    },
+    "readiness": {
+      "title": "Readiness by module",
+      "card": "Some modules are not ready to use yet",
+      "open": "Finish setup",
+      "ready": "Ready",
+      "notReady": "Missing",
+      "modules": {
+        "SALES": "Sales",
+        "PURCHASES": "Purchases",
+        "INVENTORY": "Inventory",
+        "PAYMENTS": "Payments",
+        "FIXED_ASSETS": "Fixed assets",
+        "PAYROLL": "Payroll",
+        "POS": "Point of sale"
+      },
+      "requirements": {
+        "TAX_CODES": "Tax codes",
+        "WAREHOUSE": "A warehouse",
+        "ASSET_CATEGORY": "An asset category"
+      }
+    }
   },
   "drafts": {
     "title": "My drafts",
@@ -3133,7 +3307,8 @@
     "disposalTypes": {
       "SCRAP": "Scrapped",
       "LOSS": "Lost or stolen",
-      "WRITE_OFF": "Written off"
+      "WRITE_OFF": "Written off",
+      "SALE": "Sold"
     },
     "months": {
       "jan": "January",
@@ -3360,12 +3535,22 @@
       "entry": "Journal entry",
       "reversalEntry": "Reversal entry"
     },
+    "print": {
+      "tag": "Print asset label",
+      "handover": "Custody handover",
+      "released": "Released by",
+      "received": "Received by"
+    },
     "reports": {
+      "horizon": "{{count}} months",
+      "forecastNote": "From next month, excluding past due amounts. Paused or production-based assets excluded from the projection: {{count}}.",
+      "noForecast": "No depreciation is scheduled for this period.",
       "title": "Fixed asset reports",
       "subtitle": "The register at any date, movement over a period, and a check that the register agrees with the ledger.",
       "tabs": {
         "register": "Register",
         "movement": "Movement",
+        "forecast": "Depreciation forecast",
         "reconciliation": "Ledger check"
       },
       "asOf": "As of",
@@ -3399,7 +3584,8 @@
         "depreciationClosing": "Closing",
         "netBookValueOpening": "Opening book value",
         "netBookValueClosing": "Closing book value"
-      }
+      },
+      "viewEntries": "View entries"
     },
     "entry": {
       "account": "Account",
@@ -3413,7 +3599,7 @@
       "PREFIX_TAKEN": "Another category already uses this number prefix.",
       "CATEGORY_IN_USE": "Assets of this category are already in the ledger, so its accounts and prefix can no longer change.",
       "CATEGORY_INACTIVE": "This category is inactive. Activate it or choose another.",
-      "ASSET_ACCOUNT_INVALID": "The asset account must be an active, postable asset account with a debit balance.",
+      "ASSET_ACCOUNT_INVALID": "Choose an active, postable debit asset account that is not assigned to another subledger.",
       "ACCUMULATED_ACCOUNT_INVALID": "Accumulated depreciation must be an active, postable asset account with a credit (contra) balance.",
       "EXPENSE_ACCOUNT_INVALID": "Depreciation expense must be an active, postable expense account.",
       "ACCOUNTS_NOT_DISTINCT": "The three accounts must all be different.",
@@ -3444,7 +3630,115 @@
       "DISPOSAL_BEFORE_DEPRECIATED": "Depreciation is already posted past this date. Reverse that run first or choose a later date.",
       "DISPOSAL_BEFORE_ACQUISITION": "The disposal date cannot be before the asset entered the ledger.",
       "NOTHING_CHANGED": "The transfer changes nothing.",
-      "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping."
+      "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping.",
+      "METHOD_INPUT_REQUIRED": "Enter the declining rate or the expected units for this method.",
+      "NOT_DEPRECIATED_TO_DATE": "Post depreciation up to the month before the effective date first.",
+      "EFFECTIVE_NOT_MONTH_START": "A change takes effect on the first day of a month.",
+      "RUN_HAS_ASSET_CHANGE": "An asset in this run was changed afterwards, so the run cannot be reversed.",
+      "ASSET_PAUSED": "Resume depreciation on this asset first.",
+      "ASSET_NOT_PAUSED": "This asset is not paused.",
+      "AMOUNT_INVALID": "The amount must be above zero and within the book value.",
+      "SPLIT_QUANTITY_INVALID": "Split at least one unit and keep at least one.",
+      "NOT_UNITS_METHOD": "This asset is not depreciated by units.",
+      "SALE_REVERSAL_BLOCKED": "The month of the asset sale is closed."
+    },
+    "setup": {
+      "bannerTitle": "Fixed assets is not fully set up yet",
+      "fix": "Fix",
+      "open": "Set up fixed assets",
+      "askAdmin": "Ask a user who can manage accounts and categories to finish the setup.",
+      "missing": {
+        "COST_ACCOUNTS": "No account to hold asset cost",
+        "CONTRA_ACCOUNTS": "No accumulated depreciation (contra) account",
+        "EXPENSE_ACCOUNTS": "No depreciation expense account",
+        "CATEGORY": "No depreciable asset category",
+        "FIXED_ASSET_DISPOSAL_LOSS": "No account for losses on disposal",
+        "FIXED_ASSET_SALE_CLEARING": "Sale clearing account is missing",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Impairment loss account is missing",
+        "FIXED_ASSET_DISPOSAL_GAIN": "No account for gains on disposal",
+        "OPENING_BALANCE_EQUITY": "No opening balance equity account"
+      },
+      "title": "Set up fixed assets",
+      "intro": "Only what is missing is created. Nothing that already exists is changed.",
+      "lifeNotice": "The useful lives are a starting proposal, not a tax rule. Edit them and confirm with your accountant.",
+      "willCreate": "Will be created",
+      "exists": "Already there",
+      "categoryExists": "Category already exists",
+      "mapped": "Already mapped",
+      "mappings": "Posting accounts",
+      "apply": "Create what is missing",
+      "registerDisabled": "Create an asset category first.",
+      "openingDisabled": "An asset category and an opening balance equity account are needed first.",
+      "progress": "{{count}} of {{total}} complete",
+      "loadFailed": "Could not check asset accounts.",
+      "sellDisabled": "Map the sale clearing, gain and loss accounts first.",
+      "disposeDisabled": "Map the account for losses on disposal first."
+    },
+    "automation": {
+      "title": "Automatic depreciation",
+      "hint": "Posts every completed month that is still missing, from the day you choose. A closed month is skipped and caught up in the next open one.",
+      "enabled": "Post depreciation automatically",
+      "day": "Day of the month (1–28)",
+      "email": "Notify this email (optional)",
+      "language": "Email language",
+      "log": "What the job did",
+      "logEmpty": "Nothing yet.",
+      "outcome": {
+        "POSTED": "posted",
+        "SKIPPED_LOCKED": "skipped: period closed or missing",
+        "STOPPED_REVERSED": "stopped: the run was reversed, post it by hand",
+        "FAILED": "failed"
+      }
+    },
+    "actions": {
+      "sell": "Sell",
+      "addCost": "Add cost",
+      "estimate": "Change estimate",
+      "impair": "Impairment",
+      "pause": "Pause",
+      "resume": "Resume",
+      "split": "Split units",
+      "usage": "Record usage",
+      "effectiveDate": "Effective from (first day of a month)",
+      "amount": "Amount",
+      "paidFrom": "Paid from",
+      "remainingMonths": "Remaining life in months (optional)",
+      "residual": "New residual value (optional)",
+      "note": "Note",
+      "mode": "After the pause",
+      "EXTEND": "Extend the life by the paused months",
+      "SPREAD": "Keep the end date",
+      "quantity": "Units to separate",
+      "usageDate": "Usage date",
+      "units": "Units used",
+      "customer": "Customer",
+      "saleDate": "Sale date",
+      "price": "Price before VAT",
+      "taxCode": "Tax code",
+      "sellHint": "Issues a tax invoice and takes the asset off the register in one step.",
+      "confirm": "Post",
+      "history": "Changes",
+      "pausedFrom": "Depreciation paused from {{date}}",
+      "viewInvoice": "View sales invoice",
+      "types": {
+        "ADDITION": "Cost added",
+        "ESTIMATE": "Estimate changed",
+        "IMPAIRMENT": "Impairment",
+        "PAUSE": "Paused",
+        "RESUME": "Resumed",
+        "SPLIT_OUT": "Units separated",
+        "SPLIT_IN": "Separated from"
+      }
+    },
+    "method": {
+      "label": "Method",
+      "STRAIGHT_LINE": "Straight line, by the day",
+      "DECLINING_BALANCE": "Declining balance",
+      "UNITS_OF_PRODUCTION": "Units of production",
+      "rate": "Yearly rate %",
+      "switch": "Switch to straight line when higher",
+      "expected": "Expected lifetime units",
+      "quantity": "Quantity of units"
     }
   },
   "ai": {
@@ -4405,6 +4699,76 @@
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
+    }
+  },
+  "controlAccounts": {
+    "badge": "control",
+    "badgeHint": "Owned by a subledger: manual entries are not accepted",
+    "warning": "These accounts are kept by their own documents and do not accept manual entries: {{accounts}}",
+    "overrideReason": "Reason for posting anyway",
+    "overrideHint": "At least 5 characters. The reason is saved with the entry and in the audit log.",
+    "refused": "This entry touches a control account. Use the sales, purchase, inventory or asset document instead.",
+    "sources": {
+      "AR": "Receivables",
+      "AP": "Payables",
+      "INVENTORY": "Inventory",
+      "VAT": "VAT",
+      "FIXED_ASSETS": "Fixed assets"
+    },
+    "report": {
+      "open": "Manual entries on control accounts",
+      "title": "Manual entries on control accounts",
+      "subtitle": "Review these with your accountant. Nothing here is changed automatically.",
+      "empty": "No manual entries on control accounts.",
+      "number": "Entry",
+      "date": "Date",
+      "account": "Account",
+      "source": "Controlled by",
+      "reason": "Override reason"
+    }
+  },
+  "numbering": {
+    "title": "Document numbering",
+    "hint": "A change applies from the next number onwards; numbers already issued never change and the sequence continues without gaps. The year is always part of the number because the sequence restarts each fiscal year.",
+    "document": "Document",
+    "prefix": "Prefix",
+    "branchCode": "Branch code",
+    "year": "Year",
+    "digits": "Digits",
+    "preview": "Next number",
+    "yearStyles": {
+      "FISCAL": "Fiscal year name",
+      "YYYY": "Four digits",
+      "YY": "Two digits"
+    },
+    "prefixInUse": "Another document of the same kind already uses this prefix.",
+    "saveFailed": "The format could not be saved.",
+    "types": {
+      "quotation": "Quotation",
+      "sales_order": "Sales order",
+      "goods_delivery_note": "Delivery note",
+      "sales_invoice_no": "Sales invoice",
+      "sales_credit_note_no": "Sales credit note",
+      "sales_debit_note_no": "Sales debit note",
+      "purchase_request": "Purchase request",
+      "purchase_order": "Purchase order",
+      "goods_receipt": "Goods receipt",
+      "supplier_invoice_no": "Supplier invoice",
+      "supplier_debit_note_no": "Supplier debit note",
+      "stock_issue": "Stock issue",
+      "payment_receipt_no": "Receipt",
+      "payment_out_no": "Payment",
+      "cash_expense_no": "Cash expense",
+      "payroll_run_no": "Payroll run",
+      "salary_advance_no": "Salary advance",
+      "salary_advance_repayment_no": "Advance repayment",
+      "eosb_settlement_no": "End-of-service settlement",
+      "hr_salary_payment_no": "Salary payment",
+      "hr_gosi_payment_no": "GOSI payment",
+      "hr_eosb_payment_no": "End-of-service payment",
+      "depreciation_run_no": "Depreciation run",
+      "fixed_asset_disposal_no": "Asset disposal",
+      "pos_session_no": "POS shift"
     }
   }
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Calendar } from "primereact/calendar";
 import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
@@ -13,15 +13,15 @@ import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { exportReport, type ExportFormat } from "../accounting/export-report";
 import "./fixed-assets.css";
 import { SectionTabs } from "./SectionTabs";
-import { useMovementReport, useReconciliationReport, useRegisterReport, type MovementReport, type ReconciliationReport, type RegisterReport } from "./use-fixed-assets";
+import { useAssetForecast, useMovementReport, useReconciliationReport, useRegisterReport, type MovementReport, type ReconciliationReport, type RegisterReport } from "./use-fixed-assets";
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
-const TABS = ["register", "movement", "reconciliation"] as const;
+const TABS = ["register", "movement", "reconciliation", "forecast"] as const;
 type ReportTab = (typeof TABS)[number];
 
 function parseTab(value: string | null): ReportTab {
-  return value === "movement" || value === "reconciliation" ? value : "register";
+  return value === "forecast" || value === "movement" || value === "reconciliation" ? value : "register";
 }
 
 // The first day of this year and today: the period the movement screen opens on.
@@ -58,6 +58,44 @@ function LoadError({ onRetry }: { readonly onRetry: () => void }): React.JSX.Ele
 }
 
 // ── Register: every asset and what it stood at on one date ────────────────────
+
+function ForecastTab(): React.JSX.Element {
+  const { t, i18n } = useTranslation();
+  const { data, isPending, isError, refetch } = useAssetForecast();
+  const [extended, setExtended] = useState(false);
+  if (isPending) return <PageSkeleton />;
+  if (isError || !data) return <LoadError onRetry={() => void refetch()} />;
+  const months = data.months.slice(0, extended ? 24 : 12);
+  // Scale bars only. All monetary totals come from the decimal calculator.
+  const peak = Math.max(...months.map((row) => Number(row.amount)));
+  const month = new Intl.DateTimeFormat(i18n.language, { month: "long", year: "numeric", calendar: "gregory", timeZone: "UTC" });
+  return (
+    <section className="fa-forecast">
+      <div className="fa-setup__heading">
+        <strong>{amountCell(extended ? data.twoYears : data.yearOne, data.currency)} {data.currency}</strong>
+        <div className="fa-header-actions">
+          {[12, 24].map((n) => (
+            <button key={n} type="button" className="erp-button-link" aria-pressed={extended === (n === 24)} onClick={() => setExtended(n === 24)}>
+              {t("fixedAssets.reports.horizon", { count: n })}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="erp-field__hint">{t("fixedAssets.reports.forecastNote", { count: data.excluded })}</p>
+      {!peak ? <p role="status">{t("fixedAssets.reports.noForecast")}</p> : (
+        <ol>
+          {months.map((row) => (
+            <li key={row.date}>
+              <time dateTime={row.date}>{month.format(new Date(row.date))}</time>
+              <span className="fa-forecast__track" aria-hidden="true"><span style={{ width: String(100 * Number(row.amount) / peak) + "%" }} /></span>
+              {amountCell(row.amount, data.currency)}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
 
 function RegisterTab(): React.JSX.Element {
   const { t, i18n } = useTranslation();
@@ -254,6 +292,8 @@ function ReconciliationTab(): React.JSX.Element {
   const asOfIso = toDateOnlyIsoString(asOf);
   const { data, isPending, isError, refetch } = useReconciliationReport(asOfIso);
   const currency = data?.currency ?? "SAR";
+  const handleExport = (format: ExportFormat): Promise<void> =>
+    exportReport("/v1/fixed-assets/reports/reconciliation/export", { format, asOf: asOfIso, lang: i18n.language }, "fixed-asset-reconciliation", format);
 
   // Zero is judged on the decimal string the server sent; nothing is ever parsed into a float.
   const isZero = (value: string): boolean => /^-?0(\.0+)?$/.test(value);
@@ -274,6 +314,7 @@ function ReconciliationTab(): React.JSX.Element {
             dateFormat="yy-mm-dd"
           />
         </div>
+        <ExportButtons onExport={handleExport} />
       </div>
 
       {isPending ? (
@@ -294,7 +335,7 @@ function ReconciliationTab(): React.JSX.Element {
             </div>
           )}
 
-          <DataTable value={[...data.rows]} className="erp-table" stripedRows showGridlines size="small">
+          <DataTable value={[...data.rows]} className="erp-table" stripedRows showGridlines size="small" rowClassName={(r: ReconciliationRow) => (isZero(r.difference) ? "" : "fa-row--difference")}>
             <Column
               header={t("fixedAssets.reports.account")}
               body={(r: ReconciliationRow) => (
@@ -313,6 +354,13 @@ function ReconciliationTab(): React.JSX.Element {
               header={`${t("fixedAssets.reports.difference")} (${currency})`}
               align="right"
               body={(r: ReconciliationRow) => (isZero(r.difference) ? amountCell(r.difference, currency) : <strong>{amountCell(r.difference, currency)}</strong>)}
+            />
+            <Column
+              body={(r: ReconciliationRow) => (
+                <Link className="erp-button-link" to={`/accounting/account-statement?account=${r.accountId}&to=${asOfIso}`}>
+                  {t("fixedAssets.reports.viewEntries")}
+                </Link>
+              )}
             />
           </DataTable>
         </>
@@ -358,7 +406,7 @@ export function FixedAssetReportsPage(): React.JSX.Element {
         tabs={TABS.map((id) => ({ id, label: t(`fixedAssets.reports.tabs.${id}`) }))}
       />
       <div role="tabpanel">
-        {activeTab === "register" ? <RegisterTab /> : activeTab === "movement" ? <MovementTab /> : <ReconciliationTab />}
+        {activeTab === "forecast" ? <ForecastTab /> : activeTab === "register" ? <RegisterTab /> : activeTab === "movement" ? <MovementTab /> : <ReconciliationTab />}
       </div>
     </div>
   );

@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
-import { ChartOfAccountsService } from "../accounting/chart-of-accounts.service.js";
+import { ChartOfAccountsService, type AccountType } from "../accounting/chart-of-accounts.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
+import { WarehouseService } from "../inventory/warehouse.service.js";
+import { PartyService } from "../parties/party.service.js";
+import { PosSetupService } from "../pos/register.service.js";
 import { MappingSuggestionService } from "./mapping-suggestions.js";
+import { MODULE_MAPPINGS } from "./module-readiness.js";
 import { SetupStatusService } from "./setup-status.service.js";
 
 // Real PostgreSQL (docs/10-TESTING-RULES.md §1); skipped without DATABASE_URL.
@@ -22,8 +28,8 @@ describeIfDb("First-run setup — real database", () => {
     const companyId = newId();
     const actor = { id: "setup-clerk", companyId };
     await prisma.company.create({ data: { id: companyId, name: `Setup ${companyId}`, defaultCurrency: "SAR" } });
-    const make = async (code: string, type: string, postable: boolean, parentId: string | null = null): Promise<string> =>
-      (await prisma.account.create({ data: { id: newId(), ref: `S-${code}-${companyId.slice(-6)}`, companyId, code, name: `Account ${code}`, type, normalBalance: type === "ASSET" || type === "EXPENSE" ? "DEBIT" : "CREDIT", isPostable: postable, parentId } })).id;
+    const make = async (code: string, type: AccountType, isPostable: boolean, parentId?: string): Promise<string> =>
+      (await chart.create({ code, name: `Account ${code}`, type, isPostable, parentId }, actor, cid())).id;
     // A fragment of the seeded chart: the inventory folder under its parents, one postable GRN account, the employees' dues folder.
     const r1 = await make("1", "ASSET", false);
     const c11 = await make("11", "ASSET", false, r1);
@@ -34,7 +40,7 @@ describeIfDb("First-run setup — real database", () => {
     const g21111 = await make("21111", "LIABILITY", false, c21);
     await make("2111102", "LIABILITY", false, g21111);
     await make("2110602", "LIABILITY", true, c21);
-    return { companyId, actor };
+    return { companyId, actor, make };
   }
 
   afterAll(async () => {
@@ -49,7 +55,7 @@ describeIfDb("First-run setup — real database", () => {
     expect(by("GRNI")).toMatchObject({ action: "MAP_EXISTING", accountCode: "2110602" });
     expect(by("EMPLOYEE_EOSB_PARENT")).toMatchObject({ action: "MAP_FOLDER", folderCode: "2111102" });
     expect(by("ACCOUNTS_PAYABLE")).toBeUndefined(); // its folder is not in this chart
-    expect(by("COST_OF_GOODS_SOLD")).toBeUndefined(); // deliberately left to the accountant
+    expect(by("COST_OF_GOODS_SOLD")).toBeUndefined(); // its folder is not in this chart either
 
     const empty = newId();
     await prisma.company.create({ data: { id: empty, name: `Empty ${empty}`, defaultCurrency: "SAR" } });
@@ -113,11 +119,86 @@ describeIfDb("First-run setup — real database", () => {
     expect(before.steps.find((s) => s.key === "WAREHOUSE")?.done).toBe(false);
 
     await suggestions.apply(["INVENTORY", "GRNI"], actor, cid());
-    await prisma.warehouse.create({ data: { id: newId(), ref: `W-${companyId.slice(-6)}`, companyId, code: "MAIN", name: "Main" } });
+    await new WarehouseService(prisma, audit).create({ code: "MAIN", name: "Main" }, actor, cid());
     const after = await status.status(companyId);
     expect(after.steps.find((s) => s.key === "ACCOUNT_MAPPINGS")?.progress?.done).toBe(2);
     expect(after.steps.find((s) => s.key === "WAREHOUSE")?.done).toBe(true);
     expect(after.steps.find((s) => s.key === "EMPLOYEE_FOLDERS")).toMatchObject({ required: false, done: false });
     expect(after.requiredDone).toBe(false); // mappings and tax codes are still missing
   });
+
+  it("reports a missing variance account for active tills only, without choosing an account or blocking global setup", async () => {
+    const { companyId, actor, make } = await company();
+    const other = await company();
+    const progress = async () => (await status.status(companyId)).steps.find((s) => s.key === "ACCOUNT_MAPPINGS")!.progress;
+    const pos = async (id: string) => (await status.readiness(id)).modules.find((m) => m.module === "POS");
+    expect(await pos(companyId)).toBeUndefined();
+    const warehouse = await new WarehouseService(prisma, audit).create({ code: "STORE", name: "Store" }, actor, cid());
+    const customer = await new PartyService(prisma, audit).create({ name: "Walk-in", kind: "CUSTOMER" }, actor, cid());
+    const cash = await make("11000", "ASSET", false);
+    await mappings.set("CASH_ACCOUNTS_PARENT", cash, actor, cid());
+    const before = await progress();
+    const tills = new PosSetupService(prisma, audit);
+    const input = {
+      code: "T1", name: "Till", warehouseId: warehouse.id, walkInCustomerId: customer.id,
+      drawerAccountId: await make("11001", "ASSET", true, cash), safeAccountId: await make("11002", "ASSET", true, cash),
+    };
+    const register = await tills.saveRegister(null, input, actor, cid());
+    expect((await pos(companyId))?.missingMappings).toContain("POS_CASH_OVER_SHORT");
+    expect(await pos(other.companyId)).toBeUndefined();
+    expect((await suggestions.suggestions(companyId)).map((s) => s.key)).not.toContain("POS_CASH_OVER_SHORT");
+    await mappings.set("POS_CASH_OVER_SHORT", await make("5900", "EXPENSE", true), actor, cid());
+    expect((await pos(companyId))?.missingMappings).not.toContain("POS_CASH_OVER_SHORT");
+    expect(await progress()).toEqual(before);
+    await tills.saveRegister(register.id, { ...input, isActive: false }, actor, cid());
+    expect(await pos(companyId)).toBeUndefined();
+  });
+
+  it("does not propose an asset account with an incompatible type, balance or posting status", async () => {
+    const { companyId, actor, make } = await company();
+    await make("4910203", "REVENUE", true);
+    await make("4910204", "EXPENSE", false);
+    const clearing = await make("1112002", "ASSET", true);
+    await chart.update(clearing, { isContra: true }, actor, cid());
+    const proposed = (await suggestions.suggestions(companyId)).map((s) => s.key);
+    expect(MODULE_MAPPINGS.FIXED_ASSETS.filter((key) => proposed.includes(key))).toEqual([]);
+  });
+
+  it("on the seeded chart proposes every account a module needs, so applying them all makes every module's mappings ready", async () => {
+    const companyId = newId();
+    const actor = { id: "setup-clerk", companyId };
+    await prisma.company.create({ data: { id: companyId, name: `Template ${companyId}`, defaultCurrency: "SAR" } });
+    const template = (JSON.parse(readFileSync(join(process.cwd(), "../db/prisma/coa-template.json"), "utf8")) as { accounts: { code: string; name: string; type: string; normalBalance: string; isPostable: boolean; parentCode?: string }[] }).accounts;
+    const ids = new Map<string, string>();
+    for (const entry of template) ids.set(entry.code, newId());
+    await prisma.account.createMany({
+      data: template.map((e) => ({ id: ids.get(e.code)!, ref: `T-${e.code}-${companyId.slice(-6)}`, companyId, code: e.code, name: e.name, type: e.type, normalBalance: e.normalBalance, isPostable: e.isPostable, parentId: e.parentCode ? ids.get(e.parentCode)! : null })),
+    });
+    const needed = [...new Set(Object.values(MODULE_MAPPINGS).flat())];
+
+    const before = await status.readiness(companyId);
+    expect(before.ready).toBe(false);
+    expect(before.modules.find((m) => m.module === "FIXED_ASSETS")?.missingMappings).toEqual(MODULE_MAPPINGS.FIXED_ASSETS);
+    const plans = await suggestions.suggestions(companyId);
+    expect(plans.filter((s) => s.key.startsWith("FIXED_ASSET_") || s.key === "OPENING_BALANCE_EQUITY").map((s) => [s.key, s.action, s.accountCode])).toEqual([
+      ["FIXED_ASSET_DISPOSAL_LOSS", "MAP_EXISTING", "4910203"],
+      ["FIXED_ASSET_DISPOSAL_GAIN", "MAP_EXISTING", "4910103"],
+      ["FIXED_ASSET_IMPAIRMENT_LOSS", "MAP_EXISTING", "4910204"],
+      ["FIXED_ASSET_SALE_CLEARING", "MAP_EXISTING", "1112002"],
+      ["OPENING_BALANCE_EQUITY", "MAP_EXISTING", "3510102"],
+    ]);
+    expect(await prisma.accountMapping.count({ where: { companyId } })).toBe(0);
+    const proposed = plans.map((s) => s.key);
+    expect(needed.filter((k) => !proposed.includes(k))).toEqual([]);
+    const assetKeys = new Set<string>(MODULE_MAPPINGS.FIXED_ASSETS);
+    const results = await suggestions.apply(proposed.filter((k) => !assetKeys.has(k)), actor, cid());
+    expect(results.filter((r) => r.status !== "APPLIED")).toEqual([]);
+    expect((await status.status(companyId)).steps.find((s) => s.key === "ACCOUNT_MAPPINGS")?.done).toBe(true);
+    const assets = await suggestions.apply(MODULE_MAPPINGS.FIXED_ASSETS, actor, cid());
+    expect(assets.filter((r) => r.status !== "APPLIED")).toEqual([]);
+
+    const after = await status.readiness(companyId);
+    expect(after.modules.flatMap((m) => m.missingMappings)).toEqual([]);
+    expect(after.modules.find((m) => m.module === "FIXED_ASSETS")?.missingRequirements).toEqual(["ASSET_CATEGORY"]);
+  }, 120_000);
 });

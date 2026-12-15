@@ -17,6 +17,8 @@ export interface ChartOfAccountEntry {
   readonly name: string;
   readonly nameAr: string | null;
   readonly type: string;
+  readonly normalBalance: string;
+  readonly isContra: boolean;
   readonly isPostable: boolean;
   // A stopped account keeps its history but takes no new postings. Only the chart screen and report labels see them.
   readonly isActive: boolean;
@@ -24,6 +26,8 @@ export interface ChartOfAccountEntry {
   readonly partyId: string | null;
   // #RRGGBB, set on top-level accounts only.
   readonly color: string | null;
+  // Set when a subledger owns the account; it then refuses manual entries.
+  readonly controlSource: string | null;
   readonly party: AccountPartyRef | null;
 }
 
@@ -36,6 +40,7 @@ export interface CreateAccountPayload {
   readonly parentId: string | null;
   readonly partyId?: string;
   readonly color?: string;
+  readonly isContra?: boolean;
 }
 
 // null clears nameAr, the party link or the colour; a field left out is kept.
@@ -44,6 +49,7 @@ export interface UpdateAccountPayload {
   readonly nameAr?: string | null;
   readonly partyId?: string | null;
   readonly color?: string | null;
+  readonly isContra?: boolean;
 }
 
 // Reference data — long staleTime (docs/08-FRONTEND-I18N-RULES.md §2), same as
@@ -96,6 +102,8 @@ export interface AccountUsage {
   readonly salaryAdvanceRepayments: number;
   readonly employeeAccounts: number;
   readonly children: number;
+  readonly cashExpenses: number;
+  readonly fixedAssets: number;
   readonly linkedParty: boolean;
 }
 

@@ -2,9 +2,13 @@ import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
+import { ChartOfAccountsService } from "../accounting/chart-of-accounts.service.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
 import { TrialBalanceService } from "../accounting/trial-balance.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
+import { WarehouseService } from "../inventory/warehouse.service.js";
+import { PartyService } from "../parties/party.service.js";
+import { PosSetupService } from "../pos/register.service.js";
 import { SupplierInvoiceService } from "../purchasing/supplier-invoice.service.js";
 import { TaxCodeService } from "../purchasing/tax-code.service.js";
 import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
@@ -577,5 +581,56 @@ describeIfDb("Payments and allocation — real database", () => {
     expect(await balance(acc.bank!)).toBeCloseTo(before.bank, 4);
     expect(await balance(acc.fees)).toBeCloseTo(0, 4);
     expect(await balance(acc.vatIn!)).toBeCloseTo(before.vat, 4);
+  });
+
+  it("does not bypass subledger controls through a free-choice voucher counter-account", async () => {
+    await expect(payments.create({
+      direction: "RECEIPT", counterpartyKind: "ACCOUNT", counterAccountId: acc.ar!,
+      paymentDate: today, amount: "10", cashAccountId: acc.bank!, method: "BANK_TRANSFER", allocations: [],
+    }, actor, cid(), newId())).rejects.toMatchObject({ code: "COUNTER_ACCOUNT_INVALID" });
+  });
+
+  it("keeps a till-linked receipt, invoice and journal intact on a standalone reversal attempt", async () => {
+    const chart = new ChartOfAccountsService(prisma, audit);
+    const folder = await chart.create({ code: "1700", name: "Cash", type: "ASSET", isPostable: false }, actor, cid());
+    await mappings.set("CASH_ACCOUNTS_PARENT", folder.id, actor, cid());
+    const cashAccount = (code: string) => chart.create({ code, name: code, type: "ASSET", isPostable: true, parentId: folder.id }, actor, cid());
+    const drawer = await cashAccount("1701");
+    const safe = await cashAccount("1702");
+    const warehouse = await new WarehouseService(prisma, audit).create({ code: "SHOP", name: "Shop" }, actor, cid());
+    const customer = await new PartyService(prisma, audit).create({ name: "Walk-in", kind: "CUSTOMER" }, actor, cid());
+    const register = await new PosSetupService(prisma, audit).saveRegister(null, {
+      code: "T1", name: "Till", warehouseId: warehouse.id, walkInCustomerId: customer.id,
+      drawerAccountId: drawer.id, safeAccountId: safe.id,
+    }, actor, cid());
+    const invoice = await sales.createInvoice({
+      customerId: customer.id, invoiceDate: today,
+      lines: [{ description: "Service", quantity: "1", unitPrice: "10", taxCodeId: vat0 }],
+    }, actor, cid(), newId());
+    const receipt = await payments.create({
+      direction: "RECEIPT", partyId: customer.id, paymentDate: today, amount: "10", method: "CASH",
+      cashAccountId: drawer.id, allocations: [{ invoiceId: invoice.id, amount: "10" }],
+    }, actor, cid(), newId());
+    // Model the register's ownership of the posted receipt. The general payment service must honor it.
+    const session = await prisma.posSession.create({
+      data: { id: newId(), companyId, registerId: register.id, number: "PS-1", cashierId: actor.id, openingFloat: 0 },
+    });
+    const sale = await prisma.posSale.create({
+      data: {
+        id: newId(), companyId, sessionId: session.id, clientKey: newId(), requestHash: "a".repeat(64), kind: "SALE", salesInvoiceId: invoice.id,
+        customerId: customer.id, totalGross: 10, totalTax: 0, payable: 10, tenderedCash: 10, cashierId: actor.id, receiptToken: newId(),
+      },
+    });
+    await prisma.posSalePayment.create({
+      data: { id: newId(), companyId, posSaleId: sale.id, method: "CASH", amount: 10, paymentId: receipt.id },
+    });
+    expect(await payments.get(receipt.id, companyId)).toMatchObject({ fromPointOfSale: true });
+    const journals = await prisma.journalEntry.count({ where: { companyId } });
+    await expect(payments.reverse({ paymentId: receipt.id, reversalDate: today }, actor, cid(), newId()))
+      .rejects.toMatchObject({ code: "POS_PAYMENT_REVERSAL_BLOCKED" });
+    expect(await prisma.payment.findFirstOrThrow({ where: { id: receipt.id, companyId } })).toMatchObject({ voidedAt: null, reversedByPaymentId: null });
+    expect(await sales.get(companyId, invoice.id)).toMatchObject({ outstandingAmount: "0.0000" });
+    expect(await prisma.journalEntry.count({ where: { companyId } })).toBe(journals);
+    expect(await balance(drawer.id)).toBe(10);
   });
 });

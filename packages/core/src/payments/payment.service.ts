@@ -30,6 +30,7 @@ export class PaymentError extends Error {
       | "NO_OPEN_PERIOD"
       | "NOT_FOUND"
       | "ALREADY_VOIDED"
+      | "POS_PAYMENT_REVERSAL_BLOCKED"
       | "INSUFFICIENT_BALANCE"
       | "BANK_FEE_INVALID",
     message: string,
@@ -113,6 +114,7 @@ export interface PaymentDetail extends PaymentSummary {
   readonly allocations: readonly PaymentAllocationView[];
   // What was not set against any invoice: it stays on account for the party.
   readonly unallocated: string;
+  readonly fromPointOfSale: boolean;
   readonly voidedAt: string | null;
   readonly reversesPaymentId: string | null;
   readonly reversedByPaymentId: string | null;
@@ -205,8 +207,8 @@ export class PaymentService {
     return paymentCashAccounts(this.prisma, companyId, method);
   }
 
-  async create(input: CreatePaymentInput, actor: PaymentActor, correlationId: string, idempotencyKey: string): Promise<PaymentResult> {
-    const result = await this.prisma.$transaction(async (tx) => {
+  async create(input: CreatePaymentInput, actor: PaymentActor, correlationId: string, idempotencyKey: string, external?: TransactionClient): Promise<PaymentResult> {
+    const work = async (tx: TransactionClient): Promise<PaymentResult> => {
       const counterpartyKind = input.counterpartyKind ?? (input.direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER");
       if (counterpartyKind === "ACCOUNT") {
         if (input.partyId) throw new PaymentError("PARTY_KIND_INVALID", "Choose an account without a party");
@@ -225,7 +227,7 @@ export class PaymentService {
       const amount = new Prisma.Decimal(input.amount);
       const cash = await tx.account.findFirst({ where: { id: input.cashAccountId, companyId: actor.companyId } });
       if (!cash) throw new PaymentError("CASH_ACCOUNT_NOT_FOUND", "The bank or cash account was not found");
-      if (!(await paymentCashAccounts(tx, actor.companyId, input.method)).some((a) => a.id === cash.id)) {
+      if (cash.controlSource || !(await paymentCashAccounts(tx, actor.companyId, input.method)).some((a) => a.id === cash.id)) {
         throw new PaymentError("CASH_ACCOUNT_INVALID", "Choose an active cash account for cash, or a bank account for other methods");
       }
 
@@ -238,7 +240,7 @@ export class PaymentService {
         if (input.counterAccountId && input.counterAccountId !== controlId) throw new PaymentError("COUNTER_ACCOUNT_INVALID", "The party control account cannot be overridden");
       } else {
         const counter = await tx.account.findFirst({ where: { id: input.counterAccountId ?? "", companyId: actor.companyId, isActive: true, isPostable: true } });
-        if (!counter || (counterpartyKind === "EMPLOYEE" && counter.partyId !== input.partyId)) throw new PaymentError("COUNTER_ACCOUNT_INVALID", "Choose an active postable account for the selected party");
+        if (!counter || counter.controlSource || (counterpartyKind === "EMPLOYEE" && counter.partyId !== input.partyId)) throw new PaymentError("COUNTER_ACCOUNT_INVALID", "Choose an active non-control account for the selected party");
         controlId = counter.id;
       }
       if (controlId === cash.id) throw new PaymentError("COUNTER_ACCOUNT_INVALID", "The two accounts must be different");
@@ -348,10 +350,16 @@ export class PaymentService {
       });
 
       return { id: paymentId, number, journalEntryId: posting.journalEntryId, unallocated: amount.minus(allocated).toFixed(4) };
-    });
-
-    await this.audit.log({ actorId: actor.id, action: input.direction === "RECEIPT" ? "customer_receipt.posted" : "supplier_payment.posted", entityType: "Payment", entityId: result.id, after: { ...result }, correlationId });
+    };
+    // With the caller's transaction, the caller calls auditPosted() after it commits.
+    if (external) return work(external);
+    const result = await this.prisma.$transaction(work);
+    await this.auditPosted(input.direction, result, actor, correlationId);
     return result;
+  }
+
+  async auditPosted(direction: PaymentDirection, result: PaymentResult, actor: PaymentActor, correlationId: string): Promise<void> {
+    await this.audit.log({ actorId: actor.id, action: direction === "RECEIPT" ? "customer_receipt.posted" : "supplier_payment.posted", entityType: "Payment", entityId: result.id, after: { ...result }, correlationId });
   }
 
   async get(id: string, companyId: string): Promise<PaymentDetail | null> {
@@ -396,6 +404,7 @@ export class PaymentService {
         return invoice ? [{ invoiceId: invoice.id, invoiceNumber: invoice.number, invoiceKind: a.salesInvoice ? ("SALES" as const) : ("SUPPLIER" as const), amount: a.amount.toFixed(4) }] : [];
       }),
       unallocated: p.amount.minus(allocated).toFixed(4),
+      fromPointOfSale: (await this.prisma.posSalePayment.findFirst({ where: { companyId, paymentId: id }, select: { id: true } })) !== null,
       voidedAt: p.voidedAt ? p.voidedAt.toISOString() : null,
       reversesPaymentId: p.reversesPaymentId,
       reversedByPaymentId: p.reversedByPaymentId,
@@ -410,6 +419,9 @@ export class PaymentService {
       const original = await tx.payment.findFirst({ where: { id: input.paymentId, companyId: actor.companyId }, include: { allocations: true, journalEntry: { include: { lines: true } } } });
       if (!original) throw new PaymentError("NOT_FOUND", "Payment not found");
       if (original.voidedAt !== null || original.reversesPaymentId !== null) throw new PaymentError("ALREADY_VOIDED", "This payment has already been reversed");
+      // A standalone reversal would leave the till's tender totals and frozen shift report out of balance.
+      const tender = await tx.posSalePayment.findFirst({ where: { companyId: actor.companyId, paymentId: original.id }, select: { id: true } });
+      if (tender) throw new PaymentError("POS_PAYMENT_REVERSAL_BLOCKED", "A point-of-sale payment cannot be reversed separately from its sale");
 
       const period = await findOpenFiscalPeriod(tx, actor.companyId, input.reversalDate);
       if (!period) throw new PaymentError("NO_OPEN_PERIOD", "No open fiscal period covers the reversal date");

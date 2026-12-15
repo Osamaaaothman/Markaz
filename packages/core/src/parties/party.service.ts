@@ -42,6 +42,7 @@ export interface PartyListQuery {
   readonly limit?: string | undefined;
   readonly q?: string | undefined;
   readonly kind?: string | undefined;
+  readonly recordId?: string | undefined;
   readonly includeInactive?: "true" | "false" | undefined;
   readonly excludeEmployees?: "true" | "false" | undefined;
 }
@@ -135,6 +136,7 @@ export class PartyService {
     const parties = await this.prisma.party.findMany({
       where: {
         companyId,
+        ...(query.recordId ? { id: query.recordId } : {}),
         ...(query.includeInactive === "true" ? {} : { isActive: true }),
         ...(query.kind ? { kind: query.kind === "CUSTOMER" || query.kind === "SUPPLIER"
           ? { in: [query.kind, "CUSTOMER_SUPPLIER"] }

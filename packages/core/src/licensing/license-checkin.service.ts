@@ -13,6 +13,8 @@ export class LicenseCheckinService {
     private readonly client: ActivationServiceClient,
     private readonly clock: Clock,
     private readonly graceMs: number = DEFAULT_GRACE_PERIOD_MS,
+    // Add-on licence check. A document that does not pass never replaces the stored one.
+    private readonly acceptsLicense: (document: string) => boolean = () => false,
   ) {}
 
   async runCheckin(): Promise<void> {
@@ -27,6 +29,10 @@ export class LicenseCheckinService {
       // key omitted, not present-and-undefined, when result.seatsAllowed is absent.
       const seatsAllowedField =
         result.seatsAllowed !== undefined ? { seatsAllowed: result.seatsAllowed } : {};
+      const licenseField =
+        result.licenseDocument !== undefined && this.acceptsLicense(result.licenseDocument)
+          ? { licenseDocument: result.licenseDocument }
+          : {};
       await this.prisma.licenseState.upsert({
         where: { id: "singleton" },
         create: {
@@ -36,6 +42,7 @@ export class LicenseCheckinService {
           lastAttemptAt: now,
           seatsUsed: result.seatsUsed ?? seatsUsed,
           ...seatsAllowedField,
+          ...licenseField,
         },
         update: {
           status: "OK",
@@ -43,6 +50,7 @@ export class LicenseCheckinService {
           lastAttemptAt: now,
           seatsUsed: result.seatsUsed ?? seatsUsed,
           ...seatsAllowedField,
+          ...licenseField,
         },
       });
       return;

@@ -1,6 +1,7 @@
 import { SalesInvoiceIssueError } from "@erp/core";
 import { QuotationEmailError, QuotationEmailService } from "./quotation-email.service.js";
 import { EmailHistoryQueryDto } from "./dto/email-history-query.dto.js";
+import { InvoiceEmailError, SalesInvoiceEmailService } from "./sales-invoice-email.service.js";
 import { newId } from "@erp/shared";
 import { OptionalIdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { UnprocessableEntityException, BadRequestException, Body, ConflictException, Controller, Get, HttpException, Inject, NotFoundException, Param, Post, Query, Res } from "@nestjs/common";
@@ -86,7 +87,7 @@ function sellerAddressOf(company: { streetName: string | null; additionalStreetN
 
 // Maps a sales rule that failed to an HTTP status. The body carries the rule's own code (and the
 // line it is about) so the screen can say exactly what went wrong; the error filter passes it through.
-async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
+export async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
@@ -138,10 +139,20 @@ async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
   }
 }
 
+async function mapInvoiceEmailErrors<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof InvoiceEmailError) throw new HttpException({ code: error.code }, error.status);
+    throw error;
+  }
+}
+
 @Controller("v1")
 export class SalesController {
   constructor(private readonly documents: CompanyDocumentService,
     private readonly quotationEmails: QuotationEmailService,
+    private readonly invoiceEmails: SalesInvoiceEmailService,
     private readonly quotations: QuotationService,
     private readonly orders: SalesOrderService,
     private readonly deliveryNotes: GoodsDeliveryNoteService,
@@ -426,6 +437,41 @@ export class SalesController {
     res.header("Content-Type", "application/pdf");
     res.header("Content-Disposition", `attachment; filename="${pdf.fileName}"`);
     res.send(pdf.bytes);
+  }
+
+  @Get("sales-invoices/:id/email")
+  @RequirePermission("sales_invoice", "read")
+  invoiceEmailHistory(@Param("id") id: string, @CurrentUser() actor: CurrentUserPayload) {
+    return mapInvoiceEmailErrors(this.invoiceEmails.history(actor.companyId, id));
+  }
+
+  @Post("sales-invoices/:id/email")
+  @RequirePermission("sales_invoice", "create")
+  sendInvoiceEmail(@Param("id") id: string, @Body() dto: SendQuotationEmailDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @OptionalIdempotencyKey() key?: string) {
+    return mapInvoiceEmailErrors(
+      this.invoiceEmails.send(id, dto, actor, correlationId, key ?? newId(), async () => {
+        const pdf = await this.invoicePdfs.render(actor.companyId, id, dto.language);
+        const number = pdf.fileName.replace(/\.pdf$/, "");
+        const xml = await this.invoiceEmails.xmlAttachment(actor.companyId, id, number);
+        const t = await getDocumentTranslator(dto.language);
+        const company = await this.loadSellerContext(actor.companyId, dto.language);
+        const text = t("invoiceEmail.body", { number, company: company.companyName });
+        const safe = text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        return {
+          to: dto.to,
+          subject: t("invoiceEmail.subject", { number, company: company.companyName }),
+          text,
+          html: `<p dir="${dto.language === "ar" ? "rtl" : "ltr"}">${safe}</p>`,
+          attachments: [{ filename: pdf.fileName, content: pdf.bytes, contentType: "application/pdf" }, ...(xml ? [xml] : [])],
+        };
+      }),
+    );
+  }
+
+  @Post("sales-invoices/:id/email/:attemptId/refresh")
+  @RequirePermission("sales_invoice", "read")
+  refreshInvoiceEmail(@Param("id") id: string, @Param("attemptId") attemptId: string, @CurrentUser() actor: CurrentUserPayload) {
+    return mapInvoiceEmailErrors(this.invoiceEmails.refresh(actor.companyId, id, attemptId));
   }
 
   // The posted entry on its own sheet — never part of the customer's copy of the invoice.

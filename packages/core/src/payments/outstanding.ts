@@ -35,11 +35,12 @@ const day = (d: Date): string => d.toISOString().slice(0, 10);
 //   supplier invoice: gross - allocated payments - debit notes raised against it
 // `asOf` rolls the position back to a past date: only documents dated on or before it count.
 // Pass `ids` to look at specific invoices, `partyId` for one party, neither for all of them.
+// `openOnly` leaves fully settled invoices in the database instead of returning them (the ageing report).
 export async function loadOutstanding(
   tx: TransactionClient,
   companyId: string,
   side: InvoiceSide,
-  options: { readonly ids?: readonly string[]; readonly partyId?: string; readonly asOf?: Date } = {},
+  options: { readonly ids?: readonly string[]; readonly partyId?: string; readonly asOf?: Date; readonly openOnly?: boolean } = {},
 ): Promise<OutstandingInvoice[]> {
   const asOf = options.asOf ?? FAR_FUTURE;
   // Sales documents carry issuance time; an inclusive business date includes the whole UTC date.
@@ -48,10 +49,12 @@ export async function loadOutstanding(
   const salesBefore = Prisma.sql`(((${asOf}::timestamptz AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')`;
   const ids = options.ids ? [...options.ids] : null;
   const partyId = options.partyId ?? null;
+  const open = options.openOnly ? Prisma.sql`WHERE rows.outstanding::numeric <> 0` : Prisma.empty;
 
   const rows =
     side === "SALES"
       ? await tx.$queryRaw<Row[]>`
+          SELECT * FROM (
           SELECT si.id, si.number, si.customer_id AS party_id, si.invoice_date, si.due_date, si.currency,
                  si.total_gross::text AS gross,
                  (si.total_gross
@@ -68,9 +71,11 @@ export async function loadOutstanding(
             AND NOT EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.sales_invoice_id = si.id)
             AND (${ids}::text[] IS NULL OR si.id = ANY(${ids}::text[]))
             AND (${partyId}::text IS NULL OR si.customer_id = ${partyId})
-          ORDER BY si.invoice_date, si.number
+          ) rows ${open}
+          ORDER BY rows.invoice_date, rows.number
         `
       : await tx.$queryRaw<Row[]>`
+          SELECT * FROM (
           SELECT si.id, si.number, si.supplier_id AS party_id, si.invoice_date, si.due_date, si.currency,
                  si.total_gross::text AS gross,
                  (si.total_gross
@@ -83,7 +88,8 @@ export async function loadOutstanding(
           WHERE si.company_id = ${companyId} AND si.document_type = 'INVOICE' AND si.invoice_date <= ${asOf}::date
             AND (${ids}::text[] IS NULL OR si.id = ANY(${ids}::text[]))
             AND (${partyId}::text IS NULL OR si.supplier_id = ${partyId})
-          ORDER BY si.invoice_date, si.number
+          ) rows ${open}
+          ORDER BY rows.invoice_date, rows.number
         `;
 
   return rows.map((r) => ({

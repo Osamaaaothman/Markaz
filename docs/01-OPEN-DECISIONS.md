@@ -1126,3 +1126,15 @@ Built on these defaults, approved by Osama for implementation:
 
 Known gap: a cash expense line does not record the vendor's VAT number or invoice number, which an input VAT
 claim normally needs.
+
+## Paid add-ons and integrations — 2026-12-08
+
+Scope change: outside integrations are built as paid add-ons on one platform (ADR 0006), ahead of their Tier 3
+slot. Full DECISION NEEDED blocks: `tasks/00-addon-platform/BLOCKERS.md`.
+
+- RESOLVED 2026-12-08: that scope and the offline Ed25519 licence model are confirmed.
+- RESOLVED 2026-12-08: the signing private key is a restricted secret in the Activation Service, with a second key id
+  ready for rotation. Public keys are pasted into the API at deployment time.
+- RESOLVED 2026-12-08 (packaging): one entitlement per capability; a bundle is a licence with several keys.
+- PENDING (B2): add-on prices and validity periods.
+- RESOLVED 2026-12-08: a private marketplace app per customer first; build the relay before a public listing.

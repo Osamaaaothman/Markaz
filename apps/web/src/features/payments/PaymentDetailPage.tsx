@@ -1,3 +1,4 @@
+import { ExternalReferences } from "../addons/ExternalReferences";
 import { DocumentTrail } from "../documents/DocumentTrail";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -64,13 +65,20 @@ export function PaymentDetailPage(): React.JSX.Element {
             <Tag value={t(`payments.directions.${payment.direction}`)} severity={payment.direction === "RECEIPT" ? "success" : "info"} />
           )}
           <Button label={t("actions.print")} icon="pi pi-print" outlined onClick={() => void exportReport(`/v1/payments/${payment.id}/pdf`, { lang: i18n.language }, payment.number, "print")} />
-          {!isVoided && !payment.reversesPaymentId ? (
+          {!isVoided && !payment.fromPointOfSale && !payment.reversesPaymentId ? (
             <Button label={t("payments.reverse")} icon="pi pi-undo" severity="danger" outlined onClick={() => setConfirmOpen(true)} />
           ) : null}
           <AttachmentsButton ownerType="PAYMENT" ownerId={payment.id} label={payment.number} />
           <JournalEntryLinkButton entryId={payment.journalEntryId} />
         </div>
       </div>
+
+      {payment.fromPointOfSale ? (
+        <div role="status" className="erp-page__notice erp-page__notice--info">
+          <i className="pi pi-info-circle" aria-hidden="true" />{" "}
+          {t("payments.posReversalBlocked")}
+        </div>
+      ) : null}
 
       {payment.reversesPaymentId ? (
         <div className="erp-page__notice erp-page__notice--info">
@@ -80,6 +88,8 @@ export function PaymentDetailPage(): React.JSX.Element {
           </button>
         </div>
       ) : null}
+
+      <ExternalReferences entityType="payment" entityId={payment.id} />
 
       <dl className="mk-facts">
         <div>

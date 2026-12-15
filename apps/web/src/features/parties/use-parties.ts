@@ -34,6 +34,7 @@ interface PartyListPage {
 export interface PartyFilter {
   readonly q: string;
   readonly kind: PartyKind | null;
+  readonly recordId?: string;
   readonly includeInactive: boolean;
 }
 
@@ -81,6 +82,7 @@ function listParams(filter: PartyFilter, cursor?: string): Record<string, string
     limit: "50",
     ...(q ? { q } : {}),
     ...(filter.kind ? { kind: filter.kind } : {}),
+    ...(filter.recordId ? { recordId: filter.recordId } : {}),
     ...(filter.includeInactive ? { includeInactive: "true" } : {}),
     ...(cursor ? { cursor } : {}),
   };

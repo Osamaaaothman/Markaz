@@ -397,6 +397,7 @@ export class SupplierInvoiceService {
       for (const [index, l] of evaluated.entries()) {
         if (!l.assetCategory) continue;
         await registerAssetFromSupplierInvoice(tx, {
+          quantity: l.quantity,
           companyId: actor.companyId,
           actorId: actor.id,
           categoryId: l.assetCategory.id,
