@@ -164,7 +164,7 @@ describeIfDb("Point of sale — a whole shift against a real database", () => {
     for (let i = 0; i < 5; i += 1)
       await sell([{ itemId: water, quantity: "1" }, { itemId: dates, quantity: "1" }], (p) => [
         { method: "CASH", amount: "10.00" },
-        { method: "CARD", amount: new Prisma.Decimal(p).minus(10).toFixed(2) },
+        { method: "CARD", amount: new Prisma.Decimal(p).minus(10).toFixed(2), reference: "SIMULATED" },
       ]);
     expect(await onHand(water)).toBe("79");
     expect(await onHand(dates)).toBe("45");
@@ -182,6 +182,13 @@ describeIfDb("Point of sale — a whole shift against a real database", () => {
     const lines = [{ itemId: water, quantity: "1" }];
     const [a, b] = await Promise.all([sell(lines, cashOnly, { clientKey }), sell(lines, cashOnly, { clientKey })]);
     expect(a.id).toBe(b.id);
+    expect(await till.recover(cashier, sessionId, clientKey)).toEqual(a);
+    expect(await till.recover(manager, sessionId, clientKey)).toBeNull();
+    expect(await till.recover(cashier, cid(), clientKey)).toBeNull();
+    await expect(sell(lines, (amount) => [{ method: "CARD", amount }])).rejects.toMatchObject({ code: "PAYMENT_MISMATCH" });
+    await expect(till.refund({ sessionId, clientKey, originalInvoiceId: a.invoiceId, lines: [], refundMethod: "CASH" }, cashier, cid()))
+      .rejects.toMatchObject({ code: "DUPLICATE" });
+    await expect(sell([{ itemId: water, quantity: "2" }], cashOnly, { clientKey })).rejects.toMatchObject({ code: "DUPLICATE" });
     expect(await onHand(water)).toBe("78");
     await expect(
       till.checkout({ sessionId, clientKey: cid(), lines, expectedPayable: "1.00", tenders: cashOnly("1.00") }, cashier, cid()),

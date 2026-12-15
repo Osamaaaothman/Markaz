@@ -16,6 +16,13 @@ transaction.
 
 Tests: `DATABASE_URL=<erp_app url> npx jest src/pos` (the integration spec runs a whole shift).
 
+The company and client key identify a transaction. A hash of the request excluding manager approval
+prevents a retry from silently completing a different sale or return. Replays also check the cashier.
+The till stores only pending keys in session storage. On reload it can recover a committed receipt via
+`GET /v1/pos/sessions/:id/transactions/:key` scoped to that cashier and shift, without opening the drawer.
+After a timeout, retry the same transaction in that tab. Verify the previous result before starting a
+replacement transaction on another device. Manual external card authorizations are never initiated by the app.
+
 ## Known gaps
 
 - Online only; no offline selling or edge signing.

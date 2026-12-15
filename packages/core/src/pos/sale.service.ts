@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Prisma, type PosRegister, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { TransactionClient } from "../contracts.js";
@@ -17,6 +18,15 @@ import {
   type Quote,
 } from "./pos-pricing.js";
 import { lockOpenSession, shopDate } from "./session.service.js";
+
+// The manager PIN is authorization, never part of the persisted transaction identity.
+function requestHash(input: CheckoutInput | ReturnInput): string {
+  return createHash("sha256").update(JSON.stringify(input, (key, value: unknown) => {
+    if (key === "approval") return undefined;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
+  })).digest("hex");
+}
 
 const ZERO = new Prisma.Decimal(0);
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
@@ -86,7 +96,7 @@ export class PosSaleService {
   }
 
   async checkout(input: CheckoutInput, actor: PosActor, correlationId: string): Promise<PosSaleResult> {
-    const replay = await this.replay(actor.companyId, input.clientKey);
+    const replay = await this.replay(actor, input);
     if (replay) return replay;
     const { register, quote } = await this.prepare(input, actor);
     let approverId: string | null = null;
@@ -99,7 +109,8 @@ export class PosSaleService {
     const tenders = this.checkTenders(input.tenders, payable, register);
     const cash = tenders.filter((t) => t.method === "CASH").reduce((sum, t) => sum.plus(t.amount), ZERO);
     const cashReceived = input.cashReceived === undefined ? cash : new Prisma.Decimal(input.cashReceived);
-    if (cashReceived.lessThan(cash)) throw new PosError("PAYMENT_MISMATCH", "The cash received is less than the cash amount");
+    if (cashReceived.lessThan(cash) || cashReceived.decimalPlaces() > 2 || (cash.isZero() && !cashReceived.isZero()))
+      throw new PosError("PAYMENT_MISMATCH", "Invalid received cash for these tenders");
 
     const customerId = input.customerId ?? register.walkInCustomerId;
     const posSaleId = newId();
@@ -166,6 +177,7 @@ export class PosSaleService {
             companyId: actor.companyId,
             sessionId: input.sessionId,
             clientKey: input.clientKey,
+            requestHash: requestHash(input),
             kind: "SALE",
             salesInvoiceId: invoice.id,
             customerId,
@@ -186,7 +198,7 @@ export class PosSaleService {
       }, TX_OPTIONS);
     } catch (error) {
       // Two submissions of one cart at once: the loser returns what the winner sold.
-      const winner = await this.replay(actor.companyId, input.clientKey);
+      const winner = await this.replay(actor, input);
       if (winner) return winner;
       throw error;
     }
@@ -233,7 +245,7 @@ export class PosSaleService {
   }
 
   async refund(input: ReturnInput, actor: PosActor, correlationId: string): Promise<PosSaleResult> {
-    const replay = await this.replay(actor.companyId, input.clientKey);
+    const replay = await this.replay(actor, input);
     if (replay) return replay;
     const original = await this.prisma.posSale.findFirst({
       where: { companyId: actor.companyId, salesInvoiceId: input.originalInvoiceId, kind: "SALE" },
@@ -306,6 +318,7 @@ export class PosSaleService {
             companyId: actor.companyId,
             sessionId: input.sessionId,
             clientKey: input.clientKey,
+            requestHash: requestHash(input),
             kind: "RETURN",
             salesInvoiceId: note.id,
             customerId: original.customerId,
@@ -322,7 +335,7 @@ export class PosSaleService {
         await this.reversePoints(tx, actor.companyId, original, posSaleId, gross);
       }, TX_OPTIONS);
     } catch (error) {
-      const winner = await this.replay(actor.companyId, input.clientKey);
+      const winner = await this.replay(actor, input);
       if (winner) return winner;
       throw error;
     }
@@ -331,9 +344,27 @@ export class PosSaleService {
     return { id: posSaleId, invoiceId: note!.id, invoiceNumber: note!.number, payable: payable.toFixed(2), changeDue: "0.00", receiptToken };
   }
 
-  private async replay(companyId: string, clientKey: string): Promise<PosSaleResult | null> {
+  private async replay(actor: PosActor, input: CheckoutInput | ReturnInput): Promise<PosSaleResult | null> {
+    const { companyId } = actor;
+    const { clientKey } = input;
     const sale = await this.prisma.posSale.findFirst({ where: { companyId, clientKey } });
     if (!sale) return null;
+    if (sale.cashierId !== actor.id || sale.requestHash !== requestHash(input)) {
+      throw new PosError("DUPLICATE", "The key belongs to a different transaction");
+    }
+    return this.saleResult(companyId, sale);
+  }
+
+  async recover(actor: PosActor, sessionId: string, clientKey: string): Promise<PosSaleResult | null> {
+    const sale = await this.prisma.posSale.findFirst({
+      where: { companyId: actor.companyId, cashierId: actor.id, sessionId, clientKey },
+    });
+    return sale ? this.saleResult(actor.companyId, sale) : null;
+  }
+
+  private async saleResult(companyId: string, sale: {
+    id: string; salesInvoiceId: string; payable: Prisma.Decimal; changeDue: Prisma.Decimal; receiptToken: string;
+  }): Promise<PosSaleResult> {
     const invoice = await this.prisma.salesInvoice.findFirstOrThrow({ where: { id: sale.salesInvoiceId, companyId }, select: { number: true } });
     return {
       id: sale.id,
@@ -364,6 +395,7 @@ export class PosSaleService {
       const amount = new Prisma.Decimal(tender.amount);
       if (!amount.greaterThan(0) || amount.decimalPlaces() > 2) throw new PosError("PAYMENT_MISMATCH", "Each payment is a positive amount");
       if (tender.method === "CARD" && !register.cardAccountId) throw new PosError("CARD_NOT_CONFIGURED", "This register takes no cards");
+      if (tender.method === "CARD" && !tender.reference?.trim()) throw new PosError("PAYMENT_MISMATCH", "Card approval reference required");
       total = total.plus(amount);
     }
     if (tenders.length === 0 || !total.equals(payable)) throw new PosError("PAYMENT_MISMATCH", "The payments must add up to the total");

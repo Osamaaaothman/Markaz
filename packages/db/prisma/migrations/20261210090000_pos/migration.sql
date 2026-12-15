@@ -110,6 +110,7 @@ CREATE TABLE "pos_sales" (
   "company_id" TEXT NOT NULL REFERENCES "companies"("id") ON DELETE RESTRICT,
   "session_id" TEXT NOT NULL REFERENCES "pos_sessions"("id") ON DELETE RESTRICT,
   "client_key" TEXT NOT NULL,
+  "request_hash" TEXT NOT NULL,
   "kind" TEXT NOT NULL CHECK ("kind" IN ('SALE', 'RETURN')),
   "sales_invoice_id" TEXT NOT NULL REFERENCES "sales_invoices"("id") ON DELETE RESTRICT,
   "customer_id" TEXT NOT NULL REFERENCES "parties"("id") ON DELETE RESTRICT,

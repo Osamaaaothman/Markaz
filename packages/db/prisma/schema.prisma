@@ -3058,6 +3058,7 @@ model PosSale {
   companyId String @map("company_id")
   sessionId String @map("session_id")
   clientKey String @map("client_key")
+  requestHash String @map("request_hash")
   kind String
   salesInvoiceId String @map("sales_invoice_id")
   customerId String @map("customer_id")

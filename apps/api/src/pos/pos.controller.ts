@@ -187,6 +187,12 @@ export class PosController {
   }
 
   @RequirePermission("pos", "sell")
+  @Get("pos/sessions/:id/transactions/:key")
+  async recover(@CurrentUser() user: CurrentUserPayload, @Param("id") id: string, @Param("key") key: string) {
+    return { transaction: await this.till.recover(user, id, key) };
+  }
+
+  @RequirePermission("pos", "sell")
   @Get("pos/sales/:id/receipt")
   receipt(@CurrentUser() user: CurrentUserPayload, @Param("id") id: string) {
     return this.receipts.byId(user.companyId, id);
@@ -264,6 +270,25 @@ export class PosController {
     response.setHeader("Content-Type", "application/pdf");
     response.setHeader("Content-Disposition", `attachment; filename="${report.number}.pdf"`);
     response.send(pdf);
+  }
+
+  // Reporting users need no permission to operate a register.
+  @RequirePermission("pos", "read")
+  @Get("pos/reports/:id")
+  async managementReport(@CurrentUser() user: CurrentUserPayload, @Param("id") id: string) {
+    return run(this.sessions.report(user.companyId, id));
+  }
+
+  @RequirePermission("pos", "read")
+  @Get("pos/reports/:id/export")
+  async managementExport(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param("id") id: string,
+    @Res() response: Response,
+    @Query("format") format?: string,
+    @Query("language") language?: string,
+  ) {
+    return this.export(user, id, response, format, language);
   }
 
   @RequirePermission("pos", "read")
