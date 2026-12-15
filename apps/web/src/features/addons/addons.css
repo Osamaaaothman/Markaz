@@ -1,0 +1,28 @@
+.addons-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--mk-space-4); }
+.addons-card { display: flex; flex-direction: column; gap: var(--mk-space-3); padding: var(--mk-space-4); border: 1px solid var(--mk-border); border-radius: var(--mk-radius-lg); background: var(--mk-surface); }
+.addons-card header { display: flex; justify-content: space-between; align-items: center; gap: var(--mk-space-2); }
+.addons-card h2 { margin: 0; font-size: 1.05rem; }
+.addons-card p { margin: 0; }
+.addons-card .addons-actions { margin-top: auto; }
+.addons-banner { padding: var(--mk-space-3) var(--mk-space-4); border: 1px solid var(--mk-border); border-radius: var(--mk-radius-lg); background: var(--mk-warning-soft); }
+.addons-banner--danger { border-color: var(--mk-danger); }
+.addons-license { margin-top: var(--mk-space-5); }
+.addons-license textarea { display: block; width: 100%; margin: var(--mk-space-2) 0; }
+.addons-dialog { width: min(34rem, 95vw); }
+.addons-dialog--wide { width: min(44rem, 95vw); }
+.addons-stack { display: flex; flex-direction: column; gap: var(--mk-space-3); }
+.addons-field { display: flex; flex-direction: column; gap: var(--mk-space-1); }
+.addons-field small, .addons-muted { color: var(--mk-text-muted); }
+.addons-fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--mk-space-2); }
+.addons-check { display: flex; align-items: flex-start; gap: var(--mk-space-2); }
+.addons-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--mk-space-2); }
+.addons-actions--start { justify-content: flex-start; }
+.addons-webhook { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mk-space-2); }
+.addons-webhook code { max-width: 100%; overflow-wrap: anywhere; }
+.addons-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--mk-space-1) var(--mk-space-4); }
+.addons-facts dd { margin: 0; }
+.addons-heading { font-size: 0.95rem; margin: var(--mk-space-4) 0 var(--mk-space-2); }
+.addons-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--mk-space-2); }
+.addons-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mk-space-2); }
+.addons-ok { color: var(--mk-success); }
+.addons-bad { color: var(--mk-danger); }

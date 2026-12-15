@@ -21,6 +21,7 @@
     "tagline": "محاسبة، كما ينبغي"
   },
   "nav": {
+    "addons": "الإضافات",
     "dashboard": "الرئيسية",
     "chartOfAccounts": "دليل الحسابات",
     "trialBalance": "ميزان المراجعة",
@@ -560,7 +561,8 @@
         "company": "إعدادات الشركة",
         "bot_connection": "بوتات المحادثة",
         "ai_assistant": "المساعد الذكي",
-        "ai_settings": "إعدادات الذكاء الاصطناعي"
+        "ai_settings": "إعدادات الذكاء الاصطناعي",
+        "addon": "الإضافات"
       },
       "actions": {
         "create": "إنشاء",

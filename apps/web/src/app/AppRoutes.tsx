@@ -87,6 +87,7 @@ import { ProtectedRoute } from "./ProtectedRoute";
 import { RequirePermission } from "./RequirePermission";
 const DocumentsPage = lazy(() => import("../features/attachments/DocumentsPage").then((module) => ({ default: module.DocumentsPage })));
 const CompanyPage = lazy(() => import("../features/settings/CompanyPage").then((module) => ({ default: module.CompanyPage })));
+const AddonsPage = lazy(() => import("../features/addons/AddonsPage").then((module) => ({ default: module.AddonsPage })));
 const BotsSettingsPage = lazy(() => import("../features/bots/BotsSettingsPage").then((module) => ({ default: module.BotsSettingsPage })));
 const AssistantPage = lazy(() => import("../features/ai/AssistantPage").then((module) => ({ default: module.AssistantPage })));
 const AiSettingsPage = lazy(() => import("../features/ai/AiSettingsPage").then((module) => ({ default: module.AiSettingsPage })));
@@ -314,6 +315,9 @@ export function AppRoutes(): React.JSX.Element {
           </Route>
           <Route element={<RequirePermission anyOf={permissionsFor("/settings/ai-tokens")} />}>
             <Route path="/settings/ai-tokens" element={<AiAccessTokensPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={permissionsFor("/settings/addons")} />}>
+            <Route path="/settings/addons" element={<AddonsPage />} />
           </Route>
           <Route element={<RequirePermission anyOf={permissionsFor("/settings/bots")} />}>
             <Route path="/settings/bots" element={<BotsSettingsPage />} />

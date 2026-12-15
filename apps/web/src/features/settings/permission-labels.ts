@@ -40,6 +40,7 @@ const RESOURCE_ORDER = [
   "bot_connection",
   "ai_assistant",
   "ai_settings",
+  "addon",
 ] as const;
 
 export function splitPermissionCode(code: string): { resource: string; action: string } {

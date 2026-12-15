@@ -21,6 +21,7 @@
     "tagline": "Accounting, done right"
   },
   "nav": {
+    "addons": "Add-ons",
     "dashboard": "Dashboard",
     "chartOfAccounts": "Chart of accounts",
     "trialBalance": "Trial balance",
@@ -560,7 +561,8 @@
         "company": "Company settings",
         "bot_connection": "Chat bots",
         "ai_assistant": "AI assistant",
-        "ai_settings": "AI settings"
+        "ai_settings": "AI settings",
+        "addon": "Add-ons"
       },
       "actions": {
         "create": "Create",
