@@ -6,7 +6,13 @@ import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { deadLetterQueueName } from "../jobs/create-monitored-worker.js";
 import { alertsFor, type SystemAlert, type SystemMetrics } from "./system-status.js";
 
-const WATCHED_QUEUES = ["notifications", "bot-inbound", "bot-delivery", "outbox-relay", "license-checkin"];
+const WATCHED_QUEUES = [
+  "notifications",
+  "bot-inbound",
+  "bot-delivery",
+  "outbox-relay",
+  "license-checkin",
+];
 import { Public } from "../auth/public.decorator.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RedisService } from "../jobs/redis.service.js";
@@ -46,21 +52,38 @@ export class HealthController {
   // The detail behind readiness, for an administrator or a monitor signed in as one.
   @Get("status")
   @RequirePermission("company", "update")
-  async status(@CurrentUser() actor: CurrentUserPayload): Promise<SystemMetrics & { alerts: SystemAlert[] }> {
-    const ok = (work: Promise<unknown>): Promise<boolean> => work.then(() => true, () => false);
+  async status(
+    @CurrentUser() actor: CurrentUserPayload,
+  ): Promise<SystemMetrics & { alerts: SystemAlert[] }> {
+    const ok = (work: Promise<unknown>): Promise<boolean> =>
+      work.then(
+        () => true,
+        () => false,
+      );
     const databaseUp = await ok(this.prisma.$queryRaw`SELECT 1`);
-    const redisUp = await ok(this.redis.connection.ping());
-    const disk = await statfs(process.env.ATTACHMENT_LOCAL_DIR?.trim() || process.cwd()).catch(() => null);
+    let redisUp = await ok(this.redis.connection.ping());
+    const disk = await statfs(process.env.ATTACHMENT_LOCAL_DIR?.trim() || process.cwd()).catch(
+      () => null,
+    );
 
-    const since = (date: Date | undefined, unitMs: number): number | null => (date ? Math.floor((Date.now() - date.getTime()) / unitMs) : null);
+    const since = (date: Date | undefined, unitMs: number): number | null =>
+      date ? Math.floor((Date.now() - date.getTime()) / unitMs) : null;
     const companyId = actor.companyId;
     const unsent = { companyId, status: { in: ["PENDING", "SUBMITTING", "FAILED_RETRYABLE"] } };
     const [outboxPending, oldestOutbox, zatcaUnsent, oldestZatca] = databaseUp
       ? await Promise.all([
           this.prisma.outboxMessage.count({ where: { companyId, dispatchedAt: null } }),
-          this.prisma.outboxMessage.findFirst({ where: { companyId, dispatchedAt: null }, orderBy: { createdAt: "asc" } }),
+          this.prisma.outboxMessage.findFirst({
+            where: { companyId, dispatchedAt: null },
+            select: { createdAt: true },
+            orderBy: { createdAt: "asc" },
+          }),
           this.prisma.zatcaInvoiceRecord.count({ where: unsent }),
-          this.prisma.zatcaInvoiceRecord.findFirst({ where: unsent, orderBy: { createdAt: "asc" } }),
+          this.prisma.zatcaInvoiceRecord.findFirst({
+            where: unsent,
+            select: { createdAt: true },
+            orderBy: { createdAt: "asc" },
+          }),
         ])
       : [0, null, 0, null];
 
@@ -68,17 +91,24 @@ export class HealthController {
     if (redisUp) {
       for (const name of WATCHED_QUEUES.flatMap((q) => [q, deadLetterQueueName(q)])) {
         const queue = new Queue(name, { connection: this.redis.connection });
-        const counts = await queue.getJobCounts("failed", "waiting");
-        // Anything sitting in a dead-letter queue is a failure nobody has handled.
-        failedJobs += name.endsWith("-dlq") ? (counts.waiting ?? 0) : (counts.failed ?? 0);
-        await queue.close();
+        try {
+          const counts = await queue.getJobCounts("failed", "waiting");
+          // Anything sitting in a dead-letter queue is a failure nobody has handled.
+          failedJobs += name.endsWith("-dlq") ? (counts.waiting ?? 0) : (counts.failed ?? 0);
+        } catch {
+          redisUp = false;
+          break;
+        } finally {
+          await queue.close();
+        }
       }
     }
 
     const metrics: SystemMetrics = {
       databaseUp,
       redisUp,
-      diskUsedPercent: disk ? Math.round((1 - disk.bavail / disk.blocks) * 100) : null,
+      diskUsedPercent:
+        disk && disk.blocks > 0 ? Math.round((1 - disk.bavail / disk.blocks) * 100) : null,
       outboxPending,
       outboxOldestMinutes: since(oldestOutbox?.createdAt, 60_000),
       failedJobs,

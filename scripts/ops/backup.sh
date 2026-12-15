@@ -7,8 +7,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 [ -s "$BACKUP_PASSPHRASE_FILE" ] || { echo "ERROR: passphrase file is empty or missing" >&2; exit 1; }
 
 out="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$out"
 umask 077
+mkdir -p "$BACKUP_DIR"
+mkdir "$out"
 seal() { openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$BACKUP_PASSPHRASE_FILE" -out "$1"; }
 
 # Note: counts are read just before the dump, not in the same snapshot; run the backup in a quiet window or a

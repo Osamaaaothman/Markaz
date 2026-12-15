@@ -48,11 +48,11 @@ export function CashVatDialog({ currency, onHide }: { readonly currency: string;
       <div className="erp-form__row">
         <div className="erp-field">
           <label htmlFor="cexVatFrom">{t("cashExpenses.vat.from")}</label>
-          <Calendar inputId="cexVatFrom" value={from} dateFormat="yy-mm-dd" onChange={(e) => e.value && setFrom(e.value as Date)} />
+          <Calendar inputId="cexVatFrom" value={from} dateFormat="yy-mm-dd" onChange={(e) => e.value && setFrom(e.value)} />
         </div>
         <div className="erp-field">
           <label htmlFor="cexVatTo">{t("cashExpenses.vat.to")}</label>
-          <Calendar inputId="cexVatTo" value={to} dateFormat="yy-mm-dd" onChange={(e) => e.value && setTo(e.value as Date)} />
+          <Calendar inputId="cexVatTo" value={to} dateFormat="yy-mm-dd" onChange={(e) => e.value && setTo(e.value)} />
         </div>
       </div>
       {query.isError ? <p className="erp-page__error">{t("status.error")}</p> : null}
