@@ -72,6 +72,8 @@ export const NAV_ITEMS: NavItem[] = [
   { to: "/sales/delivery-notes", labelKey: "nav.deliveryNotes", icon: "pi pi-send", permissions: ["sales_delivery_note:read"], groupKey: "nav.groups.sales" },
   { to: "/sales/invoices", labelKey: "nav.salesInvoices", icon: "pi pi-file", permissions: ["sales_invoice:read"], groupKey: "nav.groups.sales" },
   { to: "/sales/returns", labelKey: "returns.salesTitle", icon: "pi pi-replay", permissions: ["sales_invoice:read"], groupKey: "nav.groups.sales" },
+  { to: "/pos", labelKey: "nav.pos", icon: "pi pi-calculator", permissions: ["pos:sell"], groupKey: "nav.groups.sales" },
+  { to: "/pos-setup", labelKey: "nav.posAdmin", icon: "pi pi-sliders-h", permissions: ["pos:manage", "pos:read"], groupKey: "nav.groups.sales" },
   { to: "/payments/receipts", labelKey: "nav.receipts", icon: "pi pi-arrow-down-left", permissions: ["payment:read"], groupKey: "nav.groups.payments" },
   { to: "/payments/supplier", labelKey: "nav.supplierPayments", icon: "pi pi-arrow-up-right", permissions: ["payment:read"], groupKey: "nav.groups.payments" },
   { to: "/payments/cash-expenses", labelKey: "nav.cashExpenses", icon: "pi pi-wallet", permissions: ["cash_expense:read"], groupKey: "nav.groups.payments" },

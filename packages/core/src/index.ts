@@ -53,6 +53,7 @@ export * from "./sales/unit-codes.js";
 // Payments
 export * from "./payments/outstanding.js";
 export * from "./payments/payment.service.js";
+export * from "./payments/payment-accounts.js";
 export * from "./payments/cash-expense.service.js";
 export * from "./payments/aging.util.js";
 export * from "./payments/aging.service.js";
@@ -87,3 +88,6 @@ export * from "./master-data/import.service.js";
 export * from "./inventory/replenishment.service.js";
 export * from "./accounting/cost-center.service.js";
 export * from "./fixed-assets/index.js";
+
+// Point of sale (ADR-0006)
+export * from "./pos/index.js";

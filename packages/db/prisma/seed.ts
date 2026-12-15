@@ -163,6 +163,12 @@ const PERMISSION_CATALOG = [
   { code: "depreciation_run:read", description: "View depreciation runs" },
   { code: "depreciation_run:post", description: "Post a monthly depreciation run" },
   { code: "depreciation_run:reverse", description: "Reverse the latest depreciation run" },
+  // Point of sale (ADR-0006)
+  { code: "pos:sell", description: "Use the point of sale: open and close own shift and sell" },
+  { code: "pos:return", description: "Take returns at the point of sale" },
+  { code: "pos:approve", description: "Approve till exceptions: discount above the limit, drawer opening, price override" },
+  { code: "pos:read", description: "View POS sessions, X and Z reports and cashier performance" },
+  { code: "pos:manage", description: "Set up registers, POS prices, barcodes, promotions and settings" },
 ] as const;
 
 // Roles offered on a fresh install besides Admin, so a company does not start by building them. Each maps a resource to the actions it
@@ -187,6 +193,7 @@ const PRESET_ROLES: Readonly<Record<string, Readonly<Record<string, readonly str
   Sales: {
     quotation: "*", sales_order: "*", sales_delivery_note: "*", sales_invoice: "*", credit_note: "*", debit_note: "*", customer_receipt: "*", party: ["read", "create", "update"], item: ["read"], warehouse: ["read"], stock: ["read"], attachment: ["read", "create"],
   },
+  Cashier: { pos: ["sell"] },
   // Only the AI assistant (asking, proposing changes, low-risk auto mode); give it to whoever may use the assistant.
   "AI assistant": { ai_assistant: "*" },
   "Human resources": {

@@ -2955,3 +2955,203 @@ model AiUsageDaily {
   @@id([companyId, userId, day])
   @@map("ai_usage_daily")
 }
+
+// ── Point of Sale (ADR-0006) ──
+// Scalar ids only: foreign keys, checks and the partial unique index live in migration 20261210090000_pos.
+model ItemSalesProfile {
+  itemId String @id @map("item_id")
+  companyId String @map("company_id")
+  price Decimal @db.Decimal(19, 4)
+  priceIncludesTax Boolean @default(true) @map("price_includes_tax")
+  taxCodeId String @map("tax_code_id")
+  category String?
+  isFavourite Boolean @default(false) @map("is_favourite")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  @@map("item_sales_profiles")
+}
+
+model ItemBarcode {
+  id String @id
+  companyId String @map("company_id")
+  itemId String @map("item_id")
+  barcode String
+
+  @@unique([companyId, barcode])
+  @@map("item_barcodes")
+}
+
+model PosSettings {
+  companyId String @id @map("company_id")
+  barcodeRules Json @default("[]") @map("barcode_rules")
+  loyaltyPointsPerUnit Decimal @default(0) @map("loyalty_points_per_unit") @db.Decimal(19, 4)
+  summaryEmails String[] @default([]) @map("summary_emails")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  updatedBy String? @map("updated_by")
+  @@map("pos_settings")
+}
+
+model PosRegister {
+  id String @id
+  companyId String @map("company_id")
+  code String
+  name String
+  nameAr String? @map("name_ar")
+  warehouseId String @map("warehouse_id")
+  drawerAccountId String @map("drawer_account_id")
+  safeAccountId String @map("safe_account_id")
+  cardAccountId String? @map("card_account_id")
+  walkInCustomerId String @map("walk_in_customer_id")
+  egsUnitId String? @map("egs_unit_id")
+  maxDiscountPercent Decimal @default(0) @map("max_discount_percent") @db.Decimal(7, 4)
+  varianceNoteThreshold Decimal @default(0) @map("variance_note_threshold") @db.Decimal(19, 4)
+  blindClose Boolean @default(true) @map("blind_close")
+  receiptWidth Int @default(80) @map("receipt_width")
+  receiptHeader String? @map("receipt_header")
+  receiptFooter String? @map("receipt_footer")
+  cashierIds String[] @default([]) @map("cashier_ids")
+  isActive Boolean @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([companyId, code])
+  @@map("pos_registers")
+}
+
+model PosSession {
+  id String @id
+  companyId String @map("company_id")
+  registerId String @map("register_id")
+  number String
+  cashierId String @map("cashier_id")
+  status String @default("OPEN")
+  openedAt DateTime @default(now()) @map("opened_at")
+  openingFloat Decimal @map("opening_float") @db.Decimal(19, 4)
+  closedAt DateTime? @map("closed_at")
+  closedBy String? @map("closed_by")
+  expectedCash Decimal? @map("expected_cash") @db.Decimal(19, 4)
+  countedCash Decimal? @map("counted_cash") @db.Decimal(19, 4)
+  expectedCard Decimal? @map("expected_card") @db.Decimal(19, 4)
+  countedCard Decimal? @map("counted_card") @db.Decimal(19, 4)
+  closeNote String? @map("close_note")
+  zReport Json? @map("z_report")
+
+  @@unique([companyId, number])
+  @@map("pos_sessions")
+}
+
+model PosSessionMovement {
+  id String @id
+  companyId String @map("company_id")
+  sessionId String @map("session_id")
+  kind String
+  amount Decimal @default(0) @db.Decimal(19, 4)
+  reason String
+  journalEntryId String? @map("journal_entry_id")
+  actorId String @map("actor_id")
+  approverId String? @map("approver_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_session_movements")
+}
+
+model PosSale {
+  id String @id
+  companyId String @map("company_id")
+  sessionId String @map("session_id")
+  clientKey String @map("client_key")
+  kind String
+  salesInvoiceId String @map("sales_invoice_id")
+  customerId String @map("customer_id")
+  totalGross Decimal @map("total_gross") @db.Decimal(19, 4)
+  totalTax Decimal @map("total_tax") @db.Decimal(19, 4)
+  payable Decimal @db.Decimal(19, 4)
+  tenderedCash Decimal @default(0) @map("tendered_cash") @db.Decimal(19, 4)
+  changeDue Decimal @default(0) @map("change_due") @db.Decimal(19, 4)
+  discountTotal Decimal @default(0) @map("discount_total") @db.Decimal(19, 4)
+  discounts Json @default("[]")
+  approverId String? @map("approver_id")
+  cashierId String @map("cashier_id")
+  receiptToken String @map("receipt_token")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([companyId, clientKey])
+  @@unique([salesInvoiceId])
+  @@unique([receiptToken])
+  @@map("pos_sales")
+}
+
+model PosSalePayment {
+  id String @id
+  companyId String @map("company_id")
+  posSaleId String @map("pos_sale_id")
+  method String
+  amount Decimal @db.Decimal(19, 4)
+  paymentId String @map("payment_id")
+  reference String?
+  terminalProvider String? @map("terminal_provider")
+  terminalTransactionId String? @map("terminal_transaction_id")
+  @@map("pos_sale_payments")
+}
+
+model PosHeldCart {
+  id String @id
+  companyId String @map("company_id")
+  registerId String @map("register_id")
+  label String
+  cart Json
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_held_carts")
+}
+
+model PosUserPin {
+  userId String @id @map("user_id")
+  companyId String @map("company_id")
+  pinHash String @map("pin_hash")
+  failedAttempts Int @default(0) @map("failed_attempts")
+  lockedUntil DateTime? @map("locked_until")
+  @@map("pos_user_pins")
+}
+
+model PosPromotion {
+  id String @id
+  companyId String @map("company_id")
+  name String
+  nameAr String? @map("name_ar")
+  kind String
+  itemId String? @map("item_id")
+  category String?
+  value Decimal @default(0) @db.Decimal(19, 4)
+  buyQuantity Int @default(0) @map("buy_quantity")
+  freeQuantity Int @default(0) @map("free_quantity")
+  startsOn DateTime? @map("starts_on") @db.Date
+  endsOn DateTime? @map("ends_on") @db.Date
+  weekdays Int[] @default([])
+  startMinute Int? @map("start_minute")
+  endMinute Int? @map("end_minute")
+  isActive Boolean @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_promotions")
+}
+
+model PosLoyaltyEntry {
+  id String @id
+  companyId String @map("company_id")
+  customerId String @map("customer_id")
+  posSaleId String @map("pos_sale_id")
+  points Decimal @db.Decimal(19, 4)
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_loyalty_entries")
+}
+
+model PosTransferRequest {
+  id String @id
+  companyId String @map("company_id")
+  itemId String @map("item_id")
+  fromWarehouseId String @map("from_warehouse_id")
+  toWarehouseId String @map("to_warehouse_id")
+  quantity Decimal @db.Decimal(19, 4)
+  status String @default("OPEN")
+  requestedBy String @map("requested_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@map("pos_transfer_requests")
+}

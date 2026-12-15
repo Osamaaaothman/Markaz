@@ -493,5 +493,36 @@
     "debit": "Debit",
     "credit": "Credit",
     "total": "Total"
+  },
+  "pos": {
+    "session": "Session",
+    "register": "Register",
+    "cashier": "Cashier",
+    "openedAt": "Opened",
+    "closedAt": "Closed",
+    "openingFloat": "Opening float",
+    "cashIn": "Cash in",
+    "cashOut": "Cash out",
+    "salesCount": "Number of sales",
+    "returnsCount": "Number of returns",
+    "salesTotal": "Sales",
+    "returnsTotal": "Returns",
+    "salesTax": "VAT on sales",
+    "returnsTax": "VAT on returns",
+    "discounts": "Discounts",
+    "category": "Category",
+    "expectedCash": "Expected cash",
+    "countedCash": "Counted cash",
+    "cashVariance": "Cash difference",
+    "expectedCard": "Expected card",
+    "countedCard": "Counted card",
+    "note": "Note",
+    "xReport": "X report",
+    "zReport": "Z report",
+    "method": {
+      "CASH": "Cash",
+      "CARD": "Card"
+    },
+    "summary": "Shift {{number}} on {{register}} closed. Sales {{sales}}, returns {{returns}}, cash difference {{variance}}."
   }
 }
