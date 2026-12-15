@@ -260,14 +260,21 @@ describeIfDb("Point of sale — a whole shift against a real database", () => {
   });
 
   it("gives the till a catalogue with stock, holds a cart once, and keeps companies apart", async () => {
-    const all = await catalog.catalog(companyId, registerId);
+    const all = await catalog.catalog(cashier, registerId);
     expect(all.items.map((i) => i.code).sort()).toEqual(["DTS", "WTR"]);
     expect(all.stock.find((s) => s.itemId === dates)?.quantity).toBe("45.0000");
-    expect((await catalog.catalog(companyId, registerId, new Date(Date.now() + 60_000))).items).toHaveLength(0);
+    expect((await catalog.catalog(cashier, registerId, new Date(Date.now() + 60_000))).items).toHaveLength(0);
     const held = await catalog.hold({ registerId, label: "0500000000", cart: { lines: [] } }, cashier);
-    await expect(catalog.recall(newId(), held.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await catalog.recall(companyId, held.id);
-    await expect(catalog.recall(companyId, held.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(catalog.catalog(newId(), registerId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(catalog.recall({ ...cashier, companyId: newId() }, held.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await prisma.posRegister.update({ where: { id: registerId, companyId }, data: { cashierIds: [cashier.id] } });
+    const other = { id: newId(), companyId };
+    await expect(catalog.catalog(other, registerId)).rejects.toMatchObject({ code: "NOT_YOUR_REGISTER" });
+    await expect(catalog.heldCarts(other, registerId)).rejects.toMatchObject({ code: "NOT_YOUR_REGISTER" });
+    await expect(catalog.hold({ registerId, label: "Other", cart: {} }, other)).rejects.toMatchObject({ code: "NOT_YOUR_REGISTER" });
+    await expect(catalog.recall(other, held.id)).rejects.toMatchObject({ code: "NOT_YOUR_REGISTER" });
+    expect(await catalog.heldCarts(cashier, registerId)).toHaveLength(1);
+    await catalog.recall(cashier, held.id);
+    await expect(catalog.recall(cashier, held.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(catalog.catalog({ ...cashier, companyId: newId() }, registerId)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });

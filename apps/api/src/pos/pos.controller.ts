@@ -159,7 +159,7 @@ export class PosController {
   catalogFor(@CurrentUser() user: CurrentUserPayload, @Param("id") id: string, @Query("since") since?: string) {
     const from = since ? new Date(since) : undefined;
     if (from && Number.isNaN(from.getTime())) throw new BadRequestException("Invalid since");
-    return run(this.catalog.catalog(user.companyId, id, from));
+    return run(this.catalog.catalog(user, id, from));
   }
 
   @RequirePermission("pos", "sell")
@@ -317,7 +317,7 @@ export class PosController {
   @RequirePermission("pos", "sell")
   @Get("pos/held")
   held(@CurrentUser() user: CurrentUserPayload, @Query("registerId") registerId?: string) {
-    return this.catalog.heldCarts(user.companyId, registerId ?? "");
+    return run(this.catalog.heldCarts(user, registerId ?? ""));
   }
 
   @RequirePermission("pos", "sell")
@@ -329,7 +329,7 @@ export class PosController {
   @RequirePermission("pos", "sell")
   @Post("pos/held/:id/recall")
   recall(@CurrentUser() user: CurrentUserPayload, @Param("id") id: string) {
-    return run(this.catalog.recall(user.companyId, id));
+    return run(this.catalog.recall(user, id));
   }
 
   @RequirePermission("pos", "sell")

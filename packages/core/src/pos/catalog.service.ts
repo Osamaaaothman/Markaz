@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
-import type { IAuditLogger } from "../contracts.js";
+import type { IAuditLogger, TransactionClient } from "../contracts.js";
 import type { PartyService } from "../parties/party.service.js";
 import { PosError, type PosActor } from "./pos-errors.js";
 
@@ -33,10 +33,19 @@ export class PosCatalogService {
     private readonly audit: IAuditLogger,
   ) {}
 
-  async catalog(companyId: string, registerId: string, since?: Date): Promise<Catalog> {
-    const asOf = new Date();
-    const register = await this.prisma.posRegister.findFirst({ where: { id: registerId, companyId } });
+  private async assignedRegister(db: TransactionClient, actor: PosActor, registerId: string) {
+    const register = await db.posRegister.findFirst({ where: { id: registerId, companyId: actor.companyId, isActive: true } });
     if (!register) throw new PosError("NOT_FOUND", "Register not found");
+    if (register.cashierIds.length && !register.cashierIds.includes(actor.id)) {
+      throw new PosError("NOT_YOUR_REGISTER", "You are not assigned to this register");
+    }
+    return register;
+  }
+
+  async catalog(actor: PosActor, registerId: string, since?: Date): Promise<Catalog> {
+    const { companyId } = actor;
+    const asOf = new Date();
+    const register = await this.assignedRegister(this.prisma, actor, registerId);
     const touched = since
       ? (await this.prisma.item.findMany({ where: { companyId, updatedAt: { gte: since } }, select: { id: true } })).map((i) => i.id)
       : [];
@@ -168,13 +177,14 @@ export class PosCatalogService {
     return { id: created.id, name: input.name.trim(), nameAr: null, phone, existed: false };
   }
 
-  heldCarts(companyId: string, registerId: string) {
+  async heldCarts(actor: PosActor, registerId: string) {
+    const { companyId } = actor;
+    await this.assignedRegister(this.prisma, actor, registerId);
     return this.prisma.posHeldCart.findMany({ where: { companyId, registerId }, orderBy: { createdAt: "asc" } });
   }
 
   async hold(input: { readonly registerId: string; readonly label: string; readonly cart: object }, actor: PosActor): Promise<{ id: string }> {
-    if (!(await this.prisma.posRegister.findFirst({ where: { id: input.registerId, companyId: actor.companyId } })))
-      throw new PosError("NOT_FOUND", "Register not found");
+    await this.assignedRegister(this.prisma, actor, input.registerId);
     const id = newId();
     await this.prisma.posHeldCart.create({
       data: { id, companyId: actor.companyId, registerId: input.registerId, label: input.label.trim() || "—", cart: input.cart, createdBy: actor.id },
@@ -183,10 +193,15 @@ export class PosCatalogService {
   }
 
   // Taking a held cart removes it, so two tills cannot both sell it.
-  async recall(companyId: string, id: string) {
-    const row = await this.prisma.posHeldCart.findFirst({ where: { id, companyId } });
-    if (!row || (await this.prisma.posHeldCart.deleteMany({ where: { id, companyId } })).count === 0)
-      throw new PosError("NOT_FOUND", "That held order is gone");
-    return row;
+  async recall(actor: PosActor, id: string) {
+    const { companyId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.posHeldCart.findFirst({ where: { id, companyId } });
+      if (!row) throw new PosError("NOT_FOUND", "That held order is gone");
+      await this.assignedRegister(tx, actor, row.registerId);
+      if ((await tx.posHeldCart.deleteMany({ where: { id, companyId, registerId: row.registerId } })).count === 0)
+        throw new PosError("NOT_FOUND", "That held order is gone");
+      return row;
+    });
   }
 }
