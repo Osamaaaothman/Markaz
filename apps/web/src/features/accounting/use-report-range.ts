@@ -9,7 +9,7 @@ export function calendarDate(value: string | null): Date | null {
 }
 
 export function useReportRange() {
-  const { state } = useLocation();
+  const state: unknown = useLocation().state;
   const [params, setParams] = useSearchParams();
   const range = { from: calendarDate(params.get("from")), to: calendarDate(params.get("to")) };
   function update(key: "account" | "from" | "to", value: string | Date | null) {

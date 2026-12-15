@@ -1,3 +1,4 @@
+import { cameFrom } from "../../shared/lib/document-path";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -140,7 +141,7 @@ export function JournalEntriesPage(): React.JSX.Element {
 
       {formVisible ? <JournalEntryForm visible={formVisible} onHide={closeForm} onCreated={(info, entryId) => setCreated({ ...info, onOpen: () => setSelectedEntryId(entryId) })} /> : null}
       <CreatedDialog info={created} onHide={() => setCreated(null)} />
-      <JournalEntryDetailDialog entryId={selectedEntryId} onHide={() => origin.state?.fromLedger || origin.state?.fromSearch ? void back(-1) : setSelectedEntryId(null)} />
+      <JournalEntryDetailDialog entryId={selectedEntryId} onHide={() => cameFrom(origin.state, "fromLedger") || cameFrom(origin.state, "fromSearch") ? void back(-1) : setSelectedEntryId(null)} />
     </div>
   );
 }

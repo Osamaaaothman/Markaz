@@ -47,3 +47,8 @@ export function recordPath({ kind, id, partyKind }: SearchRecord): string | null
   if (kind === "account") return "/accounting/account-statement?account=" + encodeURIComponent(id);
   return documentPath(kind, id);
 }
+
+// Router history state may also come from a different page or a restored browser session.
+export function cameFrom(state: unknown, key: "fromReport" | "fromSearch" | "fromLedger"): boolean {
+  return typeof state === "object" && state !== null && Object.hasOwn(state, key) && Reflect.get(state, key) === true;
+}
