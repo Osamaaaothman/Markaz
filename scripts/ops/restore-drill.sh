@@ -15,13 +15,17 @@ while read -r name expected; do
   [ "$actual" = "$expected" ] || fail "$name is not the key this backup was made with"
 done < "$BACKUP_PATH/key-fingerprints.txt"
 
+if [ -f "$BACKUP_PATH/attachments.tar.enc" ]; then
+  : "${SCRATCH_ATTACHMENTS_DIR:?this backup holds attachments}"
+  mkdir -p "$SCRATCH_ATTACHMENTS_DIR"
+  [ -z "$(ls -A "$SCRATCH_ATTACHMENTS_DIR")" ] || fail "scratch attachment directory must be empty"
+fi
+
 tables="$(psql "$SCRATCH_DATABASE_URL" -v ON_ERROR_STOP=1 -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
 [ "$tables" = "0" ] || fail "the scratch database is not empty; refusing to restore over it"
 open_() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$BACKUP_PASSPHRASE_FILE" -in "$1"; }
 open_ "$BACKUP_PATH/database.dump.enc" | pg_restore --exit-on-error --no-owner -d "$SCRATCH_DATABASE_URL"
 if [ -f "$BACKUP_PATH/attachments.tar.enc" ]; then
-  : "${SCRATCH_ATTACHMENTS_DIR:?this backup holds attachments}"
-  mkdir -p "$SCRATCH_ATTACHMENTS_DIR"
   open_ "$BACKUP_PATH/attachments.tar.enc" | tar -C "$SCRATCH_ATTACHMENTS_DIR" -xf -
 fi
 

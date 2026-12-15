@@ -400,7 +400,7 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
             value={t(`sales.invoices.types.${invoice.documentType}`)}
             severity={documentTypeSeverity(invoice.documentType)}
           />
-          {invoice.voidedAt ? null : <InvoiceEmailButton invoiceId={invoice.id} canSend={can("sales_invoice:create")} />}
+          {invoice.voidedAt ? null : <InvoiceEmailButton number={invoice.number} invoiceId={invoice.id} canSend={can("sales_invoice:create")} />}
           <AttachmentsButton
             ownerType="SALES_INVOICE"
             ownerId={invoice.id}

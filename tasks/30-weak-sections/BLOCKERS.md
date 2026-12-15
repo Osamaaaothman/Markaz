@@ -2,7 +2,7 @@
 
 ## WEAK-3 ZATCA simulation
 What: Fatoora Simulation account and OTP; D-VOID-2; one EGS unit per branch or per device.
-Why: onboarding and clearance cannot be exercised or archived without them. The B2C reporting deadline must be verified in official documentation first.
+Why: onboarding and clearance cannot be exercised or archived without them. The official guideline confirms 24 hours from issuance for simplified invoices and related notes. See the December 15 integration notes.
 How: Fatoora portal (Simulation) > onboard new solution > generate OTP, enter it on the ZATCA settings page.
 Blocking: yes.
 

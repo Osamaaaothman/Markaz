@@ -8,7 +8,9 @@ const require = createRequire(resolve("packages/core/package.json"));
 const { PrismaClient } = require("@erp/db");
 const core = await import("../../packages/core/dist/index.js");
 
-const prisma = new PrismaClient();
+const url = new URL(process.env.DATABASE_URL);
+url.searchParams.set("options", "-c default_transaction_read_only=on");
+const prisma = new PrismaClient({ datasourceUrl: url.href });
 const company = "perfco";
 const from = new Date("2026-01-01");
 const to = new Date("2026-12-31");
