@@ -24,7 +24,9 @@ import { PosSessionService } from "./session.service.js";
 const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
 
 describeIfDb("Point of sale — a whole shift against a real database", () => {
-  const prisma = new PrismaClient();
+  // Inventory setup uses the client default. Give local Docker the same budget as the integration hooks.
+  // Checkout and refund keep their explicit production transaction limits.
+  const prisma = new PrismaClient({ transactionOptions: { maxWait: 10_000, timeout: 60_000 } });
   const audit = new PrismaAuditLogger(prisma);
   const engine = new PrismaAccountingEngine(prisma, new PrismaNumberingService());
   const trialBalance = new TrialBalanceService(prisma);
