@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@erp/db";
-import { PrismaAuditLogger } from "@erp/core";
+import { ChartOfAccountsService, PartyService, PrismaAuditLogger } from "@erp/core";
 import { newId, SystemClock } from "@erp/shared";
 import { createAddonPlatform } from "./addon-platform.js";
 
@@ -155,28 +155,18 @@ dbTest("sandbox invoice links", () => {
         endDate: new Date("2026-12-31"),
       },
     });
-    const debitAccount = await prisma.account.create({
-      data: {
-        id: newId(),
-        companyId: forCompanyId,
-        ref: `ACC-D-${unique}`,
-        code: `1-${unique}`,
-        name: "Test Receivable",
-        type: "ASSET",
-        normalBalance: "DEBIT",
-      },
-    });
-    const creditAccount = await prisma.account.create({
-      data: {
-        id: newId(),
-        companyId: forCompanyId,
-        ref: `ACC-C-${unique}`,
-        code: `4-${unique}`,
-        name: "Test Revenue",
-        type: "REVENUE",
-        normalBalance: "CREDIT",
-      },
-    });
+    const creator = { companyId: forCompanyId, id: newId() };
+    const chart = new ChartOfAccountsService(prisma, audit);
+    const debitAccount = await chart.create(
+      { code: "1100", name: "Test Receivable", type: "ASSET", isPostable: true },
+      creator,
+      newId(),
+    );
+    const creditAccount = await chart.create(
+      { code: "4100", name: "Test Revenue", type: "REVENUE", isPostable: true },
+      creator,
+      newId(),
+    );
     const journalEntry = await prisma.journalEntry.create({
       data: {
         id: newId(),
@@ -212,15 +202,11 @@ dbTest("sandbox invoice links", () => {
         },
       },
     });
-    const customer = await prisma.party.create({
-      data: {
-        id: newId(),
-        companyId: forCompanyId,
-        ref: `PRT-${unique}`,
-        name: "Test Customer",
-        kind: "COMPANY",
-      },
-    });
+    const customer = await new PartyService(prisma, audit).create(
+      { name: "Test Customer", kind: "CUSTOMER" },
+      creator,
+      newId(),
+    );
     const invoice = await prisma.salesInvoice.create({
       data: {
         id: newId(),

@@ -2,12 +2,14 @@ import { Prisma, PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
+import { ChartOfAccountsService, type AccountType } from "../accounting/chart-of-accounts.service.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
 import { TrialBalanceService } from "../accounting/trial-balance.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { GoodsReceiptService } from "../inventory/goods-receipt.service.js";
 import { ItemService } from "../inventory/item.service.js";
 import { WarehouseService } from "../inventory/warehouse.service.js";
+import { PartyService } from "../parties/party.service.js";
 import { TaxCodeService } from "../purchasing/tax-code.service.js";
 import { PaymentService } from "../payments/payment.service.js";
 import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
@@ -87,12 +89,9 @@ describeIfDb("Point of sale — a whole shift against a real database", () => {
     await prisma.fiscalPeriod.create({
       data: { id: newId(), companyId, fiscalYearId: fiscalYear.id, periodNumber: 1, startDate: new Date(Date.UTC(year, 0, 1)), endDate: new Date(Date.UTC(year, 11, 31)) },
     });
-    const make = async (code: string, type: string, parentId?: string, isPostable = true): Promise<string> =>
-      (
-        await prisma.account.create({
-          data: { id: newId(), ref: `T-${code}-${companyId}`, companyId, code, name: code, type, normalBalance: type === "ASSET" || type === "EXPENSE" ? "DEBIT" : "CREDIT", parentId: parentId ?? null, isPostable },
-        })
-      ).id;
+    const chart = new ChartOfAccountsService(prisma, audit);
+    const make = async (code: string, type: AccountType, parentId?: string, isPostable = true): Promise<string> =>
+      (await chart.create({ code, name: code, type, isPostable, ...(parentId ? { parentId } : {}) }, manager, cid())).id;
     const cashParent = await make("1000", "ASSET", undefined, false);
     const bankParent = await make("1100", "ASSET", undefined, false);
     acc = {
@@ -124,8 +123,9 @@ describeIfDb("Point of sale — a whole shift against a real database", () => {
     dates = (await items.create({ code: "DTS", name: "Dates", unit: "KG" }, actor, cid())).id;
     await setup.saveItemProfile(water, { price: "11.50", priceIncludesTax: true, taxCodeId: vat15, barcodes: ["6281000000001"] }, actor, cid());
     await setup.saveItemProfile(dates, { price: "10", priceIncludesTax: true, taxCodeId: vat15, category: "food", barcodes: [] }, actor, cid());
+    const parties = new PartyService(prisma, audit);
     const customer = async (name: string): Promise<string> =>
-      (await prisma.party.create({ data: { id: newId(), ref: `T-${name}-${companyId}`, companyId, name, kind: "CUSTOMER" } })).id;
+      (await parties.create({ name, kind: "CUSTOMER" }, actor, cid())).id;
     walkIn = await customer("Cash customer");
     regular = await customer("Regular");
     await new GoodsReceiptService(prisma, engine, mappings, audit).create(

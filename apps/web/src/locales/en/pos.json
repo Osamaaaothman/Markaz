@@ -193,7 +193,7 @@
     "receiptWidth": "Receipt width",
     "receiptHeader": "Receipt header",
     "receiptFooter": "Receipt footer",
-    "blindClose": "Blind close",
+    "blindClose": "Hide the expected balance when closing the shift",
     "isActive": "Active",
     "price": "Selling price",
     "priceIncludesTax": "Price includes VAT",
@@ -211,7 +211,7 @@
     "startTime": "From time (HH:MM)",
     "endTime": "To time (HH:MM)",
     "weekdays": "Weekdays (0=Sunday … 6)",
-    "cashierIds": "Cashiers (none selected = everyone)"
+    "cashierIds": "Cashiers (leave blank to allow everyone)"
   },
   "offer": {
     "PERCENT": "Percent off",
@@ -245,7 +245,7 @@
     "cashVariance": "Cash difference"
   },
   "errors": {
-    "UNKNOWN": "Something went wrong. Nothing was recorded twice; try again.",
+    "UNKNOWN": "We couldn’t confirm the result. Check the last transaction before trying again.",
     "OFFLINE": "No connection to the server.",
     "NOT_FOUND": "Not found.",
     "REGISTER_INVALID": "The register's details are incomplete or wrong.",

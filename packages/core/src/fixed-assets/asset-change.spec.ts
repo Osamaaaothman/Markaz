@@ -9,6 +9,7 @@ import { PrismaNumberingService } from "../accounting/numbering.service.js";
 import { TrialBalanceService } from "../accounting/trial-balance.service.js";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
+import { PartyService } from "../parties/party.service.js";
 import { AssetCategoryService } from "./asset-category.service.js";
 import { FixedAssetChangeService } from "./asset-change.service.js";
 import { DepreciationRunService } from "./depreciation-run.service.js";
@@ -169,7 +170,7 @@ describeIfDb("Changes to an asset in service — real database", () => {
     await mappings.set("ACCOUNTS_RECEIVABLE", await make("1100", "ASSET"), t.actor, newId());
     await mappings.set("VAT_OUTPUT", await make("2100", "LIABILITY"), t.actor, newId());
     const codes = await new TaxCodeService(prisma, audit).addSaudiDefaults(t.actor, newId());
-    const buyer = await prisma.party.create({ data: { id: newId(), ref: newId(), companyId: t.companyId, name: "Test buyer", kind: "COMPANY" } });
+    const buyer = await new PartyService(prisma, audit).create({ name: "Test buyer", kind: "COMPANY" }, t.actor, newId());
     const invoices = new SalesInvoiceService(prisma, engine, mappings, audit, undefined, async () => {}, {
       beforeCreditNote: () => Promise.reject(new Error("Unexpected credit note")),
       afterVoid: (tx, id, actor, correlationId) => disposals.reverseSale(tx, id, actor, correlationId),
