@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { IAuditLogger, TransactionClient } from "../contracts.js";
-import { syncControlAccounts } from "./control-accounts.js";
+import { lockControlConfiguration, overlapsAssetMapping, syncControlAccounts } from "./control-accounts.js";
 import { allocateRef } from "../reference.js";
 
 export interface AccountPartyRef {
@@ -426,8 +426,9 @@ export class ChartOfAccountsService {
     }
 
     const after = await this.prisma.$transaction(async (tx) => {
+      await lockControlConfiguration(tx, actor.companyId);
       await tx.account.update({
-        where: { id },
+        where: { id, companyId: actor.companyId },
         data: {
           parentId: newParentId,
           // Only a top-level account has a colour; under a parent it takes the branch colour.
@@ -436,6 +437,20 @@ export class ChartOfAccountsService {
           version: { increment: 1 },
         },
       });
+      if (newParentId !== null) {
+        // Moving a folder also moves any controlled leaves below it. Check their new ancestry before resync.
+        const assets = await tx.$queryRaw<{ id: string }[]>`
+          WITH RECURSIVE moved AS (
+            SELECT id, control_source FROM accounts WHERE company_id = ${actor.companyId} AND id = ${id}
+            UNION
+            SELECT a.id, a.control_source FROM accounts a JOIN moved m ON a.parent_id = m.id
+              WHERE a.company_id = ${actor.companyId}
+          )
+          SELECT id FROM moved WHERE control_source = 'FIXED_ASSETS'`;
+        if (assets.length && await overlapsAssetMapping(tx, actor.companyId, { accountIds: assets.map((row) => row.id) })) {
+          throw new ChartOfAccountsError("ACCOUNT_MAPPED", "A fixed asset account cannot be moved under a mapped group");
+        }
+      }
       await syncControlAccounts(tx, actor.companyId);
       return tx.account.findUniqueOrThrow({ where: { id }, select: CHART_ENTRY_SELECT });
     });

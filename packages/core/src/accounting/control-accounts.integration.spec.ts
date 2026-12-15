@@ -139,6 +139,11 @@ describeIfDb("Control accounts — real database", () => {
     await expect(mappings.set("CUSTOMER_LEDGER_PARENT", folder, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
     await expect(mappings.set("POS_CASH_OVER_SHORT", stock, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
     await expect(prisma.$transaction((tx) => mappings.createInTx(tx, "FIXED_ASSET_SALE_CLEARING", cost.id, actor))).rejects.toMatchObject({ code: "ACCOUNT_WRONG_TYPE" });
+    const till = await account("1539", "ASSET", false);
+    await mappings.set("CASH_ACCOUNTS_PARENT", till, actor, newId());
+    await expect(chart.move(folder, till, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_MAPPED" });
+    await expect(chart.move(cost.id, till, actor, newId())).rejects.toMatchObject({ code: "ACCOUNT_MAPPED" });
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: cost.id } })).parentId).toBe(folder);
     expect(await mappings.resolve(prisma, companyId, "INVENTORY")).toBe(stock);
     expect(await source(stock)).toBe("INVENTORY");
     expect(await source(cost.id)).toBe("FIXED_ASSETS");
