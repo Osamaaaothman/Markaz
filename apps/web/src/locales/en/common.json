@@ -3491,12 +3491,22 @@
       "entry": "Journal entry",
       "reversalEntry": "Reversal entry"
     },
+    "print": {
+      "tag": "Print asset label",
+      "handover": "Custody handover",
+      "released": "Released by",
+      "received": "Received by"
+    },
     "reports": {
+      "horizon": "{{count}} months",
+      "forecastNote": "From next month, excluding past due amounts. Paused or production-based assets excluded from the projection: {{count}}.",
+      "noForecast": "No depreciation is scheduled for this period.",
       "title": "Fixed asset reports",
       "subtitle": "The register at any date, movement over a period, and a check that the register agrees with the ledger.",
       "tabs": {
         "register": "Register",
         "movement": "Movement",
+        "forecast": "Depreciation forecast",
         "reconciliation": "Ledger check"
       },
       "asOf": "As of",
@@ -3599,6 +3609,8 @@
         "EXPENSE_ACCOUNTS": "No depreciation expense account",
         "CATEGORY": "No depreciable asset category",
         "FIXED_ASSET_DISPOSAL_LOSS": "No account for losses on disposal",
+        "FIXED_ASSET_SALE_CLEARING": "Sale clearing account is missing",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Impairment loss account is missing",
         "FIXED_ASSET_DISPOSAL_GAIN": "No account for gains on disposal",
         "OPENING_BALANCE_EQUITY": "No opening balance equity account"
       },
@@ -3613,6 +3625,9 @@
       "apply": "Create what is missing",
       "registerDisabled": "Create an asset category first.",
       "openingDisabled": "An asset category and an opening balance equity account are needed first.",
+      "progress": "{{count}} of {{total}} complete",
+      "loadFailed": "Could not check asset accounts.",
+      "sellDisabled": "Map the sale clearing, gain and loss accounts first.",
       "disposeDisabled": "Map the account for losses on disposal first."
     },
     "automation": {

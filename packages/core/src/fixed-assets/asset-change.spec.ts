@@ -1,3 +1,6 @@
+import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
+import { TaxCodeService } from "../purchasing/tax-code.service.js";
+import { FixedAssetSaleService } from "./asset-sale.service.js";
 import { Prisma, PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
@@ -103,7 +106,10 @@ describeIfDb("Changes to an asset in service — real database", () => {
     const input = { effectiveDate: d(2026, 2, 1), amount: "3000", sourceAccountId: t.bank };
     await fails(changes.addCost(t.id, input, t.actor, newId(), newId()), "NOT_DEPRECIATED_TO_DATE");
     const january = await run(t, 1);
-    await changes.addCost(t.id, input, t.actor, newId(), newId());
+    const key = newId();
+    await changes.addCost(t.id, input, t.actor, newId(), key);
+    await changes.addCost(t.id, input, t.actor, newId(), key);
+    expect((await runs.get(january.id, t.companyId))?.canReverse).toBe(false);
     expect((await get(t)).acquisitionCost).toBe("15000.0000");
     await fails(runs.reverse(january.id, "no", t.actor, newId(), newId()), "RUN_HAS_ASSET_CHANGE");
     await run(t, 12);
@@ -160,16 +166,39 @@ describeIfDb("Changes to an asset in service — real database", () => {
     const clearing = await make("1180", "ASSET");
     await mappings.set("FIXED_ASSET_SALE_CLEARING", clearing, t.actor, newId());
     await mappings.set("FIXED_ASSET_DISPOSAL_GAIN", await make("4900", "REVENUE"), t.actor, newId());
-    const invoiceId = newId();
-    await prisma.$transaction((tx) => disposals.recordSale(tx, { assetId: t.id, saleDate: d(2026, 3, 31), proceeds: dec(11000), clearingAccountId: clearing, salesInvoiceId: invoiceId, reason: "sold" }, t.actor, newId()));
+    await mappings.set("ACCOUNTS_RECEIVABLE", await make("1100", "ASSET"), t.actor, newId());
+    await mappings.set("VAT_OUTPUT", await make("2100", "LIABILITY"), t.actor, newId());
+    const codes = await new TaxCodeService(prisma, audit).addSaudiDefaults(t.actor, newId());
+    const buyer = await prisma.party.create({ data: { id: newId(), ref: newId(), companyId: t.companyId, name: "Test buyer", kind: "COMPANY" } });
+    const invoices = new SalesInvoiceService(prisma, engine, mappings, audit, undefined, async () => {}, {
+      beforeCreditNote: async () => { throw new Error("Unexpected return"); },
+      afterVoid: (tx, id, actor, correlationId) => disposals.reverseSale(tx, id, actor, correlationId),
+    });
+    const sales = new FixedAssetSaleService(prisma, invoices, disposals, mappings);
+    const { id: invoiceId } = await sales.sell(t.id, {
+      saleDate: d(2026, 3, 31), customerId: buyer.id, price: "11000", taxCodeId: codes.find((c) => c.code === "VAT15")!.id,
+    }, t.actor, newId(), newId());
     const sold = await get(t);
     expect(sold.status).toBe("DISPOSED");
     // 90 days of 365 on 12,000 were taken first; the rest of the price over book value is the gain.
     expect(sold.disposal!.gainLoss).toBe("1958.9000");
     await agree(t);
-    await prisma.$transaction((tx) => disposals.reverseSale(tx, invoiceId, t.actor, newId()));
+    await invoices.voidRejectedInvoice({ invoiceId, reason: "Test rejection" }, t.actor, newId());
     const restored = await get(t);
     expect([restored.status, restored.accumulatedDepreciation, restored.depreciatedThrough, restored.disposal]).toEqual(["ACTIVE", "0.0000", null, null]);
+    await agree(t);
+  });
+
+  it("splits only remaining production capacity and preserves prior usage on the original asset", async () => {
+    const t = await company({ quantity: 2, depreciationMethod: "UNITS_OF_PRODUCTION", expectedUnits: "100" });
+    await changes.recordUsage(t.id, d(2026, 1, 15), "20", t.actor, newId());
+    const split = () => changes.split(t.id, { effectiveDate: d(2026, 2, 1), quantity: 1 }, t.actor, newId());
+    await fails(split(), "NOT_DEPRECIATED_TO_DATE");
+    await run(t, 1);
+    const { newAssetId } = await split();
+    for (const id of [t.id, newAssetId]) await changes.recordUsage(id, d(2026, 2, 10), "20", t.actor, newId());
+    await run(t, 2);
+    for (const id of [t.id, newAssetId]) expect((await get(t, id)).netBookValue).toBe("2400.0000");
     await agree(t);
   });
 

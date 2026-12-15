@@ -4,7 +4,7 @@ import type { IAccountingEngine, IAuditLogger, JournalLineInput, TransactionClie
 import { findOpenFiscalPeriod } from "../accounting/fiscal-period.util.js";
 import type { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { addDays, addMonths, daysInclusive, depreciationWindow } from "./depreciation.js";
-import { FixedAssetError, ZERO, allocateAssetNumber, day, lockAssets, minorUnitDigits, money, profileOf, rethrowProfileError, type FixedAssetActor } from "./fixed-asset-common.js";
+import { FixedAssetError, ZERO, isAssetControl, priorAssetPosting, allocateAssetNumber, capitalizationDateOf, day, lockAssets, minorUnitDigits, money, profileOf, rethrowProfileError, type FixedAssetActor } from "./fixed-asset-common.js";
 
 // Everything that changes an asset after it is in the ledger. One rule for all of them: a change takes effect on the first
 // day of a month, after everything before it has been depreciated, and only affects what comes after. Posted entries are
@@ -64,7 +64,7 @@ export class FixedAssetChangeService {
     await this.change(id, input.effectiveDate, actor, correlationId, "fixed_asset.cost_added", async (tx, asset) => {
       const category = asset.category;
       const source = await tx.account.findFirst({ where: { id: input.sourceAccountId, companyId: actor.companyId, isPostable: true, isActive: true } });
-      if (!source || [category.assetAccountId, category.accumulatedDepreciationAccountId, category.depreciationExpenseAccountId].includes(source.id)) {
+      if (!source || await isAssetControl(tx, actor.companyId, source.id) || [category.assetAccountId, category.accumulatedDepreciationAccountId, category.depreciationExpenseAccountId].includes(source.id)) {
         throw new FixedAssetError("SOURCE_ACCOUNT_INVALID", "Choose an active postable account other than this category's own accounts");
       }
       const label = `Capital addition to ${asset.number} -- ${asset.name}`;
@@ -75,7 +75,7 @@ export class FixedAssetChangeService {
       await this.rebase(tx, asset, input.effectiveDate, actor, { acquisitionCost: asset.acquisitionCost.plus(amount), ...this.newEnd(input.effectiveDate, input.remainingLifeMonths) });
       await this.event(tx, asset, "ADDITION", input.effectiveDate, actor, { costDelta: amount, journalEntryId, note: input.note });
       return { amount: money(amount), journalEntryId };
-    });
+    }, { idempotencyKey });
   }
 
   async changeEstimate(id: string, input: EstimateChangeInput, actor: FixedAssetActor, correlationId: string): Promise<void> {
@@ -111,7 +111,7 @@ export class FixedAssetChangeService {
       await this.rebase(tx, { ...asset, accumulatedDepreciation: accumulated }, input.effectiveDate, actor, { accumulatedDepreciation: accumulated });
       await this.event(tx, asset, "IMPAIRMENT", input.effectiveDate, actor, { accumulatedDelta: amount, journalEntryId, note: input.note });
       return { amount: money(amount), journalEntryId };
-    });
+    }, { idempotencyKey });
   }
 
   async pause(id: string, input: PauseInput, actor: FixedAssetActor, correlationId: string): Promise<void> {
@@ -158,7 +158,19 @@ export class FixedAssetChangeService {
       const accumulated = share(asset.accumulatedDepreciation);
       const residual = share(asset.residualValue);
       const window = asset.category.isDepreciable ? await this.window(tx, asset) : null;
-      const expected = asset.expectedUnits ? share(asset.expectedUnits) : null;
+      if (!cost.gt(0) || cost.lt(accumulated.plus(residual)) ||
+          asset.acquisitionCost.minus(cost).lt(asset.accumulatedDepreciation.minus(accumulated).plus(asset.residualValue.minus(residual)))) {
+        throw new FixedAssetError("SPLIT_QUANTITY_INVALID", "The rounded allocation leaves an invalid carrying value");
+      }
+      if (asset.usage.some((u) => u.usageDate >= input.effectiveDate)) {
+        throw new FixedAssetError("DISPOSAL_BEFORE_DEPRECIATED", "Usage is already recorded on or after the split");
+      }
+      // Past usage stays on the parent. Allocate only the unused capacity.
+      const used = asset.usage.reduce((total, row) => total.plus(row.units), ZERO);
+      const expected = asset.expectedUnits
+        ? asset.expectedUnits.minus(used).times(input.quantity).div(asset.quantity).toDecimalPlaces(4, Prisma.Decimal.ROUND_DOWN)
+        : null;
+      if (expected && !expected.gt(0)) throw new FixedAssetError("SPLIT_QUANTITY_INVALID", "No production capacity remains to allocate");
       const newId_ = newId();
       const number = await allocateAssetNumber(tx, actor.companyId, asset.categoryId, asset.category.numberPrefix);
       const basis = addDays(input.effectiveDate, -1);
@@ -225,6 +237,9 @@ export class FixedAssetChangeService {
       await lockAssets(tx, actor.companyId, [id]);
       const asset = await tx.fixedAsset.findFirst({ where: { id, companyId: actor.companyId } });
       if (!asset) throw new FixedAssetError("ASSET_NOT_FOUND", "Asset not found");
+      if (asset.status !== "ACTIVE") throw new FixedAssetError("ASSET_NOT_IN_SERVICE", "Usage requires an active asset");
+      if (asset.pausedFrom) throw new FixedAssetError("ASSET_PAUSED", "Resume the asset first");
+      if (usageDate < asset.inServiceDate || usageDate < capitalizationDateOf(asset)) throw new FixedAssetError("DISPOSAL_BEFORE_ACQUISITION", "Usage predates service");
       if (asset.depreciationMethod !== "UNITS_OF_PRODUCTION") throw new FixedAssetError("NOT_UNITS_METHOD", "This asset is not depreciated by units");
       if (asset.depreciatedThrough && usageDate <= asset.depreciatedThrough) {
         throw new FixedAssetError("DISPOSAL_BEFORE_DEPRECIATED", "Usage cannot be recorded in a month already depreciated");
@@ -253,7 +268,7 @@ export class FixedAssetChangeService {
     correlationId: string,
     action: string,
     work: (tx: TransactionClient, asset: Asset) => Promise<Record<string, unknown>>,
-    options: { readonly paused?: boolean; readonly allowFully?: boolean } = {},
+    options: { readonly idempotencyKey?: string; readonly paused?: boolean; readonly allowFully?: boolean } = {},
   ): Promise<void> {
     const after = await this.prisma.$transaction(
       async (tx) => {
@@ -262,6 +277,16 @@ export class FixedAssetChangeService {
         await lockAssets(tx, actor.companyId, [id]);
         const asset = await tx.fixedAsset.findFirst({ where: { id, companyId: actor.companyId }, include: { category: true, usage: true } });
         if (!asset) throw new FixedAssetError("ASSET_NOT_FOUND", "Asset not found");
+        if (options.idempotencyKey) {
+          const prior = await priorAssetPosting(tx, actor.companyId, options.idempotencyKey);
+          if (prior) {
+            const expected = action === "fixed_asset.cost_added" ? "fixed_asset_addition" : "fixed_asset_impairment";
+            if (prior.sourceDocumentType !== expected || prior.sourceDocumentId !== id)
+              throw new FixedAssetError("NOTHING_CHANGED", "Posting key already used by a different document");
+            return null;
+          }
+        }
+        if (effectiveDate < capitalizationDateOf(asset)) throw new FixedAssetError("DISPOSAL_BEFORE_ACQUISITION", "Change predates registration");
         const inService = asset.status === "ACTIVE" || asset.status === "FULLY_DEPRECIATED";
         if (!inService) throw new FixedAssetError("ASSET_NOT_IN_SERVICE", "Only an asset in the ledger and not disposed of can be changed");
         if (options.paused && !asset.pausedFrom) throw new FixedAssetError("ASSET_NOT_PAUSED", "The asset is not paused");
@@ -272,6 +297,9 @@ export class FixedAssetChangeService {
           throw new FixedAssetError("DISPOSAL_BEFORE_DEPRECIATED", "Depreciation has already been posted past this date");
         }
         // Whatever fell before the effective date must already be in the books under the old terms.
+        if (asset.depreciationMethod === "UNITS_OF_PRODUCTION" && asset.usage.some((u) =>
+          u.usageDate < effectiveDate && (!asset.depreciatedThrough || u.usageDate > asset.depreciatedThrough)
+        )) throw new FixedAssetError("NOT_DEPRECIATED_TO_DATE", "Post all prior usage before changing the depreciation basis");
         const waits = asset.category.isDepreciable && asset.status === "ACTIVE" && !asset.pausedFrom && asset.depreciationMethod !== "UNITS_OF_PRODUCTION";
         if (waits && asset.inServiceDate <= before && (!asset.depreciatedThrough || asset.depreciatedThrough < before)) {
           throw new FixedAssetError("NOT_DEPRECIATED_TO_DATE", "Post depreciation up to the month before the effective date first");
@@ -282,6 +310,7 @@ export class FixedAssetChangeService {
       },
       { timeout: 60_000 },
     );
+    if (!after) return;
     await this.audit.log({ actorId: actor.id, action, entityType: "FixedAsset", entityId: id, after: { ...after, effectiveDate: day(effectiveDate) }, correlationId });
   }
 

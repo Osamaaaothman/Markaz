@@ -5,7 +5,7 @@ import { findOpenFiscalPeriod, fiscalYearKeyFor } from "../accounting/fiscal-per
 import type { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { allocateDocumentNumber } from "../reference.js";
 import { sliceThrough } from "./depreciation.js";
-import { FixedAssetError, ZERO, capitalizationDateOf, day, lockAssets, minorUnitDigits, money, profileOf, rethrowProfileError, type FixedAssetActor } from "./fixed-asset-common.js";
+import { FixedAssetError, ZERO, priorAssetPosting, capitalizationDateOf, day, lockAssets, minorUnitDigits, money, profileOf, rethrowProfileError, type FixedAssetActor } from "./fixed-asset-common.js";
 
 export type DisposalType = "SCRAP" | "LOSS" | "WRITE_OFF";
 
@@ -107,12 +107,20 @@ export class FixedAssetDisposalService {
         // Same lock as the monthly run, so a disposal and a run never interleave.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
         await lockAssets(tx, actor.companyId, [assetId]);
+        const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+        if (prior) {
+          const previous = await tx.fixedAssetDisposal.findFirst({
+            where: { companyId: actor.companyId, assetId, journalEntryId: prior.id, disposalType: input.disposalType },
+          });
+          if (!previous) throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+          return { id: previous.id, number: previous.number, assetId, journalEntryId: prior.id, gainLoss: money(previous.gainLoss), replay: true };
+        }
         const plan = await this.plan(tx, actor.companyId, assetId, input.disposalDate, true);
         return this.post(tx, plan, disposalId, input, actor, correlationId, idempotencyKey, ZERO, null);
       },
       { timeout: 60_000 },
     );
-    await this.audit.log({ actorId: actor.id, action: "fixed_asset.disposed", entityType: "FixedAsset", entityId: assetId, after: { ...result, disposalType: input.disposalType, disposalDate: day(input.disposalDate), reason: input.reason }, correlationId });
+    if (!("replay" in result)) await this.audit.log({ actorId: actor.id, action: "fixed_asset.disposed", entityType: "FixedAsset", entityId: assetId, after: { ...result, disposalType: input.disposalType, disposalDate: day(input.disposalDate), reason: input.reason }, correlationId });
     return { id: result.id, number: result.number, assetId: result.assetId, journalEntryId: result.journalEntryId, gainLoss: result.gainLoss };
   }
 
@@ -132,7 +140,7 @@ export class FixedAssetDisposalService {
     await lockAssets(tx, actor.companyId, [disposal.assetId]);
     const period = await findOpenFiscalPeriod(tx, actor.companyId, disposal.disposalDate);
     if (!period) throw new FixedAssetError("SALE_REVERSAL_BLOCKED", "The month of the asset sale is closed");
-    const original = await tx.journalEntryLine.findMany({ where: { journalEntryId: disposal.journalEntryId }, orderBy: { lineNumber: "asc" } });
+    const original = await tx.journalEntryLine.findMany({ where: { journalEntryId: disposal.journalEntryId, journalEntry: { companyId: actor.companyId } }, orderBy: { lineNumber: "asc" } });
     const posting = await this.engine.postEntry(
       {
         companyId: actor.companyId,
@@ -160,6 +168,7 @@ export class FixedAssetDisposalService {
       where: { id: disposal.assetId },
       data: {
         status: disposal.previousStatus,
+        updatedBy: actor.id,
         accumulatedDepreciation: disposal.accumulatedAtDisposal.minus(disposal.finalDepreciationAmount),
         depreciatedThrough: disposal.previousDepreciatedThrough,
         version: { increment: 1 },
@@ -243,6 +252,10 @@ export class FixedAssetDisposalService {
     if (asset.depreciatedThrough && asset.depreciatedThrough > disposalDate) {
       throw new FixedAssetError("DISPOSAL_BEFORE_DEPRECIATED", "Depreciation has already been posted past this date; reverse that run first or choose a later date");
     }
+    const later = await db.fixedAssetEvent.findFirst({ where: { companyId, assetId, effectiveDate: { gt: disposalDate } }, select: { id: true } });
+    if (later || asset.usage.some((row) => row.usageDate > disposalDate)) {
+      throw new FixedAssetError("DISPOSAL_BEFORE_DEPRECIATED", "A later asset change or usage is already recorded");
+    }
     const digits = await minorUnitDigits(db, asset.currency);
     let slice = null;
     if (asset.category.isDepreciable && asset.status === "ACTIVE" && !asset.pausedFrom) {
@@ -262,7 +275,12 @@ export class FixedAssetDisposalService {
       lines.push({ accountId: asset.category.accumulatedDepreciationAccountId!, credit: money(final), description: `${label} -- depreciation to disposal date` });
     }
     if (accumulatedAtDisposal.greaterThan(0)) lines.push({ accountId: asset.category.accumulatedDepreciationAccountId!, debit: money(accumulatedAtDisposal), description: label });
-    if (proceeds.greaterThan(0)) lines.push({ accountId: clearingAccountId ?? await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_SALE_CLEARING"), debit: money(proceeds), description: `${label} -- sale proceeds` });
+    if (proceeds.greaterThan(0)) {
+      // Use the very same account credited by the invoice, even if a mapping changes concurrently.
+      if (!clearingAccountId || clearingAccountId === asset.category.assetAccountId || clearingAccountId === asset.category.accumulatedDepreciationAccountId)
+        throw new FixedAssetError("SOURCE_ACCOUNT_INVALID", "Sale clearing must be separate from asset accounts");
+      lines.push({ accountId: clearingAccountId, debit: money(proceeds), description: `${label} -- sale proceeds` });
+    }
     if (proceeds.greaterThan(bookValue)) lines.push({ accountId: await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_DISPOSAL_GAIN"), credit: money(proceeds.minus(bookValue)), description: `${label} -- gain` });
     const loss = bookValue.minus(proceeds);
     if (loss.greaterThan(0)) {

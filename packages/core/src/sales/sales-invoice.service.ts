@@ -289,7 +289,7 @@ export class SalesInvoiceService {
     // The caller's transaction (docs/02 §5). The caller then calls auditPosted() after it commits.
     external?: TransactionClient,
     // Runs after the invoice is written, in its transaction; throwing rolls the invoice back.
-    afterPost?: (tx: TransactionClient, invoice: { readonly id: string; readonly number: string }) => Promise<void>,
+    afterPost?: (tx: TransactionClient, invoice: { readonly id: string; readonly number: string; readonly net: Prisma.Decimal }) => Promise<void>,
   ): Promise<SalesInvoiceResult> {
     const work = async (tx: TransactionClient): Promise<SalesInvoiceResult> => {
       await assertNotFutureDate(tx, actor.companyId, input.invoiceDate);
@@ -610,7 +610,7 @@ export class SalesInvoiceService {
         });
       }
 
-      await afterPost?.(tx, { id: invoiceId, number });
+      await afterPost?.(tx, { id: invoiceId, number, net: totals.net });
 
       return {
         id: invoiceId,

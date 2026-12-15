@@ -166,7 +166,7 @@ export type DepreciationMethod = "STRAIGHT_LINE" | "DECLINING_BALANCE" | "UNITS_
 
 // Each kind is also the endpoint segment under /v1/fixed-assets/:id/.
 export type AssetChange =
-  | { readonly kind: "sell"; readonly body: { customerId: string; taxCodeId: string; price: string; saleDate: string } }
+  | { readonly kind: "sell"; readonly body: { customerId: string; taxCodeId: string; price: string; saleDate: string; egsUnitId?: string } }
   | { readonly kind: "additions"; readonly body: { effectiveDate: string; amount: string; sourceAccountId: string; remainingLifeMonths?: number } }
   | { readonly kind: "estimate"; readonly body: { effectiveDate: string; remainingLifeMonths?: number; residualValue?: string } }
   | { readonly kind: "impairment"; readonly body: { effectiveDate: string; amount: string } }
@@ -393,7 +393,7 @@ const idem = (): { headers: Record<string, string> } => ({ headers: { "Idempoten
 
 // ── Setup and readiness ───────────────────────────────────────────────────────
 
-export type ReadinessKey = "COST_ACCOUNTS" | "CONTRA_ACCOUNTS" | "EXPENSE_ACCOUNTS" | "CATEGORY" | "FIXED_ASSET_DISPOSAL_LOSS" | "FIXED_ASSET_DISPOSAL_GAIN" | "OPENING_BALANCE_EQUITY";
+export type ReadinessKey = "COST_ACCOUNTS" | "CONTRA_ACCOUNTS" | "EXPENSE_ACCOUNTS" | "CATEGORY" | "FIXED_ASSET_DISPOSAL_LOSS" | "FIXED_ASSET_DISPOSAL_GAIN" | "FIXED_ASSET_SALE_CLEARING" | "FIXED_ASSET_IMPAIRMENT_LOSS" | "OPENING_BALANCE_EQUITY";
 
 export interface FixedAssetReadiness {
   readonly items: readonly { readonly key: ReadinessKey; readonly done: boolean }[];
@@ -401,6 +401,7 @@ export interface FixedAssetReadiness {
   readonly canRegister: boolean;
   readonly canRegisterOpening: boolean;
   readonly canDispose: boolean;
+  readonly canSell: boolean;
 }
 
 export interface SetupAccountPlan {
@@ -625,6 +626,21 @@ export function useReverseDepreciationRun(id: string) {
 
 // ── Reports ───────────────────────────────────────────────────────────────────
 
+interface AssetForecast {
+  readonly currency: string;
+  readonly excluded: number;
+  readonly yearOne: string;
+  readonly twoYears: string;
+  readonly months: readonly { date: string; amount: string }[];
+}
+
+export function useAssetForecast() {
+  return useQuery({
+    queryKey: ["fixedAssetReports", "forecast"],
+    queryFn: async () => (await apiClient.get<AssetForecast>("/v1/fixed-assets/reports/forecast")).data,
+  });
+}
+
 export function useRegisterReport(asOf: string) {
   return useQuery({
     queryKey: ["fixedAssetReports", "register", asOf],
@@ -681,10 +697,14 @@ export function useSaveDepreciationSettings() {
 }
 
 export function useAssetChange(id: string) {
+  const qc = useQueryClient();
   const invalidate = useInvalidateLedger();
   return useMutation({
     meta: { feedback: "dialog" },
     mutationFn: async (change: AssetChange) => (await apiClient.post<unknown>(`/v1/fixed-assets/${id}/${change.kind}`, change.body, idem())).data,
-    onSuccess: invalidate,
+    onSuccess: (_, change) => {
+      invalidate();
+      if (change.kind === "sell") void qc.invalidateQueries({ queryKey: ["salesInvoices"] });
+    },
   });
 }

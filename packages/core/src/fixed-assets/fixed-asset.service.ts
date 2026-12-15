@@ -7,6 +7,8 @@ import type { AccountMappingService } from "../inventory/account-mapping.service
 import { depreciationWindow, projectedSchedule, type DepreciationMethod, type ScheduleRow } from "./depreciation.js";
 import {
   FixedAssetError,
+  priorAssetPosting,
+  isAssetControl,
   ZERO,
   allocateAssetNumber,
   day,
@@ -464,6 +466,12 @@ export class FixedAssetService {
       await lockAssets(tx, actor.companyId, [id]);
       const asset = await tx.fixedAsset.findFirst({ where: { id, companyId: actor.companyId }, include: { category: true } });
       if (!asset) throw new FixedAssetError("ASSET_NOT_FOUND", "Asset not found");
+      const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+      if (prior) {
+        if (prior.sourceDocumentId !== asset.id || asset.capitalizationJournalEntryId !== prior.id || prior.sourceDocumentType !== "fixed_asset_capitalization")
+          throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+        return { id, number: asset.number, journalEntryId: prior.id, cost: money(asset.acquisitionCost), replay: true };
+      }
       if (asset.status !== "DRAFT") throw new FixedAssetError("ASSET_NOT_DRAFT", "This asset is already in the ledger");
       if (!asset.category.isActive) throw new FixedAssetError("CATEGORY_INACTIVE", "The asset's category is inactive");
       const digits = await minorUnitDigits(tx, asset.currency);
@@ -474,7 +482,7 @@ export class FixedAssetService {
       }
       const forbidden = [asset.category.assetAccountId, asset.category.accumulatedDepreciationAccountId, asset.category.depreciationExpenseAccountId];
       const source = await tx.account.findFirst({ where: { id: sourceAccountId, companyId: actor.companyId, isPostable: true, isActive: true } });
-      if (!source || forbidden.includes(source.id)) throw new FixedAssetError("SOURCE_ACCOUNT_INVALID", "Choose an active postable account other than this category's own accounts");
+      if (!source || forbidden.includes(source.id) || await isAssetControl(tx, actor.companyId, source.id)) throw new FixedAssetError("SOURCE_ACCOUNT_INVALID", "Choose an active postable account other than this category's own accounts");
       const period = await findOpenFiscalPeriod(tx, actor.companyId, asset.acquisitionDate);
       if (!period) throw new FixedAssetError("NO_OPEN_PERIOD", "No open fiscal period covers the acquisition date");
       const lines: JournalLineInput[] = [
@@ -504,7 +512,7 @@ export class FixedAssetService {
       });
       return { id, number: asset.number, journalEntryId: posting.journalEntryId, cost: money(asset.acquisitionCost) };
     });
-    await this.audit.log({ actorId: actor.id, action: "fixed_asset.capitalized", entityType: "FixedAsset", entityId: id, after: { number: result.number, cost: result.cost, sourceAccountId, journalEntryId: result.journalEntryId }, correlationId });
+    if (!("replay" in result)) await this.audit.log({ actorId: actor.id, action: "fixed_asset.capitalized", entityType: "FixedAsset", entityId: id, after: { number: result.number, cost: result.cost, sourceAccountId, journalEntryId: result.journalEntryId }, correlationId });
     return { id: result.id, number: result.number, journalEntryId: result.journalEntryId };
   }
 
@@ -515,6 +523,12 @@ export class FixedAssetService {
   async registerOpening(input: OpeningAssetInput, actor: FixedAssetActor, correlationId: string, idempotencyKey: string): Promise<PostedAssetResult> {
     const id = newId();
     const result = await this.prisma.$transaction(async (tx) => {
+      const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+      if (prior) {
+        const previous = await tx.fixedAsset.findFirst({ where: { companyId: actor.companyId, sourceType: "OPENING", capitalizationJournalEntryId: prior.id } });
+        if (!previous || prior.sourceDocumentType !== "fixed_asset_opening") throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+        return { id: previous.id, number: previous.number, journalEntryId: prior.id, replay: true };
+      }
       const data = await this.resolveDetails(tx, actor.companyId, input);
       const category = data.category;
       const opening = new Prisma.Decimal(input.openingAccumulatedDepreciation);
@@ -579,7 +593,7 @@ export class FixedAssetService {
       });
       return { id, number, journalEntryId: posting.journalEntryId, cost: money(cost), opening: money(opening) };
     });
-    await this.audit.log({ actorId: actor.id, action: "fixed_asset.opening_registered", entityType: "FixedAsset", entityId: id, after: { ...result }, correlationId });
+    if (!("replay" in result)) await this.audit.log({ actorId: actor.id, action: "fixed_asset.opening_registered", entityType: "FixedAsset", entityId: id, after: { ...result }, correlationId });
     return { id: result.id, number: result.number, journalEntryId: result.journalEntryId };
   }
 

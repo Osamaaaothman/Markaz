@@ -9,9 +9,11 @@ import { InputText } from "primereact/inputtext";
 import { toDateOnlyIsoString } from "../../shared/lib/format-date";
 import { localizedName } from "../../shared/lib/localized-name";
 import { useAccounts } from "../accounting/use-accounts";
-import { useParties } from "../parties/use-parties";
+import { PartyPicker } from "../accounting/PartyPicker";
+import { useComplianceOverview } from "../compliance/use-compliance";
+import { complianceIssueErrorKey } from "../compliance/issue-error-key";
 import { useTaxCodes } from "../purchasing/use-invoicing";
-import { fixedAssetErrorKey, useAssetChange, type AssetChange, type FixedAssetDetail } from "./use-fixed-assets";
+import { fixedAssetErrorCode, fixedAssetErrorKey, useAssetChange, type AssetChange, type FixedAssetDetail } from "./use-fixed-assets";
 
 export type AssetChangeKind = AssetChange["kind"];
 
@@ -39,7 +41,13 @@ export function AssetChangeDialog({ asset, kind, onHide }: Props): React.JSX.Ele
   const { t, i18n } = useTranslation();
   const change = useAssetChange(asset.id);
   const accounts = useAccounts();
-  const customers = useParties({ q: "", kind: "CUSTOMER", includeInactive: false });
+  const compliance = useComplianceOverview();
+  const units = (compliance.data?.egsUnits ?? []).filter((unit) => unit.isActive);
+  const [egsUnitId, setEgsUnitId] = useState("");
+  const errorCode = fixedAssetErrorCode(change.error);
+  const saleError = kind === "sell" && errorCode
+    ? complianceIssueErrorKey(errorCode) ?? (i18n.exists(`sales.errors.${errorCode}`) ? `sales.errors.${errorCode}` : null)
+    : null;
   const taxCodes = useTaxCodes(false);
 
   // Sales and usage happen on a day; every other change takes effect on the first of a month.
@@ -55,13 +63,13 @@ export function AssetChangeDialog({ asset, kind, onHide }: Props): React.JSX.Ele
   const [taxCodeId, setTaxCodeId] = useState("");
   const [mode, setMode] = useState<"EXTEND" | "SPREAD">("EXTEND");
 
-  const amountOk = DECIMAL.test(amount);
+  const amountOk = DECIMAL.test(amount) && /[1-9]/.test(amount);
   const residualOk = residual === "" || DECIMAL.test(residual);
 
   const build = (day: string): AssetChange | null => {
     switch (kind) {
       case "sell":
-        return customerId && taxCodeId && amountOk ? { kind, body: { customerId, taxCodeId, price: amount, saleDate: day } } : null;
+        return customerId && taxCodeId && amountOk && !compliance.isFetching && (units.length < 2 || egsUnitId) ? { kind, body: { customerId, taxCodeId, price: amount, saleDate: day, ...(egsUnitId ? { egsUnitId } : {}) } } : null;
       case "additions":
         return amountOk && accountId ? { kind, body: { effectiveDate: day, amount, sourceAccountId: accountId, ...(months ? { remainingLifeMonths: months } : {}) } } : null;
       case "estimate":
@@ -83,7 +91,6 @@ export function AssetChangeDialog({ asset, kind, onHide }: Props): React.JSX.Ele
   const dateLabel = kind === "sell" ? "fixedAssets.actions.saleDate" : kind === "usage" ? "fixedAssets.actions.usageDate" : "fixedAssets.actions.effectiveDate";
   const amountLabel = kind === "sell" ? "fixedAssets.actions.price" : kind === "usage" ? "fixedAssets.actions.units" : "fixedAssets.actions.amount";
   const accountOptions = (accounts.data ?? []).map((a) => ({ label: `${a.code} — ${localizedName(a, i18n.language)}`, value: a.id }));
-  const customerOptions = (customers.data?.pages.flatMap((p) => p.data) ?? []).map((p) => ({ label: localizedName(p, i18n.language), value: p.id }));
   const taxOptions = (taxCodes.data ?? []).map((c) => ({ label: `${c.code} (${Number(c.rate)}%)`, value: c.id }));
 
   return (
@@ -92,15 +99,24 @@ export function AssetChangeDialog({ asset, kind, onHide }: Props): React.JSX.Ele
         {kind === "sell" ? <p className="erp-field__hint">{t("fixedAssets.actions.sellHint")}</p> : null}
         <div className="erp-field">
           <label htmlFor="faChangeDate">{t(dateLabel)}</label>
-          <Calendar inputId="faChangeDate" value={date} onChange={(e) => { setDate((e.value as Date | null) ?? null); change.reset(); }} dateFormat="yy-mm-dd" showIcon />
+          <Calendar inputId="faChangeDate" value={date} onChange={(e) => { setDate((e.value as Date | null) ?? null); change.reset(); }} view={onADay ? "date" : "month"} dateFormat={onADay ? "yy-mm-dd" : "yy-mm"} showIcon />
         </div>
         {kind === "sell" ? (
           <>
             <div className="erp-field">
               <label htmlFor="faCustomer">{t("fixedAssets.actions.customer")}</label>
-              <Dropdown inputId="faCustomer" value={customerId || null} options={customerOptions} onChange={(e) => setCustomerId((e.value as string | null) ?? "")} filter loading={customers.isPending} />
+              <PartyPicker excludeEmployees kind="CUSTOMER" inputId="faCustomer" value={customerId || null} onChange={(party) => { setCustomerId(party?.id ?? ""); change.reset(); }} />
             </div>
             <div className="erp-field">
+              {units.length > 1 ? (
+                <>
+                  <label htmlFor="faUnit">{t("sales.invoices.egsUnit")}</label>
+                  <Dropdown inputId="faUnit" value={egsUnitId || null} options={units.map((unit) => ({
+                    value: unit.id, label: [unit.name, unit.branchName, t(`compliance.environment.${unit.environment}`)].filter(Boolean).join(" — "),
+                  }))} onChange={(e) => { setEgsUnitId((e.value as string | null) ?? ""); change.reset(); }} />
+                </>
+              ) : null}
+              {taxCodes.isError ? <Button text label={t("actions.retry")} onClick={() => void taxCodes.refetch()} /> : null}
               <label htmlFor="faTax">{t("fixedAssets.actions.taxCode")}</label>
               <Dropdown inputId="faTax" value={taxCodeId || null} options={taxOptions} onChange={(e) => setTaxCodeId((e.value as string | null) ?? "")} loading={taxCodes.isPending} />
             </div>
@@ -142,10 +158,10 @@ export function AssetChangeDialog({ asset, kind, onHide }: Props): React.JSX.Ele
             <InputNumber inputId="faQty" value={quantity} onValueChange={(e) => setQuantity(e.value ?? null)} min={1} max={Math.max(1, asset.quantity - 1)} useGrouping={false} />
           </div>
         ) : null}
-        {change.isError ? <p className="erp-auth-card__error">{t(fixedAssetErrorKey(change.error))}</p> : null}
+        {change.isError ? <p className="erp-auth-card__error">{t(saleError ?? fixedAssetErrorKey(change.error))}</p> : null}
         <div className="erp-form__actions">
           <Button type="button" label={t("actions.cancel")} text onClick={onHide} />
-          <Button type="button" label={t("fixedAssets.actions.confirm")} icon="pi pi-check" disabled={!request} loading={change.isPending} onClick={() => request && change.mutate(request, { onSuccess: onHide })} />
+          <Button type="button" label={t(kind === "sell" ? "sales.invoices.submit" : "fixedAssets.actions.confirm")} icon="pi pi-check" disabled={!request} loading={change.isPending} onClick={() => request && change.mutate(request, { onSuccess: onHide })} />
         </div>
       </div>
     </Dialog>

@@ -5,7 +5,7 @@ import { companyCurrency } from "../accounting/company-currency.util.js";
 import { findOpenFiscalPeriod, fiscalYearKeyFor } from "../accounting/fiscal-period.util.js";
 import { allocateDocumentNumber } from "../reference.js";
 import { monthEnd, monthStart, sliceThrough } from "./depreciation.js";
-import { FixedAssetError, ZERO, day, lockAssets, minorUnitDigits, money, profileOf, rethrowProfileError, type FixedAssetActor } from "./fixed-asset-common.js";
+import { FixedAssetError, ZERO, priorAssetPosting, day, lockAssets, minorUnitDigits, money, profileOf, rethrowProfileError, type FixedAssetActor } from "./fixed-asset-common.js";
 
 export interface DepreciationPeriodInput {
   readonly periodYear: number;
@@ -102,10 +102,14 @@ export class DepreciationRunService {
     });
     if (!run) return null;
     const latest = await this.latestPosted(this.prisma, companyId);
+    const changed = run.status === "POSTED" && latest?.id === run.id && await this.prisma.fixedAssetEvent.findFirst({
+      where: { companyId, OR: run.lines.map((l) => ({ assetId: l.assetId, effectiveDate: { gt: l.fromDate } })) },
+      select: { id: true },
+    });
     const anyDisposed = run.lines.some((l) => l.asset.status === "DISPOSED");
     return {
       ...this.summary(run, run.lines.length),
-      canReverse: run.status === "POSTED" && latest?.id === run.id && !anyDisposed,
+      canReverse: run.status === "POSTED" && latest?.id === run.id && !anyDisposed && !changed,
       lines: run.lines.map((l) => ({
         assetId: l.assetId,
         assetNumber: l.asset.number,
@@ -149,6 +153,14 @@ export class DepreciationRunService {
       async (tx) => {
         // One run at a time per company: two clerks pressing "post" together must not both compute from the same state.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
+        const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+        if (prior) {
+          const previous = await tx.depreciationRun.findFirst({
+            where: { companyId: actor.companyId, journalEntryId: prior.id, periodYear: input.periodYear, periodMonth: input.periodMonth },
+          });
+          if (!previous) throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+          return { replayId: previous.id };
+        }
         await this.assertCanRun(tx, actor.companyId, input);
         const runDate = monthEnd(input.periodYear, input.periodMonth);
         const period = await findOpenFiscalPeriod(tx, actor.companyId, runDate);
@@ -213,6 +225,7 @@ export class DepreciationRunService {
       },
       { timeout: 60_000 },
     );
+    if (outcome.replayId) return (await this.get(outcome.replayId, actor.companyId))!;
     await this.audit.log({ actorId: actor.id, action: "depreciation_run.posted", entityType: "DepreciationRun", entityId: runId, after: { ...outcome, periodYear: input.periodYear, periodMonth: input.periodMonth }, correlationId });
     return (await this.get(runId, actor.companyId))!;
   }
@@ -225,6 +238,11 @@ export class DepreciationRunService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
         const run = await tx.depreciationRun.findFirst({ where: { id, companyId: actor.companyId }, include: { lines: true } });
         if (!run) throw new FixedAssetError("RUN_NOT_FOUND", "Depreciation run not found");
+        const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+        if (prior) {
+          if (run.reversalJournalEntryId !== prior.id) throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+          return null;
+        }
         if (run.status !== "POSTED") throw new FixedAssetError("RUN_ALREADY_REVERSED", "This run has already been reversed");
         const latest = await this.latestPosted(tx, actor.companyId);
         if (latest?.id !== run.id) throw new FixedAssetError("RUN_NOT_LATEST", "Only the latest depreciation run can be reversed");
@@ -283,7 +301,7 @@ export class DepreciationRunService {
       },
       { timeout: 60_000 },
     );
-    await this.audit.log({ actorId: actor.id, action: "depreciation_run.reversed", entityType: "DepreciationRun", entityId: id, after: { ...outcome, reason }, correlationId });
+    if (outcome) await this.audit.log({ actorId: actor.id, action: "depreciation_run.reversed", entityType: "DepreciationRun", entityId: id, after: { ...outcome, reason }, correlationId });
     return (await this.get(id, actor.companyId))!;
   }
 

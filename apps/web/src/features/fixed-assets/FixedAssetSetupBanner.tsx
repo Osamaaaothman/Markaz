@@ -19,6 +19,8 @@ const FIX_LINKS: Readonly<Record<ReadinessKey, string>> = {
   CATEGORY: "/fixed-assets/categories",
   FIXED_ASSET_DISPOSAL_LOSS: "/settings/account-mapping",
   FIXED_ASSET_DISPOSAL_GAIN: "/settings/account-mapping",
+  FIXED_ASSET_SALE_CLEARING: "/settings/account-mapping",
+  FIXED_ASSET_IMPAIRMENT_LOSS: "/settings/account-mapping",
   OPENING_BALANCE_EQUITY: "/settings/account-mapping",
 };
 
@@ -31,6 +33,13 @@ export function FixedAssetSetupBanner(): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const canSetup = can("fixed_asset_category:manage") && can("account:create") && can("account_mapping:update");
 
+  if (!open && readiness.isPending) return <progress className="fa-loading" aria-label={t("fixedAssets.setup.title")} />;
+  if (!open && readiness.isError) return (
+    <div className="fa-notice fa-notice--warning" role="alert">
+      {t("fixedAssets.setup.loadFailed")}
+      <Button size="small" text label={t("actions.retry")} onClick={() => void readiness.refetch()} />
+    </div>
+  );
   const missing = readiness.data?.items.filter((i) => !i.done) ?? [];
   if (missing.length === 0 && !open) return null;
 
@@ -40,7 +49,10 @@ export function FixedAssetSetupBanner(): React.JSX.Element | null {
         <div className="fa-notice fa-notice--warning" role="status">
           <i className="pi pi-exclamation-triangle" aria-hidden="true" />
           <div className="fa-setup">
-            <strong>{t("fixedAssets.setup.bannerTitle")}</strong>
+            <div className="fa-setup__heading">
+              <strong>{t("fixedAssets.setup.bannerTitle")}</strong>
+              <span>{t("fixedAssets.setup.progress", { count: (readiness.data?.items.length ?? 0) - missing.length, total: readiness.data?.items.length })}</span>
+            </div>
             <ul className="fa-setup__list">
               {missing.map((item) => (
                 <li key={item.key}>
@@ -51,7 +63,7 @@ export function FixedAssetSetupBanner(): React.JSX.Element | null {
                 </li>
               ))}
             </ul>
-            {canSetup ? <Button type="button" size="small" icon="pi pi-bolt" label={t("fixedAssets.setup.open")} onClick={() => setOpen(true)} /> : <small>{t("fixedAssets.setup.askAdmin")}</small>}
+            {canSetup ? <Button type="button" size="small" icon="pi pi-cog" label={t("fixedAssets.setup.open")} onClick={() => setOpen(true)} /> : <small>{t("fixedAssets.setup.askAdmin")}</small>}
           </div>
         </div>
       ) : null}
@@ -93,7 +105,8 @@ function SetupDialog({ onHide }: { readonly onHide: () => void }): React.JSX.Ele
       <div className="erp-form">
         <p className="erp-field__hint">{t("fixedAssets.setup.intro")}</p>
         <Message severity="info" text={t("fixedAssets.setup.lifeNotice")} />
-        {plan.isError ? <p className="erp-auth-card__error">{t("status.error")}</p> : null}
+        {plan.isPending ? <progress className="fa-loading" aria-label={t("fixedAssets.setup.title")} /> : null}
+        {plan.isError ? <p role="alert" className="erp-auth-card__error">{t("status.error")} <Button text label={t("actions.retry")} onClick={() => void plan.refetch()} /></p> : null}
         {plan.data && choice ? (
           <>
             {plan.data.classes.map((c) => (
@@ -149,7 +162,7 @@ function SetupDialog({ onHide }: { readonly onHide: () => void }): React.JSX.Ele
         {apply.isError ? <p className="erp-auth-card__error">{t(fixedAssetErrorKey(apply.error))}</p> : null}
         <div className="erp-form__actions">
           <Button type="button" text label={t("actions.cancel")} onClick={onHide} />
-          <Button type="button" label={t("fixedAssets.setup.apply")} disabled={!choice} loading={apply.isPending} onClick={submit} />
+          <Button type="button" label={t("fixedAssets.setup.apply")} disabled={!choice || !plan.data || plan.isError || plan.data.classes.some((c) => c.isDepreciable && choice[c.key]?.include && !choice[c.key]?.months)} loading={apply.isPending} onClick={submit} />
         </div>
       </div>
     </Dialog>

@@ -153,6 +153,12 @@ export class FixedAssetsController {
 
   // ── Reports (declared before ":id" routes so "reports" is never read as an id) ─
 
+  @Get("fixed-assets/reports/forecast")
+  @RequirePermission("fixed_asset", "read")
+  forecast(@CurrentUser() actor: CurrentUserPayload) {
+    return this.reports.forecast(actor.companyId, todayUtc());
+  }
+
   @Get("fixed-assets/reports/register")
   @RequirePermission("fixed_asset", "read")
   register(@CurrentUser() actor: CurrentUserPayload, @Query() query: AsOfQueryDto): Promise<RegisterReport> {

@@ -87,7 +87,7 @@ export interface SetupSelection {
   readonly usefulLifeMonths?: number | null;
 }
 
-export type ReadinessKey = "COST_ACCOUNTS" | "CONTRA_ACCOUNTS" | "EXPENSE_ACCOUNTS" | "FIXED_ASSET_DISPOSAL_LOSS" | "FIXED_ASSET_DISPOSAL_GAIN" | "OPENING_BALANCE_EQUITY" | "CATEGORY";
+export type ReadinessKey = "COST_ACCOUNTS" | "CONTRA_ACCOUNTS" | "EXPENSE_ACCOUNTS" | "FIXED_ASSET_DISPOSAL_LOSS" | "FIXED_ASSET_DISPOSAL_GAIN" | "FIXED_ASSET_SALE_CLEARING" | "FIXED_ASSET_IMPAIRMENT_LOSS" | "OPENING_BALANCE_EQUITY" | "CATEGORY";
 
 export interface FixedAssetReadiness {
   readonly items: readonly { readonly key: ReadinessKey; readonly done: boolean }[];
@@ -95,6 +95,7 @@ export interface FixedAssetReadiness {
   readonly canRegister: boolean;
   readonly canRegisterOpening: boolean;
   readonly canDispose: boolean;
+  readonly canSell: boolean;
 }
 
 interface ChartRow {
@@ -253,7 +254,7 @@ export class FixedAssetSetupService {
       this.prisma.account.count({ where: { ...postable, type: "ASSET", normalBalance: "DEBIT" } }),
       this.prisma.account.count({ where: { ...postable, type: "ASSET", normalBalance: "CREDIT" } }),
       this.prisma.account.count({ where: { ...postable, type: "EXPENSE", normalBalance: "DEBIT" } }),
-      this.prisma.accountMapping.findMany({ where: { companyId, key: { in: MAPPING_SPECS.map((m) => m.key) } }, select: { key: true } }),
+      this.prisma.accountMapping.findMany({ where: { companyId, account: { isActive: true, isPostable: true }, key: { in: MAPPING_SPECS.map((m) => m.key) } }, select: { key: true } }),
       this.prisma.fixedAssetCategory.count({ where: { companyId, isActive: true } }),
       this.prisma.fixedAssetCategory.count({ where: { companyId, isActive: true, isDepreciable: true } }),
     ]);
@@ -265,6 +266,8 @@ export class FixedAssetSetupService {
       { key: "CATEGORY", done: categories > 0 && depreciableCategories > 0 },
       { key: "FIXED_ASSET_DISPOSAL_LOSS", done: has.has("FIXED_ASSET_DISPOSAL_LOSS") },
       { key: "FIXED_ASSET_DISPOSAL_GAIN", done: has.has("FIXED_ASSET_DISPOSAL_GAIN") },
+      { key: "FIXED_ASSET_SALE_CLEARING", done: has.has("FIXED_ASSET_SALE_CLEARING") },
+      { key: "FIXED_ASSET_IMPAIRMENT_LOSS", done: has.has("FIXED_ASSET_IMPAIRMENT_LOSS") },
       { key: "OPENING_BALANCE_EQUITY", done: has.has("OPENING_BALANCE_EQUITY") },
     ];
     return {
@@ -272,6 +275,7 @@ export class FixedAssetSetupService {
       ready: items.every((i) => i.done),
       canRegister: categories > 0,
       canRegisterOpening: categories > 0 && has.has("OPENING_BALANCE_EQUITY"),
+      canSell: ["FIXED_ASSET_DISPOSAL_LOSS", "FIXED_ASSET_DISPOSAL_GAIN", "FIXED_ASSET_SALE_CLEARING"].every((key) => has.has(key)),
       canDispose: has.has("FIXED_ASSET_DISPOSAL_LOSS"),
     };
   }

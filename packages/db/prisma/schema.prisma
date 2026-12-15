@@ -540,6 +540,7 @@ model DocumentNumberFormat {
 // UPDATE/DELETE grant for erp_app — see the M2 migration), the same pattern already
 // proven for audit_log in M1.
 model JournalEntry {
+  fixedAssetSaleReversals FixedAssetDisposal[] @relation("FixedAssetSaleReversal")
   id                 String   @id
   companyId          String   @map("company_id")
   fiscalPeriodId     String   @map("fiscal_period_id")
@@ -1553,6 +1554,7 @@ model SalesInvoiceVoid {
 }
 
 model SalesInvoice {
+  fixedAssetSale FixedAssetDisposal?
   id                 String    @id
   companyId          String    @map("company_id")
   documentType       String    @map("document_type") // INVOICE | CREDIT_NOTE | DEBIT_NOTE
@@ -2604,6 +2606,8 @@ model DepreciationRunLine {
 
 // Insert-only. Taking an asset off the register (scrapped, lost, written off): its cost and depreciation leave the ledger.
 model FixedAssetDisposal {
+  salesInvoice SalesInvoice? @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  reversalEntry JournalEntry? @relation("FixedAssetSaleReversal", fields: [reversalJournalEntryId], references: [id], onDelete: Restrict)
   id                      String   @id
   companyId               String   @map("company_id")
   number                  String
@@ -2615,12 +2619,12 @@ model FixedAssetDisposal {
   reversalJournalEntryId  String?  @map("reversal_journal_entry_id")
   reversedAt              DateTime? @map("reversed_at")
   disposalDate            DateTime @map("disposal_date") @db.Date
-  disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF
+  disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF | SALE
   costAtDisposal          Decimal  @map("cost_at_disposal") @db.Decimal(19, 4)
   accumulatedAtDisposal   Decimal  @map("accumulated_at_disposal") @db.Decimal(19, 4)
   finalDepreciationAmount Decimal  @map("final_depreciation_amount") @db.Decimal(19, 4)
   finalDepreciationDays   Int      @map("final_depreciation_days")
-  // Negative = loss. Without proceeds (asset sales wait on plan decision D-FA-5) it is minus the book value.
+  // Net proceeds less carrying value. Negative means a loss.
   gainLoss                Decimal  @map("gain_loss") @db.Decimal(19, 4)
   reason                  String
   journalEntryId          String   @map("journal_entry_id")

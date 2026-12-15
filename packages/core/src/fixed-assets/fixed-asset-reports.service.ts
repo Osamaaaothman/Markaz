@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@erp/db";
-import { ZERO, capitalizationDateOf, day, money } from "./fixed-asset-common.js";
+import { depreciationWindow, targetAccumulated } from "./depreciation.js";
+import { profileOf, minorUnitDigits, ZERO, capitalizationDateOf, day, money } from "./fixed-asset-common.js";
 
 export interface RegisterRow {
   readonly assetId: string;
@@ -92,6 +93,43 @@ type AssetRow = Prisma.FixedAssetGetPayload<{ include: typeof assetInclude }>;
 // every fixed-asset integration test ends with.
 export class FixedAssetReportsService {
   constructor(private readonly prisma: PrismaClient) {}
+
+  // Project only future calendar months, excluding any catch-up for earlier periods.
+  // A units-based asset has no defensible forecast without future usage.
+  async forecast(companyId: string, today: Date) {
+    const currency = await this.currency(companyId);
+    const digits = await minorUnitDigits(this.prisma, currency);
+    const year = today.getUTCFullYear();
+    const month = today.getUTCMonth();
+    const end = (offset: number) => new Date(Date.UTC(year, month + offset + 1, 0));
+    const months = Array.from({ length: 24 }, (_, i) => ({ date: end(i + 1), total: ZERO }));
+    const assets = await this.prisma.fixedAsset.findMany({
+      where: { companyId, status: "ACTIVE", category: { isDepreciable: true } },
+    });
+    let excluded = 0;
+    for (const asset of assets) {
+      if (asset.pausedFrom || asset.depreciationMethod === "UNITS_OF_PRODUCTION") {
+        excluded++;
+        continue;
+      }
+      const profile = profileOf(asset, true, digits);
+      const window = depreciationWindow(profile);
+      if (!window) continue;
+      let previous = Prisma.Decimal.max(asset.accumulatedDepreciation, targetAccumulated(profile, window, end(0)));
+      for (const row of months) {
+        const target = targetAccumulated(profile, window, row.date);
+        if (target.gt(previous)) {
+          row.total = row.total.plus(target.minus(previous));
+          previous = target;
+        }
+      }
+    }
+    const total = (n: number) => money(months.slice(0, n).reduce((sum, m) => sum.plus(m.total), ZERO));
+    return {
+      currency, excluded, yearOne: total(12), twoYears: total(24),
+      months: months.map((row) => ({ date: day(row.date)!, amount: money(row.total) })),
+    };
+  }
 
   async register(companyId: string, asOf: Date): Promise<RegisterReport> {
     const assets = await this.posted(companyId);

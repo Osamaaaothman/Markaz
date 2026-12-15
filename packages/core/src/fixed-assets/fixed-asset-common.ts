@@ -149,3 +149,21 @@ export async function lockAssets(tx: TransactionClient, companyId: string, asset
 
 export const money = (value: Prisma.Decimal): string => value.toFixed(4);
 export const day = (value: Date | null): string | null => (value ? value.toISOString().slice(0, 10) : null);
+
+// Journal replay alone cannot make a register mutation idempotent. Serialize
+// the key before allocating an asset number or posting a new document.
+export async function priorAssetPosting(tx: TransactionClient, companyId: string, idempotencyKey: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"asset-key:" + companyId + ":" + idempotencyKey}))`;
+  return tx.journalEntry.findUnique({
+    where: { companyId_idempotencyKey: { companyId, idempotencyKey } },
+    select: { id: true, sourceDocumentType: true, sourceDocumentId: true },
+  });
+}
+
+// Crediting another category's cost or accumulated account would unbalance its register.
+export async function isAssetControl(tx: TransactionClient, companyId: string, accountId: string): Promise<boolean> {
+  return Boolean(await tx.fixedAssetCategory.findFirst({
+    where: { companyId, OR: [{ assetAccountId: accountId }, { accumulatedDepreciationAccountId: accountId }] },
+    select: { id: true },
+  }));
+}
