@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { ImportButton } from "../../shared/ui/imports/ImportButton";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +20,8 @@ import { useItems, type ItemSummary } from "./use-items";
 export function ItemsPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { can } = usePermissions();
+  const [params, setParams] = useSearchParams();
+  const recordId = params.get("view");
   const [query, setQuery] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
   const [dialogItem, setDialogItem] = useState<ItemSummary | null>(null);
@@ -26,8 +29,9 @@ export function ItemsPage(): React.JSX.Element {
 
   const debouncedQuery = useDebouncedValue(query);
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useItems({
-    q: debouncedQuery,
-    includeInactive,
+    q: recordId ? "" : debouncedQuery,
+    ...(recordId ? {recordId} : {}),
+    includeInactive: !!recordId || includeInactive,
   });
   const items = data?.pages.flatMap((page) => page.data) ?? [];
 
@@ -48,11 +52,11 @@ export function ItemsPage(): React.JSX.Element {
       </div>
 
       <div className="coa-toolbar">
-        <div className="coa-search">
+        {recordId ? <button className="erp-button-link" type="button" onClick={()=>setParams({}, {replace:true})}>{t("shell.showAll")}</button> : <div className="coa-search">
           <InputText value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("inventory.items.searchPlaceholder")} aria-label={t("inventory.items.searchPlaceholder")} />
-        </div>
+        </div>}
         <label className="coa-levels" htmlFor="itemsInactive">
-          <InputSwitch inputId="itemsInactive" checked={includeInactive} onChange={(e) => setIncludeInactive(Boolean(e.value))} />
+          <InputSwitch disabled={!!recordId} inputId="itemsInactive" checked={!!recordId || includeInactive} onChange={(e) => setIncludeInactive(Boolean(e.value))} />
           <span className="coa-levels__label">{t("inventory.items.showInactive")}</span>
         </label>
       </div>

@@ -28,6 +28,7 @@ export interface ItemListQuery {
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
   readonly q?: string | undefined;
+  readonly recordId?: string | undefined;
   readonly includeInactive?: "true" | "false" | undefined;
 }
 
@@ -110,6 +111,7 @@ export class ItemService {
     const items = await this.prisma.item.findMany({
       where: {
         companyId,
+        ...(query.recordId ? { id: query.recordId } : {}),
         ...(query.includeInactive === "true" ? {} : { isActive: true }),
         ...(q
           ? {
