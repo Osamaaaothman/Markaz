@@ -2,6 +2,8 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import enCommon from "../../locales/en/common.json";
 import arCommon from "../../locales/ar/common.json";
+import enPos from "../../locales/en/pos.json";
+import arPos from "../../locales/ar/pos.json";
 
 // docs/08-FRONTEND-I18N-RULES.md §3: "ar and en are updated in the same commit."
 // This is the one place locale resources are registered — a new feature adds its
@@ -27,8 +29,8 @@ function storedLanguage(): SupportedLanguage {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { common: enCommon },
-    ar: { common: arCommon },
+    en: { common: enCommon, pos: enPos },
+    ar: { common: arCommon, pos: arPos },
   },
   lng: storedLanguage(),
   fallbackLng: "en",
