@@ -801,7 +801,9 @@
         "FIXED_ASSET_DISPOSAL_LOSS": "Debited with the book value still left on an asset when it is scrapped or written off.",
         "FIXED_ASSET_DISPOSAL_GAIN": "Credited with what an asset is sold for above its book value.",
         "OPENING_BALANCE_EQUITY": "An equity account. Credited with the book value of an asset registered with its opening balance.",
-        "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher."
+        "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher.",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Records the approved reduction in the asset’s carrying value.",
+        "FIXED_ASSET_SALE_CLEARING": "Links the sale invoice to the asset disposal. The two entries should net to zero for this sale."
       }
     },
     "movements": {
@@ -1375,7 +1377,8 @@
     },
     "bankFee": "Bank transfer fee (before VAT)",
     "bankFeeTax": "VAT on the fee",
-    "totalFromBank": "Total taken from bank"
+    "totalFromBank": "Total taken from bank",
+    "posReversalBlocked": "This payment belongs to a POS sale. Open its receipt in Point of sale to process the return and update the shift balance."
   },
   "costCenters": {
     "title": "Cost center directory",
@@ -2686,7 +2689,11 @@
       "CASH_ACCOUNTS_PARENT": "Folder holding the cash boxes.",
       "BANK_ACCOUNTS_PARENT": "Folder holding the bank accounts.",
       "FIXED_ASSET_DISPOSAL_LOSS": "Used when an asset is scrapped before it is fully depreciated.",
-      "OPENING_BALANCE_EQUITY": "Balancing side for assets you owned before using this system."
+      "OPENING_BALANCE_EQUITY": "Balancing side for assets you owned before using this system.",
+      "FIXED_ASSET_DISPOSAL_GAIN": "Records the gain when net proceeds exceed the asset’s book value.",
+      "FIXED_ASSET_IMPAIRMENT_LOSS": "Records the approved reduction in the asset’s carrying value.",
+      "FIXED_ASSET_SALE_CLEARING": "Links the sale invoice to the asset disposal. The two entries should net to zero for this sale.",
+      "POS_CASH_OVER_SHORT": "Records the difference between counted and expected cash at shift close."
     },
     "readiness": {
       "title": "Readiness by module",
@@ -2700,7 +2707,8 @@
         "INVENTORY": "Inventory",
         "PAYMENTS": "Payments",
         "FIXED_ASSETS": "Fixed assets",
-        "PAYROLL": "Payroll"
+        "PAYROLL": "Payroll",
+        "POS": "Point of sale"
       },
       "requirements": {
         "TAX_CODES": "Tax codes",
@@ -4700,7 +4708,8 @@
       "hr_gosi_payment_no": "GOSI payment",
       "hr_eosb_payment_no": "End-of-service payment",
       "depreciation_run_no": "Depreciation run",
-      "fixed_asset_disposal_no": "Asset disposal"
+      "fixed_asset_disposal_no": "Asset disposal",
+      "pos_session_no": "POS shift"
     }
   }
 }

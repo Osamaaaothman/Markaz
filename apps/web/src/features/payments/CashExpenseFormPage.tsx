@@ -316,7 +316,7 @@ export function CashExpenseFormPage(): React.JSX.Element {
                     <Calendar
                       dateFormat="yy-mm-dd"
                       value={line.supplierInvoiceDate ? new Date(`${line.supplierInvoiceDate}T00:00:00`) : null}
-                      onChange={(e) => replaceLine({ ...line, supplierInvoiceDate: e.value ? toDateOnlyIsoString(e.value as Date) : "" })}
+                      onChange={(e) => replaceLine({ ...line, supplierInvoiceDate: e.value ? toDateOnlyIsoString(e.value) : "" })}
                     />
                   </LineField>
                 </>
