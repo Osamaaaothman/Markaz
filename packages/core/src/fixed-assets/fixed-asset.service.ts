@@ -4,9 +4,11 @@ import type { IAccountingEngine, IAuditLogger, JournalLineInput, TransactionClie
 import { companyCurrency } from "../accounting/company-currency.util.js";
 import { findOpenFiscalPeriod } from "../accounting/fiscal-period.util.js";
 import type { AccountMappingService } from "../inventory/account-mapping.service.js";
-import { depreciationWindow, projectedSchedule, type ScheduleRow } from "./depreciation.js";
+import { depreciationWindow, projectedSchedule, type DepreciationMethod, type ScheduleRow } from "./depreciation.js";
 import {
   FixedAssetError,
+  priorAssetPosting,
+  isAssetControl,
   ZERO,
   allocateAssetNumber,
   day,
@@ -36,6 +38,11 @@ export interface FixedAssetDetailsInput {
   readonly location?: string | null;
   readonly serialNumber?: string | null;
   readonly barcode?: string | null;
+  readonly depreciationMethod?: DepreciationMethod;
+  readonly decliningRatePercent?: string | null;
+  readonly switchToStraightLine?: boolean;
+  readonly expectedUnits?: string | null;
+  readonly quantity?: number;
 }
 
 export interface OpeningAssetInput extends FixedAssetDetailsInput {
@@ -128,6 +135,8 @@ export interface FixedAssetDetail extends FixedAssetSummary {
     readonly disposalDate: string;
     readonly disposalType: string;
     readonly gainLoss: string;
+    readonly proceeds: string;
+    readonly salesInvoiceId: string | null;
     readonly finalDepreciationAmount: string;
     readonly reason: string;
     readonly journalEntryId: string;
@@ -158,6 +167,13 @@ export interface FixedAssetDetail extends FixedAssetSummary {
     readonly toCostCenter: string | null;
     readonly reason: string | null;
   }[];
+  readonly quantity: number;
+  readonly pausedFrom: string | null;
+  readonly decliningRatePercent: string | null;
+  readonly switchToStraightLine: boolean;
+  readonly expectedUnits: string | null;
+  readonly events: readonly { readonly id: string; readonly type: string; readonly effectiveDate: string; readonly costDelta: string; readonly accumulatedDelta: string; readonly note: string | null; readonly journalEntryId: string | null }[];
+  readonly usage: readonly { readonly date: string; readonly units: string }[];
   readonly version: number;
 }
 
@@ -178,6 +194,7 @@ export interface AssetFromSupplierInvoiceInput {
   readonly cost: Prisma.Decimal;
   readonly currency: string;
   readonly journalEntryId: string;
+  readonly quantity?: Prisma.Decimal;
 }
 
 // Called by purchasing inside the supplier invoice's own transaction, after the invoice entry (which already debited the
@@ -209,6 +226,8 @@ export async function registerAssetFromSupplierInvoice(tx: TransactionClient, in
       currency: input.currency,
       supplierPartyId: input.supplierPartyId,
       sourceType: "SUPPLIER_INVOICE",
+      // Several units on one line stay one asset; "split" separates them with the cost shared exactly.
+      quantity: input.quantity?.isInteger() && input.quantity.greaterThan(1) ? input.quantity.toNumber() : 1,
       supplierInvoiceLineId: input.supplierInvoiceLineId,
       capitalizationJournalEntryId: input.journalEntryId,
       capitalizedAt: new Date(),
@@ -286,7 +305,9 @@ export class FixedAssetService {
         supplier: { select: { id: true, ref: true, name: true } },
         sourceAccount: { select: { id: true, code: true, name: true, nameAr: true } },
         supplierInvoiceLine: { select: { supplierInvoiceId: true } },
-        disposal: true,
+        disposals: { where: { reversedAt: null } },
+        events: { orderBy: [{ effectiveDate: "asc" }, { createdAt: "asc" }] },
+        usage: { orderBy: { usageDate: "asc" } },
         depreciationLines: { include: { run: { select: { id: true, number: true, periodYear: true, periodMonth: true, status: true, journalEntryId: true } } }, orderBy: { fromDate: "asc" } },
         transfers: { orderBy: [{ transferDate: "asc" }, { createdAt: "asc" }] },
       },
@@ -319,16 +340,25 @@ export class FixedAssetService {
       capitalizationJournalEntryId: row.capitalizationJournalEntryId,
       capitalizedAt: row.capitalizedAt?.toISOString() ?? null,
       supplierInvoiceId: row.supplierInvoiceLine?.supplierInvoiceId ?? null,
-      disposal: row.disposal
+      quantity: row.quantity,
+      pausedFrom: day(row.pausedFrom),
+      decliningRatePercent: row.decliningRatePercent?.toFixed(4) ?? null,
+      switchToStraightLine: row.switchToStraightLine,
+      expectedUnits: row.expectedUnits?.toFixed(4) ?? null,
+      events: row.events.map((e) => ({ id: e.id, type: e.eventType, effectiveDate: day(e.effectiveDate)!, costDelta: money(e.costDelta), accumulatedDelta: money(e.accumulatedDelta), note: e.note, journalEntryId: e.journalEntryId })),
+      usage: row.usage.map((u) => ({ date: day(u.usageDate)!, units: u.units.toFixed(4) })),
+      disposal: row.disposals[0]
         ? {
-            id: row.disposal.id,
-            number: row.disposal.number,
-            disposalDate: day(row.disposal.disposalDate)!,
-            disposalType: row.disposal.disposalType,
-            gainLoss: money(row.disposal.gainLoss),
-            finalDepreciationAmount: money(row.disposal.finalDepreciationAmount),
-            reason: row.disposal.reason,
-            journalEntryId: row.disposal.journalEntryId,
+            id: row.disposals[0].id,
+            number: row.disposals[0].number,
+            disposalDate: day(row.disposals[0].disposalDate)!,
+            disposalType: row.disposals[0].disposalType,
+            gainLoss: money(row.disposals[0].gainLoss),
+            proceeds: money(row.disposals[0].proceeds),
+            salesInvoiceId: row.disposals[0].salesInvoiceId,
+            finalDepreciationAmount: money(row.disposals[0].finalDepreciationAmount),
+            reason: row.disposals[0].reason,
+            journalEntryId: row.disposals[0].journalEntryId,
           }
         : null,
       depreciationHistory: row.depreciationLines
@@ -436,6 +466,12 @@ export class FixedAssetService {
       await lockAssets(tx, actor.companyId, [id]);
       const asset = await tx.fixedAsset.findFirst({ where: { id, companyId: actor.companyId }, include: { category: true } });
       if (!asset) throw new FixedAssetError("ASSET_NOT_FOUND", "Asset not found");
+      const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+      if (prior) {
+        if (prior.sourceDocumentId !== asset.id || asset.capitalizationJournalEntryId !== prior.id || prior.sourceDocumentType !== "fixed_asset_capitalization")
+          throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+        return { id, number: asset.number, journalEntryId: prior.id, cost: money(asset.acquisitionCost), replay: true };
+      }
       if (asset.status !== "DRAFT") throw new FixedAssetError("ASSET_NOT_DRAFT", "This asset is already in the ledger");
       if (!asset.category.isActive) throw new FixedAssetError("CATEGORY_INACTIVE", "The asset's category is inactive");
       const digits = await minorUnitDigits(tx, asset.currency);
@@ -446,7 +482,7 @@ export class FixedAssetService {
       }
       const forbidden = [asset.category.assetAccountId, asset.category.accumulatedDepreciationAccountId, asset.category.depreciationExpenseAccountId];
       const source = await tx.account.findFirst({ where: { id: sourceAccountId, companyId: actor.companyId, isPostable: true, isActive: true } });
-      if (!source || forbidden.includes(source.id)) throw new FixedAssetError("SOURCE_ACCOUNT_INVALID", "Choose an active postable account other than this category's own accounts");
+      if (!source || forbidden.includes(source.id) || await isAssetControl(tx, actor.companyId, source.id)) throw new FixedAssetError("SOURCE_ACCOUNT_INVALID", "Choose an active postable account other than this category's own accounts");
       const period = await findOpenFiscalPeriod(tx, actor.companyId, asset.acquisitionDate);
       if (!period) throw new FixedAssetError("NO_OPEN_PERIOD", "No open fiscal period covers the acquisition date");
       const lines: JournalLineInput[] = [
@@ -476,7 +512,7 @@ export class FixedAssetService {
       });
       return { id, number: asset.number, journalEntryId: posting.journalEntryId, cost: money(asset.acquisitionCost) };
     });
-    await this.audit.log({ actorId: actor.id, action: "fixed_asset.capitalized", entityType: "FixedAsset", entityId: id, after: { number: result.number, cost: result.cost, sourceAccountId, journalEntryId: result.journalEntryId }, correlationId });
+    if (!("replay" in result)) await this.audit.log({ actorId: actor.id, action: "fixed_asset.capitalized", entityType: "FixedAsset", entityId: id, after: { number: result.number, cost: result.cost, sourceAccountId, journalEntryId: result.journalEntryId }, correlationId });
     return { id: result.id, number: result.number, journalEntryId: result.journalEntryId };
   }
 
@@ -487,6 +523,12 @@ export class FixedAssetService {
   async registerOpening(input: OpeningAssetInput, actor: FixedAssetActor, correlationId: string, idempotencyKey: string): Promise<PostedAssetResult> {
     const id = newId();
     const result = await this.prisma.$transaction(async (tx) => {
+      const prior = await priorAssetPosting(tx, actor.companyId, idempotencyKey);
+      if (prior) {
+        const previous = await tx.fixedAsset.findFirst({ where: { companyId: actor.companyId, sourceType: "OPENING", capitalizationJournalEntryId: prior.id } });
+        if (!previous || prior.sourceDocumentType !== "fixed_asset_opening") throw new FixedAssetError("NOTHING_CHANGED", "Posting key belongs to another document");
+        return { id: previous.id, number: previous.number, journalEntryId: prior.id, replay: true };
+      }
       const data = await this.resolveDetails(tx, actor.companyId, input);
       const category = data.category;
       const opening = new Prisma.Decimal(input.openingAccumulatedDepreciation);
@@ -551,7 +593,7 @@ export class FixedAssetService {
       });
       return { id, number, journalEntryId: posting.journalEntryId, cost: money(cost), opening: money(opening) };
     });
-    await this.audit.log({ actorId: actor.id, action: "fixed_asset.opening_registered", entityType: "FixedAsset", entityId: id, after: { ...result }, correlationId });
+    if (!("replay" in result)) await this.audit.log({ actorId: actor.id, action: "fixed_asset.opening_registered", entityType: "FixedAsset", entityId: id, after: { ...result }, correlationId });
     return { id: result.id, number: result.number, journalEntryId: result.journalEntryId };
   }
 
@@ -629,7 +671,11 @@ export class FixedAssetService {
         acquisitionCost: cost,
         residualValue: residual,
         usefulLifeMonths,
-        depreciationMethod: category.depreciationMethod,
+        depreciationMethod: category.isDepreciable ? (input.depreciationMethod ?? (category.depreciationMethod as DepreciationMethod)) : "STRAIGHT_LINE",
+        decliningRatePercent: input.depreciationMethod === "DECLINING_BALANCE" && input.decliningRatePercent ? new Prisma.Decimal(input.decliningRatePercent) : null,
+        switchToStraightLine: input.switchToStraightLine ?? true,
+        expectedUnits: input.depreciationMethod === "UNITS_OF_PRODUCTION" && input.expectedUnits ? new Prisma.Decimal(input.expectedUnits) : null,
+        quantity: input.quantity ?? 1,
         openingAccumulatedDepreciation: ZERO,
         openingAsOfDate: null as Date | null,
         currency,

@@ -333,7 +333,10 @@
           "employeeAccounts": "Employee accounts (advances, salary payable, end of service)"
         }
       },
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "contra": "Contra account",
+      "contraHint": "Turn on for an account that reduces its group, such as accumulated depreciation. It then carries the opposite balance side.",
+      "hasPostings": "Entries are already posted to this account, so its contra setting cannot be changed."
     },
     "trialBalance": {
       "title": "Trial balance",
@@ -750,8 +753,11 @@
         "CASH_ACCOUNTS_PARENT": "Cash accounts folder",
         "BANK_ACCOUNTS_PARENT": "Bank accounts folder",
         "FIXED_ASSET_DISPOSAL_LOSS": "Loss on disposal of fixed assets",
+        "FIXED_ASSET_DISPOSAL_GAIN": "Gain on disposal of fixed assets",
         "OPENING_BALANCE_EQUITY": "Opening balance equity",
-        "BANK_FEES_EXPENSE": "Bank fees expense"
+        "BANK_FEES_EXPENSE": "Bank fees expense",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Fixed asset impairment loss",
+        "FIXED_ASSET_SALE_CLEARING": "Fixed asset sale clearing"
       },
       "keyHints": {
         "CUSTOMER_LEDGER_PARENT": "An asset folder, not a postable account. Individual customer accounts are created under it.",
@@ -781,6 +787,7 @@
         "CASH_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "BANK_ACCOUNTS_PARENT": "An asset folder. Its active postable accounts appear for the matching payment method.",
         "FIXED_ASSET_DISPOSAL_LOSS": "Debited with the book value still left on an asset when it is scrapped or written off.",
+        "FIXED_ASSET_DISPOSAL_GAIN": "Credited with what an asset is sold for above its book value.",
         "OPENING_BALANCE_EQUITY": "An equity account. Credited with the book value of an asset registered with its opening balance.",
         "BANK_FEES_EXPENSE": "Debited with the charge the bank takes on a transfer, entered on the supplier payment voucher."
       }
@@ -3133,7 +3140,8 @@
     "disposalTypes": {
       "SCRAP": "Scrapped",
       "LOSS": "Lost or stolen",
-      "WRITE_OFF": "Written off"
+      "WRITE_OFF": "Written off",
+      "SALE": "Sold"
     },
     "months": {
       "jan": "January",
@@ -3360,12 +3368,22 @@
       "entry": "Journal entry",
       "reversalEntry": "Reversal entry"
     },
+    "print": {
+      "tag": "Print asset label",
+      "handover": "Custody handover",
+      "released": "Released by",
+      "received": "Received by"
+    },
     "reports": {
+      "horizon": "{{count}} months",
+      "forecastNote": "From next month, excluding past due amounts. Paused or production-based assets excluded from the projection: {{count}}.",
+      "noForecast": "No depreciation is scheduled for this period.",
       "title": "Fixed asset reports",
       "subtitle": "The register at any date, movement over a period, and a check that the register agrees with the ledger.",
       "tabs": {
         "register": "Register",
         "movement": "Movement",
+        "forecast": "Depreciation forecast",
         "reconciliation": "Ledger check"
       },
       "asOf": "As of",
@@ -3399,7 +3417,8 @@
         "depreciationClosing": "Closing",
         "netBookValueOpening": "Opening book value",
         "netBookValueClosing": "Closing book value"
-      }
+      },
+      "viewEntries": "View entries"
     },
     "entry": {
       "account": "Account",
@@ -3444,7 +3463,115 @@
       "DISPOSAL_BEFORE_DEPRECIATED": "Depreciation is already posted past this date. Reverse that run first or choose a later date.",
       "DISPOSAL_BEFORE_ACQUISITION": "The disposal date cannot be before the asset entered the ledger.",
       "NOTHING_CHANGED": "The transfer changes nothing.",
-      "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping."
+      "MAPPING_MISSING": "An account mapping this needs is not set. Set it in Settings > Account mapping.",
+      "METHOD_INPUT_REQUIRED": "Enter the declining rate or the expected units for this method.",
+      "NOT_DEPRECIATED_TO_DATE": "Post depreciation up to the month before the effective date first.",
+      "EFFECTIVE_NOT_MONTH_START": "A change takes effect on the first day of a month.",
+      "RUN_HAS_ASSET_CHANGE": "An asset in this run was changed afterwards, so the run cannot be reversed.",
+      "ASSET_PAUSED": "Resume depreciation on this asset first.",
+      "ASSET_NOT_PAUSED": "This asset is not paused.",
+      "AMOUNT_INVALID": "The amount must be above zero and within the book value.",
+      "SPLIT_QUANTITY_INVALID": "Split at least one unit and keep at least one.",
+      "NOT_UNITS_METHOD": "This asset is not depreciated by units.",
+      "SALE_REVERSAL_BLOCKED": "The month of the asset sale is closed."
+    },
+    "setup": {
+      "bannerTitle": "Fixed assets is not fully set up yet",
+      "fix": "Fix",
+      "open": "Set up fixed assets",
+      "askAdmin": "Ask a user who can manage accounts and categories to finish the setup.",
+      "missing": {
+        "COST_ACCOUNTS": "No account to hold asset cost",
+        "CONTRA_ACCOUNTS": "No accumulated depreciation (contra) account",
+        "EXPENSE_ACCOUNTS": "No depreciation expense account",
+        "CATEGORY": "No depreciable asset category",
+        "FIXED_ASSET_DISPOSAL_LOSS": "No account for losses on disposal",
+        "FIXED_ASSET_SALE_CLEARING": "Sale clearing account is missing",
+        "FIXED_ASSET_IMPAIRMENT_LOSS": "Impairment loss account is missing",
+        "FIXED_ASSET_DISPOSAL_GAIN": "No account for gains on disposal",
+        "OPENING_BALANCE_EQUITY": "No opening balance equity account"
+      },
+      "title": "Set up fixed assets",
+      "intro": "Only what is missing is created. Nothing that already exists is changed.",
+      "lifeNotice": "The useful lives are a starting proposal, not a tax rule. Edit them and confirm with your accountant.",
+      "willCreate": "Will be created",
+      "exists": "Already there",
+      "categoryExists": "Category already exists",
+      "mapped": "Already mapped",
+      "mappings": "Posting accounts",
+      "apply": "Create what is missing",
+      "registerDisabled": "Create an asset category first.",
+      "openingDisabled": "An asset category and an opening balance equity account are needed first.",
+      "progress": "{{count}} of {{total}} complete",
+      "loadFailed": "Could not check asset accounts.",
+      "sellDisabled": "Map the sale clearing, gain and loss accounts first.",
+      "disposeDisabled": "Map the account for losses on disposal first."
+    },
+    "automation": {
+      "title": "Automatic depreciation",
+      "hint": "Posts every completed month that is still missing, from the day you choose. A closed month is skipped and caught up in the next open one.",
+      "enabled": "Post depreciation automatically",
+      "day": "Day of the month (1–28)",
+      "email": "Notify this email (optional)",
+      "language": "Email language",
+      "log": "What the job did",
+      "logEmpty": "Nothing yet.",
+      "outcome": {
+        "POSTED": "posted",
+        "SKIPPED_LOCKED": "skipped: period closed or missing",
+        "STOPPED_REVERSED": "stopped: the run was reversed, post it by hand",
+        "FAILED": "failed"
+      }
+    },
+    "actions": {
+      "sell": "Sell",
+      "addCost": "Add cost",
+      "estimate": "Change estimate",
+      "impair": "Impairment",
+      "pause": "Pause",
+      "resume": "Resume",
+      "split": "Split units",
+      "usage": "Record usage",
+      "effectiveDate": "Effective from (first day of a month)",
+      "amount": "Amount",
+      "paidFrom": "Paid from",
+      "remainingMonths": "Remaining life in months (optional)",
+      "residual": "New residual value (optional)",
+      "note": "Note",
+      "mode": "After the pause",
+      "EXTEND": "Extend the life by the paused months",
+      "SPREAD": "Keep the end date",
+      "quantity": "Units to separate",
+      "usageDate": "Usage date",
+      "units": "Units used",
+      "customer": "Customer",
+      "saleDate": "Sale date",
+      "price": "Price before VAT",
+      "taxCode": "Tax code",
+      "sellHint": "Issues a tax invoice and takes the asset off the register in one step.",
+      "confirm": "Post",
+      "history": "Changes",
+      "pausedFrom": "Depreciation paused from {{date}}",
+      "viewInvoice": "View sales invoice",
+      "types": {
+        "ADDITION": "Cost added",
+        "ESTIMATE": "Estimate changed",
+        "IMPAIRMENT": "Impairment",
+        "PAUSE": "Paused",
+        "RESUME": "Resumed",
+        "SPLIT_OUT": "Units separated",
+        "SPLIT_IN": "Separated from"
+      }
+    },
+    "method": {
+      "label": "Method",
+      "STRAIGHT_LINE": "Straight line, by the day",
+      "DECLINING_BALANCE": "Declining balance",
+      "UNITS_OF_PRODUCTION": "Units of production",
+      "rate": "Yearly rate %",
+      "switch": "Switch to straight line when higher",
+      "expected": "Expected lifetime units",
+      "quantity": "Quantity of units"
     }
   },
   "ai": {

@@ -96,8 +96,8 @@ export class CashFlowService {
       const meta = metaMap.get(id);
       if (!meta) continue;
 
-      const beginBal = netBalance(beginMap.get(id) ?? { debit: 0n, credit: 0n }, meta.normal_balance);
-      const endBal   = netBalance(endMap.get(id)   ?? { debit: 0n, credit: 0n }, meta.normal_balance);
+      const beginBal = netBalance(beginMap.get(id) ?? { debit: 0n, credit: 0n }, meta.type);
+      const endBal   = netBalance(endMap.get(id)   ?? { debit: 0n, credit: 0n }, meta.type);
       const change = endBal - beginBal;
 
       const code = meta.code;
@@ -209,10 +209,10 @@ export class CashFlowService {
   }
 
   private fetchAllAccountMeta(companyId: string): Promise<
-    Array<{ account_id: string; code: string; normal_balance: string }>
+    Array<{ account_id: string; code: string; type: string }>
   > {
     return this.prisma.$queryRaw`
-      SELECT id AS account_id, code, normal_balance
+      SELECT id AS account_id, code, type
       FROM accounts
       WHERE company_id = ${companyId}
         AND type IN ('ASSET', 'LIABILITY', 'EQUITY')
@@ -226,11 +226,12 @@ function isCashAccount(code: string): boolean {
   return code.startsWith("11101") || code.startsWith("11102");
 }
 
-function netBalance(
-  bal: { debit: bigint; credit: bigint },
-  normalBalance: string,
-): bigint {
-  return normalBalance === "DEBIT" ? bal.debit - bal.credit : bal.credit - bal.debit;
+// Signed by the statement section (assets debit-positive, liabilities and equity credit-positive), so a contra account
+// such as accumulated depreciation reduces its group.
+// REVIEW: depreciation is therefore netted inside the non-current asset change; an indirect-method add-back in operating
+// activities is a presentation choice for the accountant.
+function netBalance(bal: { debit: bigint; credit: bigint }, type: string): bigint {
+  return type === "ASSET" ? bal.debit - bal.credit : bal.credit - bal.debit;
 }
 
 function toBalanceMap(rows: BalanceRow[]): Map<string, { debit: bigint; credit: bigint }> {

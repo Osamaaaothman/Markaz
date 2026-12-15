@@ -9,10 +9,10 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const base = "http://127.0.0.1:5189";
+const base = "http://127.0.0.1:5410";
 const output = new URL("../output/fixed-assets-qa/", import.meta.url);
 await mkdir(output, { recursive: true });
-const server = spawn(process.execPath, [root + "/node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "5189"], { cwd: root + "/apps/web", stdio: "ignore" });
+const server = spawn(process.execPath, [root + "/node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "5410", "--strictPort"], { cwd: root + "/apps/web", stdio: "ignore" });
 
 const acc = (id, code, name, nameAr, type, normalBalance = type === "ASSET" || type === "EXPENSE" ? "DEBIT" : "CREDIT") => ({ id, code, name, nameAr, type, normalBalance });
 const accounts = [
@@ -38,19 +38,31 @@ const assets = [
 ];
 const history = Array.from({ length: 10 }, (_, i) => ({ runId: `run-${i + 1}`, runNumber: `DEP-2026-${String(i + 1).padStart(6, "0")}`, periodYear: 2026, periodMonth: i + 1, fromDate: `2026-${String(i + 1).padStart(2, "0")}-01`, toDate: `2026-${String(i + 1).padStart(2, "0")}-28`, days: 30, amount: "1770.0000", accumulatedAfter: (1770 * (i + 1)).toFixed(4), netBookValueAfter: (120000 - 1770 * (i + 1)).toFixed(4), isCatchUp: i === 0, journalEntryId: "je-1" }));
 const projected = Array.from({ length: 6 }, (_, i) => ({ year: 2026 + Math.floor((10 + i) / 12), month: ((10 + i) % 12) + 1, fromDate: "2026-11-01", toDate: "2026-11-30", days: 30, amount: "1770.0000", accumulated: (17700 + 1770 * (i + 1)).toFixed(4), netBookValue: (102300 - 1770 * (i + 1)).toFixed(4) }));
-const detail = { ...assets[0], description: "Field operations pickup", depreciationMethod: "STRAIGHT_LINE", isDepreciable: true, openingAccumulatedDepreciation: "0.0000", openingAsOfDate: null, lastDepreciationDay: "2030-12-31", serialNumber: "JTF-889921", barcode: "4006381333931", supplier: { id: "sup-1", ref: "PRT-000010", name: "Abdul Latif Jameel" }, sourceAccount: ref(accounts[0]), capitalizationJournalEntryId: "je-0", capitalizedAt: "2026-01-01T08:00:00Z", supplierInvoiceId: null, disposal: null, depreciationHistory: history, projectedSchedule: projected, transfers: [{ id: "t1", transferDate: "2026-03-01", fromLocation: "Jeddah", toLocation: "Riyadh HQ", fromCustodian: null, toCustodian: "Ahmad Ali", fromCostCenter: null, toCostCenter: null, reason: "Branch move" }], version: 3 };
+const detail = { ...assets[0], quantity: 1, events: [], pausedFrom: null, description: "Field operations pickup", depreciationMethod: "STRAIGHT_LINE", isDepreciable: true, openingAccumulatedDepreciation: "0.0000", openingAsOfDate: null, lastDepreciationDay: "2030-12-31", serialNumber: "JTF-889921", barcode: "4006381333931", supplier: { id: "sup-1", ref: "PRT-000010", name: "Abdul Latif Jameel" }, sourceAccount: ref(accounts[0]), capitalizationJournalEntryId: "je-0", capitalizedAt: "2026-01-01T08:00:00Z", supplierInvoiceId: null, disposal: null, depreciationHistory: history, projectedSchedule: projected, transfers: [{ id: "t1", transferDate: "2026-03-01", fromLocation: "Jeddah", toLocation: "Riyadh HQ", fromCustodian: null, toCustodian: "Ahmad Ali", fromCostCenter: null, toCostCenter: null, reason: "Branch move" }], version: 3 };
 const runLines = [{ assetId: "fa-1", assetNumber: "VEH-000001", assetName: "Toyota Hilux 2026", assetNameAr: "تويوتا هايلكس 2026", categoryName: "Vehicles", categoryNameAr: "سيارات", costCenterId: null, fromDate: "2026-10-01", toDate: "2026-10-31", days: 31, amount: "1770.0000", accumulatedAfter: "17700.0000", netBookValueAfter: "102300.0000", isCatchUp: false, fullyDepreciated: false }];
 const run = { id: "run-10", number: "DEP-2026-000010", periodYear: 2026, periodMonth: 10, runDate: "2026-10-31", currency: "SAR", totalAmount: "1770.0000", assetCount: 1, status: "POSTED", journalEntryId: "je-1", reversalJournalEntryId: null, reversalReason: null, reversedAt: null, createdAt: "2026-11-01T08:00:00Z" };
 const movementRow = { costOpening: "0.0000", costAdditions: "120000.0000", costDisposals: "0.0000", costClosing: "120000.0000", depreciationOpening: "0.0000", depreciationOnOpeningAssets: "0.0000", depreciationCharge: "17700.0000", depreciationOnDisposals: "0.0000", depreciationClosing: "17700.0000", netBookValueOpening: "0.0000", netBookValueClosing: "102300.0000" };
 
+let setupPreview = false;
 function fixture(path, url) {
+  if (path === "/v1/tax-codes") return [{ id: "tax-id", code: "TEST", rate: "0" }];
+  if (setupPreview && path === "/v1/fixed-asset-setup/readiness") return {
+    ready: false, canRegister: false, canRegisterOpening: false, canDispose: false, canSell: false,
+    items: ["CATEGORY", "FIXED_ASSET_SALE_CLEARING", "FIXED_ASSET_IMPAIRMENT_LOSS"].map((key) => ({ key, done: false })),
+  };
+  if (path === "/v1/fixed-asset-setup") return {
+    classes: [{ ...categories[0], key: "VEH", usefulLifeMonths: 60, categoryExists: false,
+      accounts: accounts.slice(1).map((a, i) => ({ ...a, role: ["COST", "ACCUMULATED", "EXPENSE"][i], action: "REUSE" })) }],
+    mappings: [{ key: "FIXED_ASSET_SALE_CLEARING", name: "Sale clearing", nameAr: "وسيط البيع", code: "1112002", action: "CREATE", alreadyMapped: false }],
+  };
   if (path === "/v1/users/me")
-    return { id: "qa", email: "qa@example.test", companyId: "sample", companyName: "Sample company", companyNameAr: "شركة تجريبية", companyDefaultCurrency: "SAR", ref: "QA", roles: [], permissions: ["fixed_asset:read", "fixed_asset:create", "fixed_asset:update", "fixed_asset:capitalize", "fixed_asset:dispose", "fixed_asset_category:read", "fixed_asset_category:manage", "depreciation_run:read", "depreciation_run:post", "depreciation_run:reverse", "account:read", "employee:read", "party:read"] };
+    return { id: "qa", email: "qa@example.test", companyId: "sample", companyName: "Sample company", companyNameAr: "شركة تجريبية", companyDefaultCurrency: "SAR", ref: "QA", roles: [], permissions: ["fixed_asset:read", "fixed_asset:create", "fixed_asset:update", "fixed_asset:capitalize", "fixed_asset:dispose", "fixed_asset_category:read", "fixed_asset_category:manage", "depreciation_run:read", "depreciation_run:post", "depreciation_run:reverse", "account:read", "employee:read", "party:read", "account:create", "account_mapping:update", "sales_invoice:create", "tax_code:read"] };
   if (path === "/v1/purchasing/pending-counts") return {};
   if (path === "/v1/accounts") return accounts;
   if (path === "/v1/employees/all") return [{ id: "emp-1", ref: "EMP-000001", name: "Ahmad Ali", nameAr: "أحمد علي" }];
   if (path === "/v1/cost-centers") return [];
   if (path === "/v1/parties") return { data: [{ id: "sup-1", ref: "PRT-000010", name: "Abdul Latif Jameel", nameAr: null, kind: "COMPANY" }], pageInfo: { hasMore: false, nextCursor: null } };
+  if (path === "/v1/fixed-asset-setup/readiness") return { ready: true, canRegister: true, canRegisterOpening: true, canDispose: true, canSell: true, items: [] };
   if (path === "/v1/fixed-asset-categories") return categories;
   if (path === "/v1/fixed-assets") return { items: assets, total: 2, page: 1, pageSize: 25, totals: { acquisitionCost: "120000.0000", accumulatedDepreciation: "17700.0000", netBookValue: "102300.0000" } };
   if (path === "/v1/fixed-assets/fa-1") return detail;
@@ -62,12 +74,18 @@ function fixture(path, url) {
   if (path === "/v1/fixed-assets/reports/register")
     return { asOf: url.searchParams.get("asOf"), currency: "SAR", rows: [{ assetId: "fa-1", number: "VEH-000001", name: "Toyota Hilux 2026", nameAr: "تويوتا هايلكس 2026", categoryId: "cat-veh", categoryName: "Vehicles", categoryNameAr: "سيارات", inServiceDate: "2026-01-01", usefulLifeMonths: 60, cost: "120000.0000", accumulatedDepreciation: "17700.0000", netBookValue: "102300.0000", location: "Riyadh HQ", custodianName: "Ahmad Ali" }], byCategory: [{ categoryId: "cat-veh", categoryName: "Vehicles", categoryNameAr: "سيارات", count: 1, cost: "120000.0000", accumulatedDepreciation: "17700.0000", netBookValue: "102300.0000" }], totals: { count: 1, cost: "120000.0000", accumulatedDepreciation: "17700.0000", netBookValue: "102300.0000" } };
   if (path === "/v1/fixed-assets/reports/movement") return { from: "2026-01-01", to: "2026-11-19", currency: "SAR", rows: [{ categoryId: "cat-veh", categoryName: "Vehicles", categoryNameAr: "سيارات", ...movementRow }], totals: movementRow };
+  if (path === "/v1/fixed-assets/reports/forecast") return {
+    currency: "SAR", excluded: 0, yearOne: "21240.0000", twoYears: "42480.0000",
+    months: Array.from({ length: 24 }, (_, i) => ({ date: new Date(Date.UTC(2027, i + 1, 0)).toISOString().slice(0, 10), amount: "1770.0000" })),
+  };
   if (path === "/v1/fixed-assets/reports/reconciliation") return { asOf: "2026-11-19", currency: "SAR", isReconciled: true, rows: [{ accountId: "veh", accountCode: "1210001", accountName: "Vehicles", accountNameAr: "السيارات", role: "COST", registerAmount: "120000.0000", ledgerAmount: "120000.0000", difference: "0.0000" }, { accountId: "veh-acc", accountCode: "1219001", accountName: "Accumulated depreciation - vehicles", accountNameAr: "مجمع إهلاك السيارات", role: "ACCUMULATED_DEPRECIATION", registerAmount: "17700.0000", ledgerAmount: "17700.0000", difference: "0.0000" }] };
   return undefined;
 }
 
 // [name, path, text that must appear (by language), optional interaction]
 const pages = [
+  ["setup", "/fixed-assets", { en: "Create what is missing", ar: "إنشاء الناقص" }, (p, t) => p.getByRole("button", { name: t.fixedAssets.setup.open }).first().click()],
+  ["sale", "/fixed-assets/fa-1", { en: "Price before VAT", ar: "السعر قبل الضريبة" }, (p, t) => p.getByRole("button", { name: t.fixedAssets.actions.sell, exact: true }).first().click()],
   ["list", "/fixed-assets", { en: "VEH-000001", ar: "VEH-000001" }],
   ["new", "/fixed-assets/new", { en: "New fixed asset", ar: "أصل ثابت جديد" }],
   ["opening", "/fixed-assets/opening", { en: "Register an opening asset", ar: "تسجيل أصل افتتاحي" }],
@@ -80,6 +98,7 @@ const pages = [
   ["run-detail", "/fixed-assets/depreciation-runs/run-10", { en: "Reverse run", ar: "عكس التشغيل" }],
   ["report-register", "/fixed-assets/reports?tab=register", { en: "102,300.00", ar: "102,300.00" }],
   ["report-movement", "/fixed-assets/reports?tab=movement", { en: "Opening assets", ar: "أصول افتتاحية" }],
+  ["forecast", "/fixed-assets/reports?tab=forecast", { en: "21,240.00", ar: "21,240.00" }],
   ["report-reconciliation", "/fixed-assets/reports?tab=reconciliation", { en: "The register agrees with the ledger.", ar: "السجل مطابق للدفاتر." }],
 ];
 
@@ -122,6 +141,7 @@ try {
         return route.fulfill({ json: data });
       });
       for (const [name, path, expected, act] of pages) {
+        setupPreview = name === "setup";
         errors.length = 0;
         await page.goto(base + path);
         await page.waitForLoadState("networkidle");
@@ -140,6 +160,17 @@ try {
         const dir = await page.evaluate(() => document.documentElement.dir);
         if (dir !== (lang === "ar" ? "rtl" : "ltr")) failures.push(`${label}: dir=${dir}`);
         for (const e of errors) failures.push(`${label}: ${e}`);
+        if (name === "detail") {
+          await page.evaluate(() => { window.print = () => { document.body.dataset.printReady = "true"; }; });
+          await page.getByRole("button", { name: copy.fixedAssets.print.tag }).click();
+          await page.locator('body[data-print-ready="true"] .fa-print img').waitFor({ state: "attached" });
+          await page.emulateMedia({ media: "print" });
+          assert.equal(await page.locator(".fa-print").isVisible(), true);
+          assert.equal(await page.locator(".fa-print img").evaluate((img) => img.naturalWidth > 0), true);
+          assert.match(await page.locator(".fa-print").innerText(), /VEH-000001/);
+          await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+          await page.emulateMedia({ media: "screen" });
+        }
         await page.screenshot({ path: fileURLToPath(new URL(`${lang}-${device}-${name}.png`, output)), fullPage: true });
         cases++;
       }

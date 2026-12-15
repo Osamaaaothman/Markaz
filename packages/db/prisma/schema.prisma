@@ -136,6 +136,8 @@ model Company {
   inventoryShortfalls      InventoryShortfall[]
   inventoryCostSettlements InventoryCostSettlement[]
   salesInvoiceVoids        SalesInvoiceVoid[]
+  depreciationSetting DepreciationSetting?
+  depreciationJobLogs DepreciationJobLog[]
 
   @@map("companies")
 }
@@ -379,6 +381,8 @@ model Account {
   nameAr        String?  @map("name_ar") // Arabic display name; the English `name` stays the fallback
   type          String // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
   normalBalance String   @map("normal_balance") // DEBIT | CREDIT
+  // A contra account carries the opposite normal balance of its type (accumulated depreciation is a CREDIT asset).
+  isContra      Boolean  @default(false) @map("is_contra")
   parentId      String?  @map("parent_id")
   isPostable    Boolean  @default(true) @map("is_postable")
   isActive      Boolean  @default(true) @map("is_active")
@@ -515,6 +519,7 @@ model DocumentNumberSeries {
 // UPDATE/DELETE grant for erp_app — see the M2 migration), the same pattern already
 // proven for audit_log in M1.
 model JournalEntry {
+  fixedAssetSaleReversals FixedAssetDisposal[] @relation("FixedAssetSaleReversal")
   id                 String   @id
   companyId          String   @map("company_id")
   fiscalPeriodId     String   @map("fiscal_period_id")
@@ -1525,6 +1530,7 @@ model SalesInvoiceVoid {
 }
 
 model SalesInvoice {
+  fixedAssetSale FixedAssetDisposal?
   id                 String    @id
   companyId          String    @map("company_id")
   documentType       String    @map("document_type") // INVOICE | CREDIT_NOTE | DEBIT_NOTE
@@ -2445,7 +2451,16 @@ model FixedAsset {
   location                       String?
   serialNumber                   String?   @map("serial_number")
   barcode                        String?
-  sourceType                     String    @default("MANUAL") @map("source_type") // MANUAL | OPENING | SUPPLIER_INVOICE
+  sourceType                     String    @default("MANUAL") @map("source_type") // MANUAL | OPENING | SUPPLIER_INVOICE | SPLIT
+  quantity                       Int       @default(1)
+  basisAccumulated               Decimal?  @map("basis_accumulated") @db.Decimal(19, 4)
+  basisAsOfDate                  DateTime? @map("basis_as_of_date") @db.Date
+  endDateOverride                DateTime? @map("end_date_override") @db.Date
+  pausedFrom                     DateTime? @map("paused_from") @db.Date
+  registerFrom                   DateTime? @map("register_from") @db.Date
+  decliningRatePercent           Decimal?  @map("declining_rate_percent") @db.Decimal(7, 4)
+  switchToStraightLine           Boolean   @default(true) @map("switch_to_straight_line")
+  expectedUnits                  Decimal?  @map("expected_units") @db.Decimal(19, 4)
   sourceAccountId                String?   @map("source_account_id")
   supplierInvoiceLineId          String?   @unique @map("supplier_invoice_line_id")
   capitalizationJournalEntryId   String?   @map("capitalization_journal_entry_id")
@@ -2465,7 +2480,9 @@ model FixedAsset {
   supplierInvoiceLine        SupplierInvoiceLine?  @relation(fields: [supplierInvoiceLineId], references: [id], onDelete: Restrict)
   capitalizationJournalEntry JournalEntry?         @relation("FixedAssetCapitalization", fields: [capitalizationJournalEntryId], references: [id])
   depreciationLines          DepreciationRunLine[]
-  disposal                   FixedAssetDisposal?
+  disposals                  FixedAssetDisposal[]
+  events                     FixedAssetEvent[]
+  usage                      FixedAssetUsage[]
   transfers                  FixedAssetTransfer[]
 
   @@unique([companyId, number])
@@ -2534,17 +2551,25 @@ model DepreciationRunLine {
 
 // Insert-only. Taking an asset off the register (scrapped, lost, written off): its cost and depreciation leave the ledger.
 model FixedAssetDisposal {
+  salesInvoice SalesInvoice? @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  reversalEntry JournalEntry? @relation("FixedAssetSaleReversal", fields: [reversalJournalEntryId], references: [id], onDelete: Restrict)
   id                      String   @id
   companyId               String   @map("company_id")
   number                  String
-  assetId                 String   @unique @map("asset_id")
+  assetId                 String   @map("asset_id")
+  proceeds                Decimal  @default(0) @db.Decimal(19, 4)
+  salesInvoiceId          String?  @unique @map("sales_invoice_id")
+  previousStatus          String   @default("ACTIVE") @map("previous_status")
+  previousDepreciatedThrough DateTime? @map("previous_depreciated_through") @db.Date
+  reversalJournalEntryId  String?  @map("reversal_journal_entry_id")
+  reversedAt              DateTime? @map("reversed_at")
   disposalDate            DateTime @map("disposal_date") @db.Date
-  disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF
+  disposalType            String   @map("disposal_type") // SCRAP | LOSS | WRITE_OFF | SALE
   costAtDisposal          Decimal  @map("cost_at_disposal") @db.Decimal(19, 4)
   accumulatedAtDisposal   Decimal  @map("accumulated_at_disposal") @db.Decimal(19, 4)
   finalDepreciationAmount Decimal  @map("final_depreciation_amount") @db.Decimal(19, 4)
   finalDepreciationDays   Int      @map("final_depreciation_days")
-  // Negative = loss. Without proceeds (asset sales wait on plan decision D-FA-5) it is minus the book value.
+  // Net proceeds less carrying value. Negative means a loss.
   gainLoss                Decimal  @map("gain_loss") @db.Decimal(19, 4)
   reason                  String
   journalEntryId          String   @map("journal_entry_id")
@@ -2954,4 +2979,64 @@ model AiUsageDaily {
 
   @@id([companyId, userId, day])
   @@map("ai_usage_daily")
+}
+
+model DepreciationSetting {
+  companyId      String   @id @map("company_id")
+  autoEnabled    Boolean  @default(false) @map("auto_enabled")
+  dayOfMonth     Int      @default(1) @map("day_of_month")
+  notifyEmail    String?  @map("notify_email")
+  notifyLanguage String   @default("ar") @map("notify_language")
+  updatedBy      String   @map("updated_by")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  company        Company  @relation(fields: [companyId], references: [id])
+
+  @@map("depreciation_settings")
+}
+
+model DepreciationJobLog {
+  id          String   @id
+  companyId   String   @map("company_id")
+  periodYear  Int      @map("period_year")
+  periodMonth Int      @map("period_month")
+  outcome     String
+  runId       String?  @map("run_id")
+  errorCode   String?  @map("error_code")
+  createdAt   DateTime @default(now()) @map("created_at")
+  company     Company  @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, periodYear, periodMonth, outcome], map: "depreciation_job_logs_once_key")
+  @@map("depreciation_job_logs")
+}
+
+model FixedAssetEvent {
+  id               String   @id
+  companyId        String   @map("company_id")
+  assetId          String   @map("asset_id")
+  eventType        String   @map("event_type")
+  effectiveDate    DateTime @map("effective_date") @db.Date
+  costDelta        Decimal  @default(0) @map("cost_delta") @db.Decimal(19, 4)
+  accumulatedDelta Decimal  @default(0) @map("accumulated_delta") @db.Decimal(19, 4)
+  journalEntryId   String?  @map("journal_entry_id")
+  note             String?
+  actorId          String   @map("actor_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  asset            FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, assetId])
+  @@map("fixed_asset_events")
+}
+
+model FixedAssetUsage {
+  id        String   @id
+  companyId String   @map("company_id")
+  assetId   String   @map("asset_id")
+  usageDate DateTime @map("usage_date") @db.Date
+  units     Decimal  @db.Decimal(19, 4)
+  actorId   String   @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  asset     FixedAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([assetId, usageDate])
+  @@map("fixed_asset_usage")
 }

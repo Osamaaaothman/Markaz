@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "primereact/button";
 import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
+import { SplitButton } from "primereact/splitbutton";
 import { Tag } from "primereact/tag";
 import { usePermissions } from "../../shared/auth/use-permissions";
 import { formatCalendarDate } from "../../shared/lib/format-date";
@@ -14,13 +15,16 @@ import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
 import { CapitalizeDialog, DisposeDialog, EditInfoDialog, TransferDialog } from "./AssetActionDialogs";
+import { AssetChangeDialog, type AssetChangeKind } from "./AssetChangeDialogs";
+import { AssetPrint } from "./AssetPrint";
 import { AssetStatusTag } from "./AssetStatusTag";
 import { SectionTabs } from "./SectionTabs";
-import { fixedAssetErrorKey, useDeleteDraftAsset, useFixedAsset, type FixedAssetDetail, type ScheduleRow, type TransferRow } from "./use-fixed-assets";
+import { fixedAssetErrorKey, useDeleteDraftAsset, useFixedAsset, useFixedAssetReadiness, type AssetEventRow, type FixedAssetDetail, type ScheduleRow, type TransferRow } from "./use-fixed-assets";
 import "./fixed-assets.css";
+import { FixedAssetSetupBanner } from "./FixedAssetSetupBanner";
 
 const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
-type DialogName = "capitalize" | "transfer" | "dispose" | "info" | null;
+type DialogName = "capitalize" | "transfer" | "dispose" | "info" | AssetChangeKind | null;
 type DetailTab = "overview" | "schedule" | "transfers";
 
 // Percent of the depreciable amount already written off, from decimal strings (display only).
@@ -45,6 +49,8 @@ export function FixedAssetDetailPage(): React.JSX.Element {
   const { can } = usePermissions();
   const { data: asset, isPending, isError, refetch } = useFixedAsset(id);
   const remove = useDeleteDraftAsset();
+  const readiness = useFixedAssetReadiness().data;
+  const disposeBlocked = readiness && !readiness.canDispose ? t("fixedAssets.setup.disposeDisabled") : undefined;
   const [dialog, setDialog] = useState<DialogName>(null);
   const [tab, setTab] = useState<DetailTab>("overview");
 
@@ -63,6 +69,16 @@ export function FixedAssetDetailPage(): React.JSX.Element {
   const month = (y: number, m: number): string => `${t(`fixedAssets.months.${MONTH_KEYS[m - 1]}`)} ${y}`;
   const inService = asset.status === "ACTIVE" || asset.status === "FULLY_DEPRECIATED";
   const percent = progressPercent(asset);
+  const changeKinds: { readonly kind: AssetChangeKind; readonly key: string }[] = [
+    { kind: "estimate", key: "estimate" },
+    { kind: "impairment", key: "impair" },
+    { kind: "pause", key: "pause" },
+    ...(asset.quantity > 1 ? [{ kind: "split" as const, key: "split" }] : []),
+    ...(asset.depreciationMethod === "UNITS_OF_PRODUCTION" ? [{ kind: "usage" as const, key: "usage" }] : []),
+  ];
+  const changeItems = changeKinds.filter(({ kind }) =>
+    kind === "impairment" ? can("fixed_asset:dispose") : kind === "usage" ? can("fixed_asset:update") : can("fixed_asset:capitalize")
+  ).map((c) => ({ label: t(`fixedAssets.actions.${c.key}`), command: () => setDialog(c.kind) }));
 
   // Posted months come from the runs; the rest of the life is the projection from where the asset stands now.
   const postedMonths = new Set(asset.depreciationHistory.map((h) => `${h.periodYear}-${h.periodMonth}`));
@@ -115,13 +131,31 @@ export function FixedAssetDetailPage(): React.JSX.Element {
             <>
               <PermissionButton allowed={can("fixed_asset:update")} label={t("fixedAssets.detail.editInfo")} icon="pi pi-pencil" text onClick={() => setDialog("info")} />
               <PermissionButton allowed={can("fixed_asset:update")} label={t("fixedAssets.detail.transfer")} icon="pi pi-arrow-right-arrow-left" outlined onClick={() => setDialog("transfer")} />
-              <PermissionButton allowed={can("fixed_asset:dispose")} label={t("fixedAssets.detail.dispose")} icon="pi pi-times-circle" severity="danger" outlined onClick={() => setDialog("dispose")} />
+              <span title={disposeBlocked}>
+                <PermissionButton allowed={can("fixed_asset:dispose")} disabled={disposeBlocked !== undefined} label={t("fixedAssets.detail.dispose")} icon="pi pi-times-circle" severity="danger" outlined onClick={() => setDialog("dispose")} />
+              </span>
             </>
           ) : null}
+          {inService ? (
+            <>
+              <PermissionButton allowed={can("fixed_asset:dispose") && can("sales_invoice:create") && can("party:read") && can("tax_code:read")} label={t("fixedAssets.actions.sell")} icon="pi pi-receipt" disabled={!readiness?.canSell} tooltip={readiness?.canSell ? undefined : t("fixedAssets.setup.sellDisabled")} tooltipOptions={{ showOnDisabled: true }} outlined onClick={() => setDialog("sell")} />
+              {asset.pausedFrom ? (
+                <PermissionButton allowed={can("fixed_asset:capitalize")} label={t("fixedAssets.actions.resume")} icon="pi pi-play" outlined onClick={() => setDialog("resume")} />
+              ) : !can("fixed_asset:capitalize") ? (
+                changeItems.map((item) => <Button key={item.label} label={item.label} outlined onClick={item.command} />)
+              ) : (
+                <SplitButton label={t("fixedAssets.actions.addCost")} icon="pi pi-plus" outlined disabled={!can("fixed_asset:capitalize")} onClick={() => setDialog("additions")} model={changeItems} />
+              )}
+            </>
+          ) : null}
+          {inService ? <AssetPrint asset={asset} /> : null}
+          {asset.disposal?.salesInvoiceId ? <Button label={t("fixedAssets.actions.viewInvoice")} icon="pi pi-file" text onClick={() => void navigate(`/sales/invoices/${asset.disposal?.salesInvoiceId}`)} /> : null}
           {asset.supplierInvoiceId ? <Button label={t("fixedAssets.detail.openInvoice")} icon="pi pi-file" text onClick={() => void navigate(`/purchasing/invoices/${asset.supplierInvoiceId}`)} /> : null}
           {asset.capitalizationJournalEntryId ? <JournalEntryLinkButton entryId={asset.capitalizationJournalEntryId} /> : null}
         </div>
       </div>
+
+      <FixedAssetSetupBanner />
 
       {remove.isError ? <p className="erp-auth-card__error">{t(fixedAssetErrorKey(remove.error))}</p> : null}
       {asset.status === "DRAFT" ? <p className="fa-notice"><i className="pi pi-info-circle" /> {t("fixedAssets.detail.draftNotice")}</p> : null}
@@ -131,6 +165,8 @@ export function FixedAssetDetailPage(): React.JSX.Element {
           <i className="pi pi-times-circle" /> {t("fixedAssets.detail.disposedNotice", { date: date(asset.disposal.disposalDate), type: t(`fixedAssets.disposalTypes.${asset.disposal.disposalType}`), reason: asset.disposal.reason })}
         </p>
       ) : null}
+
+      {asset.pausedFrom ? <p className="fa-notice"><i className="pi pi-pause" /> {t("fixedAssets.actions.pausedFrom", { date: date(asset.pausedFrom) })}</p> : null}
 
       <div className="fa-kpis">
         <div className="fa-kpi">
@@ -246,9 +282,23 @@ export function FixedAssetDetailPage(): React.JSX.Element {
               <Column header={t("fixedAssets.fields.location")} body={(r: TransferRow) => t("fixedAssets.detail.fromTo", { from: r.fromLocation ?? "—", to: r.toLocation ?? "—" })} />
               <Column header={t("fixedAssets.fields.custodian")} body={(r: TransferRow) => t("fixedAssets.detail.fromTo", { from: r.fromCustodian ?? "—", to: r.toCustodian ?? "—" })} />
               <Column header={t("fixedAssets.fields.costCenter")} body={(r: TransferRow) => t("fixedAssets.detail.fromTo", { from: r.fromCostCenter ?? "—", to: r.toCostCenter ?? "—" })} />
+              <Column body={(r: TransferRow) => <AssetPrint asset={asset} transfer={r} />} />
               <Column header={t("fixedAssets.transfer.reason")} body={(r: TransferRow) => r.reason ?? "—"} />
             </DataTable>
           )}
+        </div>
+      ) : null}
+
+      {asset.events.length > 0 ? (
+        <div className="erp-card">
+          <h2 className="erp-card__title">{t("fixedAssets.actions.history")}</h2>
+          <DataTable value={[...asset.events]} className="erp-table" size="small" showGridlines>
+            <Column header={t("fixedAssets.actions.effectiveDate")} body={(r: AssetEventRow) => date(r.effectiveDate)} />
+            <Column header="" body={(r: AssetEventRow) => t(`fixedAssets.actions.types.${r.type}`)} />
+            <Column header={t("fixedAssets.fields.acquisitionCost")} body={(r: AssetEventRow) => <span dir="ltr">{money(r.costDelta)}</span>} />
+            <Column header={t("fixedAssets.fields.accumulatedDepreciation")} body={(r: AssetEventRow) => <span dir="ltr">{money(r.accumulatedDelta)}</span>} />
+            <Column header="" body={(r: AssetEventRow) => (r.journalEntryId ? <JournalEntryLinkButton entryId={r.journalEntryId} /> : null)} />
+          </DataTable>
         </div>
       ) : null}
 
@@ -260,6 +310,7 @@ export function FixedAssetDetailPage(): React.JSX.Element {
       {dialog === "transfer" ? <TransferDialog asset={asset} visible onHide={() => setDialog(null)} /> : null}
       {dialog === "dispose" ? <DisposeDialog asset={asset} visible onHide={() => setDialog(null)} /> : null}
       {dialog === "info" ? <EditInfoDialog asset={asset} visible onHide={() => setDialog(null)} /> : null}
+      {dialog && dialog !== "capitalize" && dialog !== "transfer" && dialog !== "dispose" && dialog !== "info" ? <AssetChangeDialog asset={asset} kind={dialog} onHide={() => setDialog(null)} /> : null}
     </div>
   );
 }

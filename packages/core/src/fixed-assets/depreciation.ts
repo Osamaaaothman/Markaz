@@ -59,7 +59,22 @@ export interface DepreciationProfile {
   readonly isDepreciable: boolean;
   // Digits of the currency's minor unit (2 for SAR).
   readonly minorUnitDigits: number;
+  // Straight line unless said otherwise.
+  readonly method?: DepreciationMethod;
+  // Declining balance: percentage of the book value written off per year of life.
+  readonly decliningRatePercent?: Prisma.Decimal | null;
+  readonly switchToStraightLine?: boolean;
+  // Units of production: lifetime units, and what was recorded and when.
+  readonly expectedUnits?: Prisma.Decimal | null;
+  readonly usage?: readonly { readonly date: Date; readonly units: Prisma.Decimal }[];
+  // Set by a pause or a change of estimate: the new last day of the life.
+  readonly lastDayOverride?: Date | null;
 }
+
+export type DepreciationMethod = "STRAIGHT_LINE" | "DECLINING_BALANCE" | "UNITS_OF_PRODUCTION";
+
+// Units of production has no end date of its own: usage decides when the asset is written down.
+const NO_END = new Date(Date.UTC(2999, 11, 31));
 
 export interface DepreciationWindow {
   // First day the schedule computes over (in-service date, or the day after the opening balance date).
@@ -72,7 +87,7 @@ export interface DepreciationWindow {
 
 export class DepreciationProfileError extends Error {
   constructor(
-    readonly code: "RESIDUAL_EXCEEDS_COST" | "OPENING_EXCEEDS_DEPRECIABLE" | "LIFE_REQUIRED" | "OPENING_AFTER_LIFE" | "OPENING_DATE_REQUIRED",
+    readonly code: "RESIDUAL_EXCEEDS_COST" | "OPENING_EXCEEDS_DEPRECIABLE" | "METHOD_INPUT_REQUIRED" | "LIFE_REQUIRED" | "OPENING_AFTER_LIFE" | "OPENING_DATE_REQUIRED",
     message: string,
   ) {
     super(message);
@@ -86,14 +101,17 @@ export function depreciationWindow(profile: DepreciationProfile): DepreciationWi
     throw new DepreciationProfileError("RESIDUAL_EXCEEDS_COST", "The residual value cannot exceed the cost");
   }
   if (!profile.isDepreciable) return null;
-  if (profile.usefulLifeMonths === null || profile.usefulLifeMonths < 1) {
+  const byUnits = profile.method === "UNITS_OF_PRODUCTION";
+  if (byUnits && !profile.expectedUnits?.greaterThan(0)) throw new DepreciationProfileError("METHOD_INPUT_REQUIRED", "Units of production needs the expected lifetime units");
+  if (profile.method === "DECLINING_BALANCE" && !profile.decliningRatePercent?.greaterThan(0)) throw new DepreciationProfileError("METHOD_INPUT_REQUIRED", "Declining balance needs a yearly rate");
+  if (!byUnits && (profile.usefulLifeMonths === null || profile.usefulLifeMonths < 1)) {
     throw new DepreciationProfileError("LIFE_REQUIRED", "A depreciable asset needs a useful life");
   }
   const depreciableAmount = profile.acquisitionCost.minus(profile.residualValue);
   if (profile.openingAccumulatedDepreciation.greaterThan(depreciableAmount)) {
     throw new DepreciationProfileError("OPENING_EXCEEDS_DEPRECIABLE", "Opening depreciation cannot exceed cost minus residual value");
   }
-  const lastDay = addDays(addMonths(profile.inServiceDate, profile.usefulLifeMonths), -1);
+  const lastDay = byUnits ? NO_END : profile.lastDayOverride ? utcDay(profile.lastDayOverride) : addDays(addMonths(profile.inServiceDate, profile.usefulLifeMonths!), -1);
   let startDate = utcDay(profile.inServiceDate);
   if (profile.openingAccumulatedDepreciation.greaterThan(0)) {
     if (!profile.openingAsOfDate) throw new DepreciationProfileError("OPENING_DATE_REQUIRED", "Opening depreciation needs the date it is stated at");
@@ -116,10 +134,46 @@ export function targetAccumulated(profile: DepreciationProfile, window: Deprecia
   if (day >= window.lastDay) return window.depreciableAmount;
   if (day < window.startDate) return opening;
   const remaining = window.depreciableAmount.minus(opening);
+  const round = (value: Prisma.Decimal): Prisma.Decimal => value.toDecimalPlaces(profile.minorUnitDigits, Prisma.Decimal.ROUND_HALF_UP);
+  if (profile.method === "UNITS_OF_PRODUCTION") {
+    const sum = (rows: NonNullable<DepreciationProfile["usage"]>) => rows.reduce((total, u) => total.plus(u.units), new Prisma.Decimal(0));
+    const usage = profile.usage ?? [];
+    const left = profile.expectedUnits!.minus(sum(usage.filter((u) => utcDay(u.date) < window.startDate)));
+    const used = sum(usage.filter((u) => utcDay(u.date) >= window.startDate && utcDay(u.date) <= day));
+    if (left.lessThanOrEqualTo(0) || used.greaterThanOrEqualTo(left)) return window.depreciableAmount;
+    return opening.plus(round(remaining.times(used).div(left)));
+  }
+  if (profile.method === "DECLINING_BALANCE") return opening.plus(round(declined(profile, window, remaining, day)));
   const totalDays = daysInclusive(window.startDate, window.lastDay);
   const elapsed = daysInclusive(window.startDate, day);
   const share = remaining.times(elapsed).div(totalDays).toDecimalPlaces(profile.minorUnitDigits, Prisma.Decimal.ROUND_HALF_UP);
   return opening.plus(share);
+}
+
+// Declining balance, one 12-month block of the life at a time, spread over the block's days. Anything the rate leaves
+// behind is taken on the last day of the life (the early return in targetAccumulated).
+// REVIEW: blocks run from the schedule start (not the fiscal year), and the switch to straight line happens in the first block
+// where the straight-line share of what is left is larger; the accountant must confirm both.
+function declined(profile: DepreciationProfile, window: DepreciationWindow, remaining: Prisma.Decimal, day: Date): Prisma.Decimal {
+  const rate = profile.decliningRatePercent!.div(100);
+  const bookAtStart = profile.acquisitionCost.minus(profile.openingAccumulatedDepreciation);
+  let taken = new Prisma.Decimal(0);
+  let blockStart = window.startDate;
+  for (let block = 0; block < 100 && blockStart <= day; block++) {
+    const nextStart = addMonths(window.startDate, (block + 1) * 12);
+    const blockDays = daysInclusive(blockStart, addDays(nextStart, -1));
+    const left = remaining.minus(taken);
+    let charge = bookAtStart.minus(taken).times(rate);
+    if (profile.switchToStraightLine !== false) {
+      const straight = left.times(blockDays).div(daysInclusive(blockStart, window.lastDay));
+      if (straight.greaterThan(charge)) charge = straight;
+    }
+    if (charge.greaterThan(left)) charge = left;
+    const elapsed = Math.min(daysInclusive(blockStart, day), blockDays);
+    taken = taken.plus(charge.times(elapsed).div(blockDays));
+    blockStart = nextStart;
+  }
+  return taken;
 }
 
 export interface DepreciationSlice {
@@ -198,6 +252,8 @@ export function projectedSchedule(profile: DepreciationProfile): ScheduleRow[] {
       if (slice.fullyDepreciated) break;
     }
     if (monthEnd(year, month) >= window.lastDay) break;
+    // Units of production can only be projected as far as usage has been recorded.
+    if (profile.method === "UNITS_OF_PRODUCTION" && !profile.usage?.some((u) => u.date > monthEnd(year, month))) break;
     month += 1;
     if (month > 12) {
       month = 1;

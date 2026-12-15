@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Button } from "primereact/button";
 import { Column } from "primereact/column";
 import { Dialog } from "primereact/dialog";
+import { InputSwitch } from "primereact/inputswitch";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
 import { SelectButton } from "primereact/selectbutton";
@@ -57,6 +58,10 @@ type ChartNodeData = AccountNodeData<ChartOfAccountEntry>;
 
 const ACCOUNT_TYPES = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
 
+function errorCode(error: unknown): string | undefined {
+  return error instanceof AxiosError ? (error.response?.data as { error?: { code?: string } } | undefined)?.error?.code : undefined;
+}
+
 // PrimeReact's Dropdown returns the whole option object when an option's value is null,
 // so "no parent" is a sentinel string that is mapped back to null at the form boundary.
 const NO_PARENT = "__none__";
@@ -69,6 +74,7 @@ const addAccountSchema = z.object({
   nameAr: z.string(),
   type: z.enum(ACCOUNT_TYPES),
   isPostable: z.boolean(),
+  isContra: z.boolean(),
   parentId: z.string().nullable(),
   partyId: z.string().nullable(),
   color: z.string().nullable(),
@@ -112,6 +118,7 @@ function AddAccountDialog({
       nameAr: "",
       type: "ASSET",
       isPostable: true,
+      isContra: false,
       parentId: null,
       partyId: null,
       color: null,
@@ -152,6 +159,7 @@ function AddAccountDialog({
         ...(values.nameAr.trim() ? { nameAr: values.nameAr.trim() } : {}),
         type: values.type,
         isPostable: values.isPostable,
+        isContra: values.isContra,
         parentId: values.parentId,
         ...(values.partyId ? { partyId: values.partyId } : {}),
         // Only a top-level account has a colour (its branch is drawn in it).
@@ -193,6 +201,12 @@ function AddAccountDialog({
   const codeHint = selectedParentId !== null && typedHint.kind !== "duplicate" ? ({ kind: "empty" } as const) : typedHint;
   const noRoomForCode =
     !typedCode.trim() && selectedParentId !== null && suggestNextCode(accounts, selectedParentId, selectedType) === null;
+
+  // A child of a contra folder starts as contra; the switch can still be changed before saving.
+  const parentIsContra = accounts.find((a) => a.id === selectedParentId)?.isContra ?? false;
+  useEffect(() => {
+    setValue("isContra", parentIsContra);
+  }, [selectedParentId, parentIsContra, setValue]);
 
   // A parent is a group, not a postable account: only leaf accounts are postable
   // (docs/05-ACCOUNTING-INTEGRITY-RULES.md §4). Picking one sets the type to the parent's
@@ -371,6 +385,16 @@ function AddAccountDialog({
           </small>
         </div>
 
+        <div className="erp-field">
+          <label htmlFor="acctContra">{t("accounting.chartOfAccounts.contra")}</label>
+          <Controller
+            control={control}
+            name="isContra"
+            render={({ field }) => <InputSwitch inputId="acctContra" checked={field.value} onChange={(e) => field.onChange(Boolean(e.value))} />}
+          />
+          <small className="erp-field__hint">{t("accounting.chartOfAccounts.contraHint")}</small>
+        </div>
+
         {/* Linked party — offered only to users who may read parties. */}
         {can("party:read") ? (
           <div className="erp-field">
@@ -432,6 +456,7 @@ function AddAccountDialog({
 // Only names, the linked party and (for a top-level account) the colour can change; the code,
 // type, parent and postable flag are fixed once an account exists.
 const editAccountSchema = z.object({
+  isContra: z.boolean(),
   name: z.string().trim().min(1, "required"),
   nameAr: z.string(),
   partyId: z.string().nullable(),
@@ -458,8 +483,6 @@ function AccountLifecycleSection({ account, onDone }: { account: ChartOfAccountE
   }, [account.id, account.isActive]);
 
   if (!can("account:update") && !can("account:delete")) return null;
-  const errorCode = (error: unknown): string | undefined =>
-    error instanceof AxiosError ? (error.response?.data as { error?: { code?: string } } | undefined)?.error?.code : undefined;
   const lines = usage.data
     ? (["ledgerLines", "mappings", "supplierInvoiceLines", "salesInvoiceLines", "payments", "salaryAdvances", "salaryAdvanceRepayments", "employeeAccounts", "children"] as const)
         .filter((key) => usage.data.usage[key] > 0)
@@ -567,7 +590,7 @@ function EditAccountDialog({
     formState: { errors },
   } = useForm<EditAccountValues>({
     resolver: zodResolver(editAccountSchema),
-    defaultValues: { name: "", nameAr: "", partyId: null, color: null },
+    defaultValues: { name: "", nameAr: "", partyId: null, color: null, isContra: false },
   });
 
   useEffect(() => {
@@ -575,7 +598,7 @@ function EditAccountDialog({
     updateAccount.reset();
     makeGroup.reset();
     setConfirmingGroup(false);
-    reset({ name: account.name, nameAr: account.nameAr ?? "", partyId: account.partyId, color: account.color });
+    reset({ name: account.name, nameAr: account.nameAr ?? "", partyId: account.partyId, color: account.color, isContra: account.isContra });
     // Reload the form only when another account is opened, not on every re-render.
   }, [account?.id]);
 
@@ -586,6 +609,7 @@ function EditAccountDialog({
         nameAr: values.nameAr.trim() || null,
         partyId: values.partyId,
         ...(isTopLevel ? { color: values.color } : {}),
+        ...(values.isContra !== account?.isContra ? { isContra: values.isContra } : {}),
       },
       { onSuccess: onHide },
     );
@@ -655,6 +679,16 @@ function EditAccountDialog({
           <InputText id="editAcctNameAr" dir="rtl" {...register("nameAr")} />
         </div>
 
+        <div className="erp-field">
+          <label htmlFor="editAcctContra">{t("accounting.chartOfAccounts.contra")}</label>
+          <Controller
+            control={control}
+            name="isContra"
+            render={({ field }) => <InputSwitch inputId="editAcctContra" checked={field.value} onChange={(e) => field.onChange(Boolean(e.value))} />}
+          />
+          <small className="erp-field__hint">{t("accounting.chartOfAccounts.contraHint")}</small>
+        </div>
+
         {can("party:read") ? (
           <div className="erp-field">
             <label htmlFor="editAcctParty">{t("accounting.chartOfAccounts.party")}</label>
@@ -688,7 +722,11 @@ function EditAccountDialog({
         ) : null}
 
         {updateAccount.isError ? (
-          <p className="erp-auth-card__error">{t("accounting.chartOfAccounts.updateError")}</p>
+          <p className="erp-auth-card__error">
+            {errorCode(updateAccount.error) === "ACCOUNT_HAS_POSTINGS"
+              ? t("accounting.chartOfAccounts.hasPostings")
+              : t("accounting.chartOfAccounts.updateError")}
+          </p>
         ) : null}
 
         <div className="erp-form__actions">

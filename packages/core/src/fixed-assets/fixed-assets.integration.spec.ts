@@ -1,8 +1,13 @@
+import { FixedAssetSetupService } from "./fixed-asset-setup.service.js";
+import { FixedAssetSaleService } from "./asset-sale.service.js";
+import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
+import { TaxCodeService } from "../purchasing/tax-code.service.js";
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
+import { ChartOfAccountsService, type AccountType } from "../accounting/chart-of-accounts.service.js";
 import { TrialBalanceService } from "../accounting/trial-balance.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { SupplierInvoiceError, SupplierInvoiceService } from "../purchasing/supplier-invoice.service.js";
@@ -23,6 +28,7 @@ describeIfDb("Fixed assets — real database", () => {
   const trialBalance = new TrialBalanceService(prisma);
   const mappings = new AccountMappingService(prisma, audit);
   const categories = new AssetCategoryService(prisma, audit);
+  const chart = new ChartOfAccountsService(prisma, audit);
   const assets = new FixedAssetService(prisma, engine, mappings, audit);
   // "Today" pinned to the end of 2026 so every month of 2026 can be run.
   const runs = new DepreciationRunService(prisma, engine, audit, () => new Date(Date.UTC(2026, 11, 31)));
@@ -41,12 +47,14 @@ describeIfDb("Fixed assets — real database", () => {
     for (let m = 1; m <= 12; m++) {
       await prisma.fiscalPeriod.create({ data: { id: newId(), companyId, fiscalYearId: fy.id, periodNumber: m, startDate: d(2026, m, 1), endDate: new Date(Date.UTC(2026, m, 0)) } });
     }
-    const make = async (code: string, type: string, normalBalance?: string): Promise<string> =>
-      (await prisma.account.create({ data: { id: newId(), ref: `T-${code}-${companyId.slice(-6)}`, companyId, code, name: code, type, normalBalance: normalBalance ?? (type === "ASSET" || type === "EXPENSE" ? "DEBIT" : "CREDIT") } })).id;
+    // Through the same service the API uses, never a raw insert: a test that builds its own accounts
+    // can pass while no customer is able to create them (see account-fixtures.spec.ts).
+    const make = async (code: string, type: AccountType, isContra = false): Promise<string> =>
+      (await chart.create({ code, name: code, type, isPostable: true, isContra }, actor, cid())).id;
     const acc = {
       bank: await make("1010", "ASSET"),
       vehicles: await make("1210", "ASSET"),
-      vehiclesAcc: await make("1219", "ASSET", "CREDIT"),
+      vehiclesAcc: await make("1219", "ASSET", true),
       land: await make("1220", "ASSET"),
       depExpense: await make("6210", "EXPENSE"),
       loss: await make("6290", "EXPENSE"),
@@ -86,6 +94,64 @@ describeIfDb("Fixed assets — real database", () => {
   const car = (t: Tenant, over: Partial<{ cost: string; inService: Date; acquired: Date }> = {}) =>
     assets.createDraft({ name: "Toyota Hilux", categoryId: t.vehicles.id, acquisitionDate: over.acquired ?? d(2026, 1, 1), inServiceDate: over.inService ?? d(2026, 1, 1), acquisitionCost: over.cost ?? "12000" }, t.actor, cid());
 
+  it("previews and applies setup twice without duplicating categories or remapping existing accounts", async () => {
+    const t = await company();
+    const setup = new FixedAssetSetupService(prisma, audit, chart, categories, mappings);
+    expect((await setup.readiness(t.companyId)).canSell).toBe(false);
+    const plan = await setup.preview(t.companyId);
+    const classes = plan.classes.filter((c) => !c.categoryExists).map((c) => ({ key: c.key, usefulLifeMonths: c.usefulLifeMonths }));
+    await setup.apply(classes, t.actor, cid());
+    const count = await categories.list(t.companyId);
+    expect(count.length).toBeGreaterThan(2);
+    await setup.apply(classes, t.actor, cid());
+    expect(await categories.list(t.companyId)).toEqual(count);
+    expect(await mappings.resolve(prisma, t.companyId, "FIXED_ASSET_DISPOSAL_LOSS")).toBe(t.acc.loss);
+    expect(await setup.readiness(t.companyId)).toMatchObject({ ready: true, canSell: true });
+  });
+
+  it("sells, retries, rolls back a second sale and restores the register on an authorised invoice void", async () => {
+    const t = await company();
+    const { actor, companyId } = t;
+    const invoices = new SalesInvoiceService(prisma, engine, mappings, audit, undefined, async () => {}, {
+      beforeCreditNote: async () => { throw new Error("Unexpected credit note"); },
+      afterVoid: (tx, id, user, correlation) => disposals.reverseSale(tx, id, user, correlation),
+    });
+    const sales = new FixedAssetSaleService(prisma, invoices, disposals, mappings);
+    const make = async (code: string, type: AccountType) =>
+      (await chart.create({ code, name: code, type, isPostable: true }, actor, cid())).id;
+    const clearing = await make("1112", "ASSET");
+    const gain = await make("4110", "REVENUE");
+    const ar = await make("1101", "ASSET");
+    const vat = await make("2201", "LIABILITY");
+    await mappings.set("ACCOUNTS_RECEIVABLE", ar, actor, cid());
+    await mappings.set("VAT_OUTPUT", vat, actor, cid());
+    await mappings.set("FIXED_ASSET_SALE_CLEARING", clearing, actor, cid());
+    await mappings.set("FIXED_ASSET_DISPOSAL_GAIN", gain, actor, cid());
+    const codes = await new TaxCodeService(prisma, audit).addSaudiDefaults(actor, cid());
+    const buyer = await prisma.party.create({ data: { id: newId(), ref: newId(), companyId, name: "Test buyer", kind: "COMPANY" } });
+    const asset = await car(t);
+    await assets.capitalize(asset.id, t.acc.bank, actor, cid(), newId());
+    const key = newId();
+    const input = { saleDate: d(2026, 2, 15), customerId: buyer.id, price: "13000.1234", taxCodeId: codes.find((c) => c.code === "VAT15")!.id };
+    const invoice = await sales.sell(asset.id, input, actor, cid(), key);
+    expect((await sales.sell(asset.id, input, actor, cid(), key)).id).toBe(invoice.id);
+    expect(await failsWith(sales.sell(asset.id, input, actor, cid(), newId()))).toBe("ASSET_NOT_IN_SERVICE");
+    expect(await prisma.salesInvoice.count({ where: { companyId } })).toBe(1);
+    expect(await balance(t, clearing)).toBe(0);
+    expect(await balance(t, ar)).toBe(Number(invoice.totalGross));
+    expect(await balance(t, gain)).toBeLessThan(0);
+    expect(await balance(t, vat)).toBeLessThan(0);
+    await assertBooksAgree(t);
+    await invoices.voidRejectedInvoice({ invoiceId: invoice.id, reason: "Test rejection" }, actor, cid());
+    for (const account of [ar, vat, gain, clearing, t.acc.vehiclesAcc, t.acc.depExpense]) expect(await balance(t, account)).toBe(0);
+    expect(await assets.get(asset.id, companyId)).toMatchObject({ status: "ACTIVE", disposal: null, depreciatedThrough: null });
+    await assertBooksAgree(t);
+    await sales.sell(asset.id, { ...input, price: "1000" }, actor, cid(), newId());
+    expect(await balance(t, t.acc.loss)).toBeGreaterThan(0);
+    expect(await balance(t, clearing)).toBe(0);
+    await assertBooksAgree(t);
+  });
+
   afterAll(async () => {
     await prisma.$disconnect();
   });
@@ -95,7 +161,9 @@ describeIfDb("Fixed assets — real database", () => {
     const draft = await car(t);
     expect(draft.number).toBe("VEH-000001");
     expect(draft.status).toBe("DRAFT");
-    const posted = await assets.capitalize(draft.id, t.acc.bank, t.actor, cid(), newId());
+    const key = newId();
+    const posted = await assets.capitalize(draft.id, t.acc.bank, t.actor, cid(), key);
+    expect(await assets.capitalize(draft.id, t.acc.bank, t.actor, cid(), key)).toEqual(posted);
     expect(posted.journalEntryId).toBeTruthy();
     expect(await balance(t, t.acc.vehicles)).toBeCloseTo(12000, 4);
     expect(await balance(t, t.acc.bank)).toBeCloseTo(-12000, 4);
@@ -109,7 +177,20 @@ describeIfDb("Fixed assets — real database", () => {
   it("refuses to capitalise from one of the category's own accounts", async () => {
     const t = await company();
     const draft = await car(t);
+    expect(await failsWith(assets.capitalize(draft.id, t.acc.land, t.actor, cid(), newId()))).toBe("SOURCE_ACCOUNT_INVALID");
     expect(await failsWith(assets.capitalize(draft.id, t.acc.vehiclesAcc, t.actor, cid(), newId()))).toBe("SOURCE_ACCOUNT_INVALID");
+  });
+
+  it("forecasts the next 24 calendar months without posting or including catch-up", async () => {
+    const t = await company();
+    const draft = await car(t);
+    await assets.capitalize(draft.id, t.acc.bank, t.actor, cid(), newId());
+    const forecast = await reports.forecast(t.companyId, d(2025, 12, 31));
+    expect(forecast.months).toHaveLength(24);
+    expect(forecast.yearOne).toBe("12000.0000");
+    expect(forecast.twoYears).toBe(forecast.yearOne);
+    expect((await reports.forecast(t.companyId, d(2026, 12, 31))).yearOne).toBe("0.0000");
+    expect(await balance(t, t.acc.vehiclesAcc)).toBe(0);
   });
 
   it("runs monthly depreciation by the day, refuses a second run of the same month and runs out of order", async () => {
@@ -300,8 +381,8 @@ describeIfDb("Fixed assets — real database", () => {
   });
   it("buys an asset on a supplier invoice: VAT to input VAT, net to the asset account, asset registered and depreciating", async () => {
     const t = await company();
-    const payable = await prisma.account.create({ data: { id: newId(), ref: `T-AP-${t.companyId.slice(-6)}`, companyId: t.companyId, code: "2110", name: "AP", type: "LIABILITY", normalBalance: "CREDIT" } });
-    const vat = await prisma.account.create({ data: { id: newId(), ref: `T-VAT-${t.companyId.slice(-6)}`, companyId: t.companyId, code: "1170", name: "VAT in", type: "ASSET", normalBalance: "DEBIT" } });
+    const payable = await chart.create({ code: "2110", name: "AP", type: "LIABILITY", isPostable: true }, t.actor, cid());
+    const vat = await chart.create({ code: "1170", name: "VAT in", type: "ASSET", isPostable: true }, t.actor, cid());
     await mappings.set("ACCOUNTS_PAYABLE", payable.id, t.actor, cid());
     await mappings.set("VAT_INPUT", vat.id, t.actor, cid());
     const tax = await prisma.taxCode.create({ data: { id: newId(), companyId: t.companyId, code: "S15", name: "Standard", rate: "15", treatment: "STANDARD" } });

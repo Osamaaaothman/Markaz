@@ -3,6 +3,18 @@ import { newId } from "@erp/shared";
 import type { IAuditLogger, TransactionClient } from "../contracts.js";
 import { FixedAssetError, money, type FixedAssetActor } from "./fixed-asset-common.js";
 
+// The accounting hardening release owns control_source and its precedence rules.
+// Load its helper only with that schema. A missing helper on a hardened build
+// must abort the transaction, never leave newly configured accounts unprotected.
+async function syncCategoryControls(tx: TransactionClient, companyId: string): Promise<void> {
+  if (!Prisma.dmmf.datamodel.models.some((model) =>
+    model.name === "Account" && model.fields.some((field) => field.name === "controlSource")
+  )) return;
+  const modulePath = "../accounting/control-accounts.js";
+  const controls: { syncControlAccounts(tx: TransactionClient, companyId: string): Promise<void> } = await import(modulePath);
+  await controls.syncControlAccounts(tx, companyId);
+}
+
 export interface CategoryAccountRef {
   readonly id: string;
   readonly code: string;
@@ -92,37 +104,42 @@ export class AssetCategoryService {
   }
 
   async create(input: CreateAssetCategoryInput, actor: FixedAssetActor, correlationId: string): Promise<AssetCategorySummary> {
-    const id = newId();
-    await this.prisma.$transaction(async (tx) => {
-      await this.assertUnique(tx, actor.companyId, input.code, input.numberPrefix, null);
-      await this.validateAccounts(tx, actor.companyId, {
-        isDepreciable: input.isDepreciable,
-        assetAccountId: input.assetAccountId,
-        accumulatedDepreciationAccountId: input.accumulatedDepreciationAccountId ?? null,
-        depreciationExpenseAccountId: input.depreciationExpenseAccountId ?? null,
-      });
-      await tx.fixedAssetCategory.create({
-        data: {
-          id,
-          companyId: actor.companyId,
-          code: input.code.trim().toUpperCase(),
-          name: input.name.trim(),
-          nameAr: input.nameAr?.trim() || null,
-          numberPrefix: input.numberPrefix.trim().toUpperCase(),
-          isDepreciable: input.isDepreciable,
-          defaultUsefulLifeMonths: input.isDepreciable ? (input.defaultUsefulLifeMonths ?? null) : null,
-          defaultResidualPercent: new Prisma.Decimal(input.defaultResidualPercent ?? "0"),
-          assetAccountId: input.assetAccountId,
-          accumulatedDepreciationAccountId: input.isDepreciable ? (input.accumulatedDepreciationAccountId ?? null) : null,
-          depreciationExpenseAccountId: input.isDepreciable ? (input.depreciationExpenseAccountId ?? null) : null,
-          createdBy: actor.id,
-          updatedBy: actor.id,
-        },
-      });
-    });
+    const id = await this.prisma.$transaction((tx) => this.createInTx(tx, input, actor));
     const created = (await this.get(id, actor.companyId))!;
     await this.audit.log({ actorId: actor.id, action: "fixed_asset_category.created", entityType: "FixedAssetCategory", entityId: id, after: { ...created }, correlationId });
     return created;
+  }
+
+  // The same checks inside a caller's transaction (the setup step). The caller writes the audit record.
+  async createInTx(tx: TransactionClient, input: CreateAssetCategoryInput, actor: FixedAssetActor): Promise<string> {
+    const id = newId();
+    await this.assertUnique(tx, actor.companyId, input.code, input.numberPrefix, null);
+    await this.validateAccounts(tx, actor.companyId, {
+      isDepreciable: input.isDepreciable,
+      assetAccountId: input.assetAccountId,
+      accumulatedDepreciationAccountId: input.accumulatedDepreciationAccountId ?? null,
+      depreciationExpenseAccountId: input.depreciationExpenseAccountId ?? null,
+    });
+    await tx.fixedAssetCategory.create({
+      data: {
+        id,
+        companyId: actor.companyId,
+        code: input.code.trim().toUpperCase(),
+        name: input.name.trim(),
+        nameAr: input.nameAr?.trim() || null,
+        numberPrefix: input.numberPrefix.trim().toUpperCase(),
+        isDepreciable: input.isDepreciable,
+        defaultUsefulLifeMonths: input.isDepreciable ? (input.defaultUsefulLifeMonths ?? null) : null,
+        defaultResidualPercent: new Prisma.Decimal(input.defaultResidualPercent ?? "0"),
+        assetAccountId: input.assetAccountId,
+        accumulatedDepreciationAccountId: input.isDepreciable ? (input.accumulatedDepreciationAccountId ?? null) : null,
+        depreciationExpenseAccountId: input.isDepreciable ? (input.depreciationExpenseAccountId ?? null) : null,
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      },
+    });
+    await syncCategoryControls(tx, actor.companyId);
+    return id;
   }
 
   async update(id: string, input: UpdateAssetCategoryInput, actor: FixedAssetActor, correlationId: string): Promise<AssetCategorySummary> {
@@ -169,6 +186,7 @@ export class AssetCategoryService {
           version: { increment: 1 },
         },
       });
+      await syncCategoryControls(tx, actor.companyId);
     });
     const after = (await this.get(id, actor.companyId))!;
     await this.audit.log({ actorId: actor.id, action: "fixed_asset_category.updated", entityType: "FixedAssetCategory", entityId: id, before: { ...before }, after: { ...after }, correlationId });
