@@ -113,7 +113,7 @@ describeIfDb("Fixed assets — real database", () => {
     const t = await company();
     const { actor, companyId } = t;
     const invoices = new SalesInvoiceService(prisma, engine, mappings, audit, undefined, async () => {}, {
-      beforeCreditNote: async () => { throw new Error("Unexpected credit note"); },
+      beforeCreditNote: () => Promise.reject(new Error("Unexpected credit note")),
       afterVoid: (tx, id, user, correlation) => disposals.reverseSale(tx, id, user, correlation),
     });
     const sales = new FixedAssetSaleService(prisma, invoices, disposals, mappings);

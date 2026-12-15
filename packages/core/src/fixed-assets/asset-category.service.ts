@@ -11,8 +11,13 @@ async function syncCategoryControls(tx: TransactionClient, companyId: string): P
     model.name === "Account" && model.fields.some((field) => field.name === "controlSource")
   )) return;
   const modulePath = "../accounting/control-accounts.js";
-  const controls: { syncControlAccounts(tx: TransactionClient, companyId: string): Promise<void> } = await import(modulePath);
-  await controls.syncControlAccounts(tx, companyId);
+  const controls: unknown = await import(modulePath);
+  if (!controls || typeof controls !== "object" || !("syncControlAccounts" in controls) ||
+      typeof controls.syncControlAccounts !== "function") {
+    throw new Error("Control account synchronization is missing from the accounting build");
+  }
+  const synchronize = controls.syncControlAccounts as (db: TransactionClient, company: string) => Promise<void>;
+  await synchronize(tx, companyId);
 }
 
 export interface CategoryAccountRef {

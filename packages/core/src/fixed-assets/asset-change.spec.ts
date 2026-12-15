@@ -171,7 +171,7 @@ describeIfDb("Changes to an asset in service — real database", () => {
     const codes = await new TaxCodeService(prisma, audit).addSaudiDefaults(t.actor, newId());
     const buyer = await prisma.party.create({ data: { id: newId(), ref: newId(), companyId: t.companyId, name: "Test buyer", kind: "COMPANY" } });
     const invoices = new SalesInvoiceService(prisma, engine, mappings, audit, undefined, async () => {}, {
-      beforeCreditNote: async () => { throw new Error("Unexpected return"); },
+      beforeCreditNote: () => Promise.reject(new Error("Unexpected credit note")),
       afterVoid: (tx, id, actor, correlationId) => disposals.reverseSale(tx, id, actor, correlationId),
     });
     const sales = new FixedAssetSaleService(prisma, invoices, disposals, mappings);

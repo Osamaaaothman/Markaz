@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const base = "http://127.0.0.1:5410";
 const output = new URL("../output/fixed-assets-qa/", import.meta.url);
 await mkdir(output, { recursive: true });
-const server = spawn(process.execPath, [root + "/node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "5410", "--strictPort"], { cwd: root + "/apps/web", stdio: "ignore" });
+const server = spawn(process.execPath, [root + "/node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "5410", "--strictPort"], { cwd: root + "/apps/web", stdio: "inherit" });
 
 const acc = (id, code, name, nameAr, type, normalBalance = type === "ASSET" || type === "EXPENSE" ? "DEBIT" : "CREDIT") => ({ id, code, name, nameAr, type, normalBalance });
 const accounts = [
@@ -107,9 +107,9 @@ const unknown = new Set();
 let browser;
 let cases = 0;
 try {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 480; i++) {
     if (await fetch(base).then((r) => r.ok).catch(() => false)) break;
-    if (i === 79) throw Error("Application preview did not start");
+    if (i === 479) throw Error("Application preview did not start");
     await new Promise((r) => setTimeout(r, 250));
   }
   browser = await chromium.launch({ headless: true });
@@ -150,6 +150,8 @@ try {
           await page.waitForTimeout(400);
           await page.waitForLoadState("networkidle");
         }
+        // Lazy routes can render their skeleton after network idle on a busy machine.
+        await page.getByText(expected[lang], { exact: false }).first().waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
         const text = await page.locator("body").innerText();
         const label = `${lang}/${device}/${name}`;
         if (!text.toLowerCase().includes(expected[lang].toLowerCase())) failures.push(`${label}: missing "${expected[lang]}"`);
