@@ -114,6 +114,7 @@ export interface PaymentDetail extends PaymentSummary {
   readonly allocations: readonly PaymentAllocationView[];
   // What was not set against any invoice: it stays on account for the party.
   readonly unallocated: string;
+  readonly fromPointOfSale: boolean;
   readonly voidedAt: string | null;
   readonly reversesPaymentId: string | null;
   readonly reversedByPaymentId: string | null;
@@ -403,6 +404,7 @@ export class PaymentService {
         return invoice ? [{ invoiceId: invoice.id, invoiceNumber: invoice.number, invoiceKind: a.salesInvoice ? ("SALES" as const) : ("SUPPLIER" as const), amount: a.amount.toFixed(4) }] : [];
       }),
       unallocated: p.amount.minus(allocated).toFixed(4),
+      fromPointOfSale: (await this.prisma.posSalePayment.findFirst({ where: { companyId, paymentId: id }, select: { id: true } })) !== null,
       voidedAt: p.voidedAt ? p.voidedAt.toISOString() : null,
       reversesPaymentId: p.reversesPaymentId,
       reversedByPaymentId: p.reversedByPaymentId,

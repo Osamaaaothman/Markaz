@@ -624,6 +624,7 @@ describeIfDb("Payments and allocation — real database", () => {
     await prisma.posSalePayment.create({
       data: { id: newId(), companyId, posSaleId: sale.id, method: "CASH", amount: 10, paymentId: receipt.id },
     });
+    expect(await payments.get(receipt.id, companyId)).toMatchObject({ fromPointOfSale: true });
     const journals = await prisma.journalEntry.count({ where: { companyId } });
     await expect(payments.reverse({ paymentId: receipt.id, reversalDate: today }, actor, cid(), newId()))
       .rejects.toMatchObject({ code: "POS_PAYMENT_REVERSAL_BLOCKED" });

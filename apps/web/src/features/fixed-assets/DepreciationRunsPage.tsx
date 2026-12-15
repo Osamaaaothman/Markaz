@@ -25,9 +25,8 @@ import {
   type DepreciationRunSummary,
 } from "./use-fixed-assets";
 import { DepreciationAutomationDialog } from "./DepreciationAutomationDialog";
+import { MONTH_KEYS } from "./depreciation-months";
 import "./fixed-assets.css";
-
-export const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
 
 // The month after the latest posted run, or the current month when nothing has run yet.
 function nextPeriod(runs: readonly DepreciationRunSummary[]): { periodYear: number; periodMonth: number } {

@@ -14,7 +14,7 @@ import { formatAmount } from "../../shared/lib/money";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
-import { MONTH_KEYS } from "./DepreciationRunsPage";
+import { MONTH_KEYS } from "./depreciation-months";
 import { fixedAssetErrorKey, useDepreciationRun, useReverseDepreciationRun, type DepreciationLine } from "./use-fixed-assets";
 import "./fixed-assets.css";
 

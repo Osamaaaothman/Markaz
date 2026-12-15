@@ -7,7 +7,7 @@ import { InputNumber } from "primereact/inputnumber";
 import { InputSwitch } from "primereact/inputswitch";
 import { InputText } from "primereact/inputtext";
 import { fixedAssetErrorKey, useDepreciationAutomation, useSaveDepreciationSettings, type DepreciationSettings } from "./use-fixed-assets";
-import { MONTH_KEYS } from "./DepreciationRunsPage";
+import { MONTH_KEYS } from "./depreciation-months";
 
 // Turns the monthly job on or off and shows what it did, including the months it had to skip.
 export function DepreciationAutomationDialog({ visible, onHide }: { visible: boolean; onHide: () => void }): React.JSX.Element {
