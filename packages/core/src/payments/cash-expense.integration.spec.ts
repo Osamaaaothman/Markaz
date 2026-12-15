@@ -61,11 +61,14 @@ describeIfDb("Cash expense lines and legacy rollout — real database", () => {
     const vatId = (await prisma.account.create({ data: { id: newId(), companyId, ref: newId(), code: "1300", name: "Input VAT", type: "ASSET", normalBalance: "DEBIT" } })).id;
     await prisma.accountMapping.create({ data: { id: newId(), companyId, key: "VAT_INPUT", accountId: vatId } });
     const taxCodeId = (await prisma.taxCode.create({ data: { id: newId(), companyId, code: "S15", name: "VAT 15", rate: "15", treatment: "STANDARD" } })).id;
+    const supplier = { supplierName: "Al Noor Stationery", supplierVatNumber: "300000000000003", supplierInvoiceNumber: "A-77", supplierInvoiceDate: today };
+    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "115", taxMode: "INCLUSIVE", taxCodeId }] }, actor, newId(), newId()))
+      .rejects.toMatchObject({ code: "SUPPLIER_DETAILS_REQUIRED" });
     const result = await service.create({
       cashAccountId: cashId, expenseDate: today,
       lines: [
-        { expenseAccountId: rentId, amount: "115", taxMode: "INCLUSIVE", taxCodeId },
-        { expenseAccountId: travelId, amount: "10.30", taxMode: "EXCLUSIVE", taxCodeId },
+        { expenseAccountId: rentId, amount: "115", taxMode: "INCLUSIVE", taxCodeId, ...supplier },
+        { expenseAccountId: travelId, amount: "10.30", taxMode: "EXCLUSIVE", taxCodeId, ...supplier },
         { expenseAccountId: travelId, amount: "5" },
       ],
     }, actor, newId(), newId());
@@ -77,10 +80,17 @@ describeIfDb("Cash expense lines and legacy rollout — real database", () => {
     const journal = await prisma.journalEntryLine.findMany({ where: { journalEntryId: result.journalEntryId, journalEntry: { companyId } } });
     expect(journal.find((l) => l.accountId === vatId)?.debit.toFixed(4)).toBe("16.5500");
     expect(journal.find((l) => l.accountId === cashId)?.credit.toFixed(4)).toBe("131.8500");
-    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "1", taxMode: "INCLUSIVE" }] }, actor, newId(), newId()))
+    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "1", taxMode: "INCLUSIVE", ...supplier }] }, actor, newId(), newId()))
       .rejects.toMatchObject({ code: "TAX_CODE_INVALID" });
-    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "1", taxMode: "INCLUSIVE", taxCodeId: newId() }] }, actor, newId(), newId()))
+    await expect(service.create({ cashAccountId: cashId, expenseDate: today, lines: [{ expenseAccountId: rentId, amount: "1", taxMode: "INCLUSIVE", taxCodeId: newId(), ...supplier }] }, actor, newId(), newId()))
       .rejects.toMatchObject({ code: "TAX_CODE_INVALID" });
+    // The VAT listing carries the supplier invoice, only for taxed lines, and only for this company.
+    const day = new Date(today.toISOString().slice(0, 10));
+    const report = await service.vatLines(companyId, day, day);
+    expect(report.lines).toHaveLength(2);
+    expect(report.lines[0]).toMatchObject({ supplierVatNumber: "300000000000003", supplierInvoiceNumber: "A-77", hasAttachment: false });
+    expect([report.totalNet, report.totalTax]).toEqual(["110.3000", "16.5500"]);
+    expect((await service.vatLines(newId(), day, day)).lines).toHaveLength(0);
     expect((await new TrialBalanceService(prisma).compute(companyId)).isBalanced).toBe(true);
   });
 

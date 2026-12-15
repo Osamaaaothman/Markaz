@@ -137,6 +137,7 @@ model Company {
   inventoryCostSettlements InventoryCostSettlement[]
   salesInvoiceVoids        SalesInvoiceVoid[]
 
+  emailAttempts SalesInvoiceEmailAttempt[]
   @@map("companies")
 }
 
@@ -389,6 +390,8 @@ model Account {
   partyId       String?  @map("party_id")
   // #RRGGBB, chosen for a top-level account only; its whole branch is drawn in this colour.
   color         String?
+  // AR | AP | INVENTORY | VAT | FIXED_ASSETS: owned by a subledger, refuses manual journal lines. Derived, never typed.
+  controlSource String?  @map("control_source")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   createdBy     String?  @map("created_by")
@@ -509,6 +512,22 @@ model DocumentNumberSeries {
   @@map("document_number_series")
 }
 
+// How a document type's numbers read; absent means <PREFIX>-<fiscal year>-000001.
+model DocumentNumberFormat {
+  id           String   @id
+  companyId    String   @map("company_id")
+  documentType String   @map("document_type")
+  prefix       String
+  branchCode   String?  @map("branch_code")
+  yearStyle    String   @map("year_style")
+  padding      Int
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  updatedBy    String?  @map("updated_by")
+
+  @@unique([companyId, documentType])
+  @@map("document_number_formats")
+}
+
 // Posted entries are immutable — docs/05-ACCOUNTING-INTEGRITY-RULES.md §2: "A posted
 // journal entry is never updated and never deleted. If you find yourself writing an
 // UPDATE against journal_entries or journal_entry_lines, stop." Corrections are
@@ -532,6 +551,8 @@ model JournalEntry {
   correlationId      String   @map("correlation_id")
   idempotencyKey     String   @map("idempotency_key")
   reversalOfEntryId  String?  @map("reversal_of_entry_id")
+  // Why a manual entry was allowed onto a control account.
+  controlOverrideReason String? @map("control_override_reason")
   createdAt          DateTime @default(now()) @map("created_at")
 
   company                 Company                  @relation(fields: [companyId], references: [id])
@@ -1230,6 +1251,7 @@ model SupplierInvoice {
   @@unique([companyId, supplierId, supplierInvoiceNumber])
   @@index([companyId, supplierId])
   @@index([companyId, documentType])
+  @@index([originalInvoiceId])
   @@map("supplier_invoices")
 }
 
@@ -1574,9 +1596,11 @@ model SalesInvoice {
   zatcaRecord        ZatcaInvoiceRecord?
   voidRecord         SalesInvoiceVoid?
 
+  emailAttempts SalesInvoiceEmailAttempt[]
   @@unique([companyId, number])
   @@index([companyId, customerId])
   @@index([companyId, documentType])
+  @@index([originalInvoiceId])
   @@map("sales_invoices")
 }
 
@@ -1734,6 +1758,11 @@ model CashExpenseLine {
   taxAmount        Decimal     @default(0) @map("tax_amount") @db.Decimal(19, 4)
   costCenterRef    String?     @map("cost_center_ref")
   description      String?
+  // The tax invoice behind recoverable VAT; null on untaxed lines.
+  supplierName          String?   @map("supplier_name")
+  supplierVatNumber     String?   @map("supplier_vat_number")
+  supplierInvoiceNumber String?   @map("supplier_invoice_number")
+  supplierInvoiceDate   DateTime? @map("supplier_invoice_date") @db.Date
 
   cashExpense    CashExpense @relation(fields: [cashExpenseId], references: [id], onDelete: Cascade)
   expenseAccount Account     @relation("CashExpenseLineExpenseAccount", fields: [expenseAccountId], references: [id], onDelete: Restrict)
@@ -2295,6 +2324,30 @@ model ZatcaSubmissionAttempt {
 
   @@index([companyId, recordId, startedAt])
   @@map("zatca_submission_attempts")
+}
+
+// Invoices sent by email; see SalesInvoiceEmailService.
+model SalesInvoiceEmailAttempt {
+  id             String    @id
+  companyId      String    @map("company_id")
+  salesInvoiceId String    @map("sales_invoice_id")
+  requestKey     String    @map("request_key")
+  recipient      String
+  language       String
+  status         String
+  provider       String?
+  providerId     String?   @map("provider_id")
+  errorCode      String?   @map("error_code")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(3)
+  createdBy      String    @map("created_by")
+
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, requestKey])
+  @@index([companyId, salesInvoiceId])
+  @@map("sales_invoice_email_attempts")
 }
 
 // Outgoing quotation correspondence. Provider acceptance is distinct from delivery.

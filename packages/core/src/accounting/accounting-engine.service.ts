@@ -7,6 +7,7 @@ import type {
   PostingResult,
   TransactionClient,
 } from "../contracts.js";
+import { ControlAccountError } from "./control-accounts.js";
 import { findOpenFiscalPeriod } from "./fiscal-period.util.js";
 
 export class InvalidPostingCommandError extends Error {}
@@ -74,6 +75,11 @@ export class PrismaAccountingEngine implements IAccountingEngine {
       }
     }
 
+    // Only module documents may post to a subledger's control account.
+    const controlled = command.sourceModule === "manual" ? accounts.find((a) => a.controlSource) : undefined;
+    const overrideReason = controlled ? command.controlOverrideReason?.trim() : undefined;
+    if (controlled && !overrideReason) throw new ControlAccountError(controlled.code, controlled.controlSource!);
+
     const centerIds = [...new Set(command.lines.flatMap((line) => line.costCenterId ? [line.costCenterId] : []))];
     if (centerIds.length) {
       const centers = await tx.costCenter.findMany({ where: { id: { in: centerIds }, companyId: command.companyId, isActive: true } });
@@ -104,6 +110,7 @@ export class PrismaAccountingEngine implements IAccountingEngine {
         actorId: command.actorId,
         correlationId: command.correlationId,
         idempotencyKey: command.idempotencyKey,
+        controlOverrideReason: overrideReason ?? null,
       },
     });
 
@@ -134,15 +141,21 @@ export class PrismaAccountingEngine implements IAccountingEngine {
     reason: string,
     actorId: string,
     correlationId: string,
+    controlOverrideReason?: string,
   ): Promise<PostingResult> {
     return this.prisma.$transaction(async (tx) => {
       const original = await tx.journalEntry.findUnique({
         where: { id: entryId },
-        include: { lines: true, fiscalPeriod: { include: { fiscalYear: true } } },
+        include: { lines: { include: { account: { select: { code: true, controlSource: true } } } }, fiscalPeriod: { include: { fiscalYear: true } } },
       });
       if (!original) {
         throw new InvalidPostingCommandError(`Journal entry ${entryId} not found`);
       }
+
+      // Reversing by hand is a manual posting, whatever module created the original.
+      const controlled = original.lines.find((l) => l.account.controlSource)?.account;
+      const overrideReason = controlled ? controlOverrideReason?.trim() : undefined;
+      if (controlled && !overrideReason) throw new ControlAccountError(controlled.code, controlled.controlSource!);
 
       // Reversal posts to the CURRENT open period, not necessarily the original
       // entry's period — docs/05-ACCOUNTING-INTEGRITY-RULES.md §2/§3: a reversal is
@@ -180,6 +193,7 @@ export class PrismaAccountingEngine implements IAccountingEngine {
           correlationId,
           idempotencyKey: `reversal:${entryId}:${newId()}`,
           reversalOfEntryId: original.id,
+          controlOverrideReason: overrideReason ?? null,
         },
       });
 

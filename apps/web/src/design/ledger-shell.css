@@ -150,3 +150,16 @@ html body .erp-topbar__search span {
     display: none;
   }
 }
+
+/* A long page name shortens instead of pushing the top bar past the screen edge. */
+html body .erp-topbar > .erp-breadcrumb {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+}
+html body .erp-topbar > .erp-breadcrumb .erp-breadcrumb__page {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

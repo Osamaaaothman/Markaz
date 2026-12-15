@@ -530,5 +530,9 @@
       "CARD": "Card"
     },
     "summary": "Shift {{number}} on {{register}} closed. Sales {{sales}}, returns {{returns}}, cash difference {{variance}}."
+  },
+  "invoiceEmail": {
+    "subject": "Invoice {{number}} from {{company}}",
+    "body": "Please find attached invoice {{number}} from {{company}}."
   }
 }

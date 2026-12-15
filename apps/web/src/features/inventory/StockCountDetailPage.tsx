@@ -14,7 +14,8 @@ import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
 import { exportReport } from "../accounting/export-report";
 import { useCurrentUser } from "../../shared/auth/use-current-user";
-import { usePostStockCount, useStockCount, type StockCountLineDetail } from "./use-stock-counts";
+import { MissingCountAccounts } from "./MissingCountAccounts";
+import { usePostStockCount, useStockCount, useStockCountMissingAccounts, type StockCountLineDetail } from "./use-stock-counts";
 
 // One physical count: what was counted against what the books said. A draft can be posted from here; a posted count links to its entry.
 export function StockCountDetailPage(): React.JSX.Element {
@@ -26,6 +27,7 @@ export function StockCountDetailPage(): React.JSX.Element {
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
   const { data: count, isPending, isError, refetch } = useStockCount(id);
   const post = usePostStockCount();
+  const { data: missing = [] } = useStockCountMissingAccounts();
 
   if (isPending) return <PageSkeleton />;
   if (isError || !count) {
@@ -53,7 +55,7 @@ export function StockCountDetailPage(): React.JSX.Element {
           <Button label={t("actions.exportPdf")} icon="pi pi-file-pdf" outlined onClick={() => void exportReport(`/v1/stock-counts/${count.id}/pdf`, { lang: i18n.language }, count.number, "pdf")} />
           <Button label={t("actions.print")} icon="pi pi-print" outlined onClick={() => void exportReport(`/v1/stock-counts/${count.id}/pdf`, { lang: i18n.language }, count.number, "print")} />
           {count.isPosted ? null : (
-            <PermissionButton allowed={can("stock_count:post")} label={t("inventory.stockCount.post")} icon="pi pi-check" loading={post.isPending} onClick={() => post.mutate(count.id, { onSuccess: () => void refetch() })} />
+            <PermissionButton allowed={can("stock_count:post")} disabled={missing.length > 0} label={t("inventory.stockCount.post")} icon="pi pi-check" loading={post.isPending} onClick={() => post.mutate(count.id, { onSuccess: () => void refetch() })} />
           )}
         </div>
       </div>
@@ -75,6 +77,7 @@ export function StockCountDetailPage(): React.JSX.Element {
         ) : null}
       </dl>
       {count.isPosted && !count.journalEntryId ? <p className="erp-field__hint">{t("documents.countNoVariance")}</p> : null}
+      {count.isPosted ? null : <MissingCountAccounts missing={missing} />}
       {post.isError ? <p className="erp-auth-card__error">{t("documents.countPostError")}</p> : null}
 
       <h3 className="erp-form__section-title">{t("purchasing.lines")}</h3>

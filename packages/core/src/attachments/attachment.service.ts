@@ -167,6 +167,8 @@ export class AttachmentService {
         return put((await this.prisma.supplierInvoice.findMany({ where, select: { id: true, number: true } })).map((r) => ({ id: r.id, label: r.number })));
       case "PAYMENT":
         return put((await this.prisma.payment.findMany({ where, select: { id: true, number: true } })).map((r) => ({ id: r.id, label: r.number })));
+      case "CASH_EXPENSE":
+        return put((await this.prisma.cashExpense.findMany({ where, select: { id: true, number: true } })).map((r) => ({ id: r.id, label: r.number })));
       case "JOURNAL_ENTRY":
         return put((await this.prisma.journalEntry.findMany({ where, select: { id: true, number: true } })).map((r) => ({ id: r.id, label: r.number })));
       case "PURCHASE_ORDER":

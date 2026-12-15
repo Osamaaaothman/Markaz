@@ -530,5 +530,9 @@
       "CARD": "بطاقة"
     },
     "summary": "أُغلقت الوردية {{number}} على {{register}}. المبيعات {{sales}}، المرتجعات {{returns}}، فرق النقد {{variance}}."
+  },
+  "invoiceEmail": {
+    "subject": "الفاتورة {{number}} من {{company}}",
+    "body": "مرفق لكم الفاتورة {{number}} الصادرة من {{company}}."
   }
 }

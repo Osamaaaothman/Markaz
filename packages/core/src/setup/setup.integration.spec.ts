@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { ChartOfAccountsService } from "../accounting/chart-of-accounts.service.js";
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { MappingSuggestionService } from "./mapping-suggestions.js";
+import { MODULE_MAPPINGS } from "./module-readiness.js";
 import { SetupStatusService } from "./setup-status.service.js";
 
 // Real PostgreSQL (docs/10-TESTING-RULES.md §1); skipped without DATABASE_URL.
@@ -49,7 +52,7 @@ describeIfDb("First-run setup — real database", () => {
     expect(by("GRNI")).toMatchObject({ action: "MAP_EXISTING", accountCode: "2110602" });
     expect(by("EMPLOYEE_EOSB_PARENT")).toMatchObject({ action: "MAP_FOLDER", folderCode: "2111102" });
     expect(by("ACCOUNTS_PAYABLE")).toBeUndefined(); // its folder is not in this chart
-    expect(by("COST_OF_GOODS_SOLD")).toBeUndefined(); // deliberately left to the accountant
+    expect(by("COST_OF_GOODS_SOLD")).toBeUndefined(); // its folder is not in this chart either
 
     const empty = newId();
     await prisma.company.create({ data: { id: empty, name: `Empty ${empty}`, defaultCurrency: "SAR" } });
@@ -120,4 +123,27 @@ describeIfDb("First-run setup — real database", () => {
     expect(after.steps.find((s) => s.key === "EMPLOYEE_FOLDERS")).toMatchObject({ required: false, done: false });
     expect(after.requiredDone).toBe(false); // mappings and tax codes are still missing
   });
+
+  it("on the seeded chart proposes every account a module needs, so applying them all makes every module's mappings ready", async () => {
+    const companyId = newId();
+    const actor = { id: "setup-clerk", companyId };
+    await prisma.company.create({ data: { id: companyId, name: `Template ${companyId}`, defaultCurrency: "SAR" } });
+    const template = (JSON.parse(readFileSync(join(process.cwd(), "../db/prisma/coa-template.json"), "utf8")) as { accounts: { code: string; name: string; type: string; normalBalance: string; isPostable: boolean; parentCode?: string }[] }).accounts;
+    const ids = new Map<string, string>();
+    for (const entry of template) ids.set(entry.code, newId());
+    await prisma.account.createMany({
+      data: template.map((e) => ({ id: ids.get(e.code)!, ref: `T-${e.code}-${companyId.slice(-6)}`, companyId, code: e.code, name: e.name, type: e.type, normalBalance: e.normalBalance, isPostable: e.isPostable, parentId: e.parentCode ? ids.get(e.parentCode)! : null })),
+    });
+    const needed = [...new Set(Object.values(MODULE_MAPPINGS).flat())];
+
+    expect((await status.readiness(companyId)).ready).toBe(false);
+    const proposed = (await suggestions.suggestions(companyId)).map((s) => s.key);
+    expect(needed.filter((k) => !proposed.includes(k))).toEqual([]);
+    const results = await suggestions.apply(proposed, actor, cid());
+    expect(results.filter((r) => r.status !== "APPLIED")).toEqual([]);
+
+    const after = await status.readiness(companyId);
+    expect(after.modules.flatMap((m) => m.missingMappings)).toEqual([]);
+    expect(after.modules.find((m) => m.module === "FIXED_ASSETS")?.missingRequirements).toEqual(["ASSET_CATEGORY"]);
+  }, 120_000);
 });

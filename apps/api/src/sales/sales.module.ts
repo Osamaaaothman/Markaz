@@ -1,4 +1,5 @@
 import { QuotationEmailService } from "./quotation-email.service.js";
+import { SalesInvoiceEmailService } from "./sales-invoice-email.service.js";
 import { Module } from "@nestjs/common";
 import { SalesInvoiceIssueGuard } from "../compliance/sales-invoice-issue.guard.js";
 import { ComplianceModule } from "../compliance/compliance.module.js";
@@ -28,6 +29,7 @@ import { EMAIL_TRANSPORT, MailModule } from "../notifications/mail.module.js";
   imports: [AttachmentsModule, MailModule, ComplianceModule],
   controllers: [SalesController],
   providers: [
+    { provide: SalesInvoiceEmailService, useFactory: (prisma: PrismaService, transport: EmailTransport) => new SalesInvoiceEmailService(prisma, transport), inject: [PrismaService, EMAIL_TRANSPORT] },
     { provide: QuotationEmailService, useFactory: (prisma: PrismaService, transport: EmailTransport) => new QuotationEmailService(prisma, transport), inject: [PrismaService, EMAIL_TRANSPORT] },
     { provide: SALES_NUMBERING, useFactory: () => new PrismaNumberingService() },
     {

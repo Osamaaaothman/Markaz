@@ -333,7 +333,9 @@
           "children": "Sub-accounts",
           "linkedParty": "Linked to a person or company",
           "salaryAdvanceRepayments": "Salary advance repayments",
-          "employeeAccounts": "Employee accounts (advances, salary payable, end of service)"
+          "employeeAccounts": "Employee accounts (advances, salary payable, end of service)",
+          "cashExpenses": "Cash expense vouchers",
+          "fixedAssets": "Fixed asset categories and assets"
         }
       },
       "stopped": "Stopped"
@@ -619,7 +621,8 @@
       "edit": "Edit",
       "createError": "Could not add this warehouse.",
       "updateError": "Could not save this warehouse.",
-      "duplicateCode": "A warehouse with this code already exists."
+      "duplicateCode": "A warehouse with this code already exists.",
+      "stockOnHand": "This warehouse still holds stock. Move or count it to zero before stopping it."
     },
     "items": {
       "title": "Items",
@@ -646,7 +649,8 @@
       "picture": "Item picture",
       "pictureAfterSave": "Save the item first; you can add a picture right after.",
       "savedAddPicture": "The item is saved. You can add a picture now, then press Save to close.",
-      "displayName": "Name"
+      "displayName": "Name",
+      "stockOnHand": "This item still has stock on hand. Move or count it to zero before stopping it."
     },
     "stockLevels": {
       "title": "Stock levels",
@@ -719,7 +723,9 @@
       "draft": "Draft",
       "post": "Post",
       "item": "Item",
-      "expectedQuantity": "Expected"
+      "expectedQuantity": "Expected",
+      "missingAccounts": "Posting needs these accounts linked first: {{accounts}}",
+      "linkAccounts": "Link accounts"
     },
     "accountMapping": {
       "title": "Inventory account mapping",
@@ -1234,7 +1240,30 @@
     },
     "item": "Item (or service)",
     "priceLocked": "Price is fixed by the linked sales order.",
-    "unitCost": "Cost: {{cost}}"
+    "unitCost": "Cost: {{cost}}",
+    "invoiceEmail": {
+      "button": "Email",
+      "title": "Email this invoice",
+      "to": "Recipient",
+      "send": "Send",
+      "check": "Check delivery",
+      "statuses": {
+        "SENDING": "Sending",
+        "ACCEPTED": "Accepted by the provider",
+        "DELIVERED": "Delivered",
+        "BOUNCED": "Bounced",
+        "COMPLAINED": "Marked as spam",
+        "DELAYED": "Delayed",
+        "FAILED": "Failed",
+        "UNKNOWN": "Unknown — check with the provider"
+      },
+      "errors": {
+        "EMAIL_NOT_CONFIGURED": "Email is not set up on this installation.",
+        "INVOICE_NOT_ACCEPTED": "The tax authority has not accepted this invoice yet.",
+        "EMAIL_DELIVERY_UNCERTAIN": "The result is unknown. Check with the provider before sending again.",
+        "generic": "The invoice could not be sent."
+      }
+    }
   },
   "payments": {
     "title": "Payments",
@@ -1363,7 +1392,7 @@
   },
   "cashExpenses": {
     "title": "Cash Expenses",
-    "subtitle": "Small cash outlays straight to an expense — no supplier, no invoice.",
+    "subtitle": "Small cash outlays straight to an expense, without a supplier account. A line with VAT records the supplier tax invoice.",
     "new": "New cash expense",
     "newTitle": "New cash expense",
     "newSubtitle": "Pick where the money came from and what it was spent on.",
@@ -1388,7 +1417,8 @@
       "COST_CENTER_INVALID": "Choose an active cost center belonging to this company.",
       "generic": "Something went wrong. Please try again.",
       "TAX_CODE_INVALID": "Pick an active tax code for every taxed line.",
-      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first."
+      "ACCOUNT_NOT_MAPPED": "Map the input VAT account in Settings → Account mappings first.",
+      "SUPPLIER_DETAILS_REQUIRED": "A line with VAT needs the supplier's name, VAT number, invoice number and invoice date."
     },
     "taxMode": "VAT",
     "taxModes": {
@@ -1400,7 +1430,21 @@
     "pickTaxCode": "Pick a tax code",
     "net": "Net",
     "tax": "VAT",
-    "lineTotal": "Total"
+    "lineTotal": "Total",
+    "vat": {
+      "title": "Input VAT on cash expenses",
+      "from": "From",
+      "to": "To",
+      "supplierName": "Supplier name",
+      "supplierVatNumber": "Supplier VAT number",
+      "invoiceNumber": "Supplier invoice number",
+      "invoiceDate": "Supplier invoice date",
+      "supplierInvoice": "Supplier tax invoice",
+      "attached": "Invoice attached",
+      "yes": "Yes",
+      "no": "No",
+      "vatNumberFormat": "15 digits, starting and ending with 3"
+    }
   },
   "aging": {
     "title": "Ageing",
@@ -1667,7 +1711,8 @@
       "PURCHASE_ORDER": "Purchase order",
       "PARTY": "Party",
       "ITEM": "Item",
-      "COMPANY": "Company logo"
+      "COMPANY": "Company logo",
+      "CASH_EXPENSE": "Cash expense"
     },
     "errors": {
       "type": "Only PDF, PNG, JPEG and WebP files are accepted.",
@@ -2604,7 +2649,58 @@
     "apply": "Apply the {{count}} ticked",
     "noSuggestions": "No proposals: everything that can be proposed is already linked, or your chart is not the standard one. Link the rest by hand.",
     "applied": "{{applied}} applied, {{skipped}} skipped (no longer applicable).",
-    "applyError": "Could not apply the proposals."
+    "applyError": "Could not apply the proposals.",
+    "explain": {
+      "INVENTORY": "Value of the stock you hold.",
+      "GRNI": "Goods received before the supplier invoice arrives.",
+      "PROJECT_ISSUE_EXPENSE": "Cost of materials issued to a project.",
+      "COUNT_LOSS": "Used when a stock count finds less than the books show.",
+      "COUNT_GAIN": "Used when a stock count finds more than the books show.",
+      "ACCOUNTS_PAYABLE": "What you owe suppliers.",
+      "VAT_INPUT": "VAT paid on purchases.",
+      "PURCHASE_PRICE_VARIANCE": "Difference between the order price and the supplier invoice price.",
+      "BANK_FEES_EXPENSE": "Charges the bank takes on transfers.",
+      "ACCOUNTS_RECEIVABLE": "What customers owe you.",
+      "SALES_REVENUE": "Revenue from sales invoices.",
+      "VAT_OUTPUT": "VAT charged on sales.",
+      "COST_OF_GOODS_SOLD": "Cost of the stock you sold.",
+      "SALARY_EXPENSE": "Gross salaries in payroll.",
+      "GOSI_EMPLOYER_EXPENSE": "The company share of social insurance.",
+      "GOSI_PAYABLE": "Social insurance owed until paid.",
+      "NET_PAY_PAYABLE": "Net salaries owed until paid.",
+      "SALARY_ADVANCES_RECEIVABLE": "Salary advances not yet repaid.",
+      "EOSB_EXPENSE": "End-of-service cost.",
+      "EOSB_PAYABLE": "End-of-service amounts owed.",
+      "EMPLOYEE_ADVANCES_PARENT": "Folder for each employee advance account.",
+      "EMPLOYEE_SALARY_PAYABLE_PARENT": "Folder for each employee salary account.",
+      "EMPLOYEE_EOSB_PARENT": "Folder for each employee end-of-service account.",
+      "CUSTOMER_LEDGER_PARENT": "Folder where each new customer gets an account.",
+      "SUPPLIER_LEDGER_PARENT": "Folder where each new supplier gets an account.",
+      "CASH_ACCOUNTS_PARENT": "Folder holding the cash boxes.",
+      "BANK_ACCOUNTS_PARENT": "Folder holding the bank accounts.",
+      "FIXED_ASSET_DISPOSAL_LOSS": "Used when an asset is scrapped before it is fully depreciated.",
+      "OPENING_BALANCE_EQUITY": "Balancing side for assets you owned before using this system."
+    },
+    "readiness": {
+      "title": "Readiness by module",
+      "card": "Some modules are not ready to use yet",
+      "open": "Finish setup",
+      "ready": "Ready",
+      "notReady": "Missing",
+      "modules": {
+        "SALES": "Sales",
+        "PURCHASES": "Purchases",
+        "INVENTORY": "Inventory",
+        "PAYMENTS": "Payments",
+        "FIXED_ASSETS": "Fixed assets",
+        "PAYROLL": "Payroll"
+      },
+      "requirements": {
+        "TAX_CODES": "Tax codes",
+        "WAREHOUSE": "A warehouse",
+        "ASSET_CATEGORY": "An asset category"
+      }
+    }
   },
   "drafts": {
     "title": "My drafts",
@@ -4424,6 +4520,75 @@
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
+    }
+  },
+  "controlAccounts": {
+    "badge": "control",
+    "badgeHint": "Owned by a subledger: manual entries are not accepted",
+    "warning": "These accounts are kept by their own documents and do not accept manual entries: {{accounts}}",
+    "overrideReason": "Reason for posting anyway",
+    "overrideHint": "At least 5 characters. The reason is saved with the entry and in the audit log.",
+    "refused": "This entry touches a control account. Use the sales, purchase, inventory or asset document instead.",
+    "sources": {
+      "AR": "Receivables",
+      "AP": "Payables",
+      "INVENTORY": "Inventory",
+      "VAT": "VAT",
+      "FIXED_ASSETS": "Fixed assets"
+    },
+    "report": {
+      "open": "Manual entries on control accounts",
+      "title": "Manual entries on control accounts",
+      "subtitle": "Review these with your accountant. Nothing here is changed automatically.",
+      "empty": "No manual entries on control accounts.",
+      "number": "Entry",
+      "date": "Date",
+      "account": "Account",
+      "source": "Controlled by",
+      "reason": "Override reason"
+    }
+  },
+  "numbering": {
+    "title": "Document numbering",
+    "hint": "A change applies from the next number onwards; numbers already issued never change and the sequence continues without gaps. The year is always part of the number because the sequence restarts each fiscal year.",
+    "document": "Document",
+    "prefix": "Prefix",
+    "branchCode": "Branch code",
+    "year": "Year",
+    "digits": "Digits",
+    "preview": "Next number",
+    "yearStyles": {
+      "FISCAL": "Fiscal year name",
+      "YYYY": "Four digits",
+      "YY": "Two digits"
+    },
+    "prefixInUse": "Another document of the same kind already uses this prefix.",
+    "saveFailed": "The format could not be saved.",
+    "types": {
+      "quotation": "Quotation",
+      "sales_order": "Sales order",
+      "goods_delivery_note": "Delivery note",
+      "sales_invoice_no": "Sales invoice",
+      "sales_credit_note_no": "Sales credit note",
+      "sales_debit_note_no": "Sales debit note",
+      "purchase_request": "Purchase request",
+      "purchase_order": "Purchase order",
+      "goods_receipt": "Goods receipt",
+      "supplier_invoice_no": "Supplier invoice",
+      "supplier_debit_note_no": "Supplier debit note",
+      "stock_issue": "Stock issue",
+      "payment_receipt_no": "Receipt",
+      "payment_out_no": "Payment",
+      "cash_expense_no": "Cash expense",
+      "payroll_run_no": "Payroll run",
+      "salary_advance_no": "Salary advance",
+      "salary_advance_repayment_no": "Advance repayment",
+      "eosb_settlement_no": "End-of-service settlement",
+      "hr_salary_payment_no": "Salary payment",
+      "hr_gosi_payment_no": "GOSI payment",
+      "hr_eosb_payment_no": "End-of-service payment",
+      "depreciation_run_no": "Depreciation run",
+      "fixed_asset_disposal_no": "Asset disposal"
     }
   }
 }

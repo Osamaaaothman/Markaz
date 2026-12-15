@@ -12,6 +12,7 @@ import { Reveal } from "../../shared/ui/Reveal";
 import { CompositionDonut } from "./CompositionDonut";
 import { ActivityPulse, type PulseBar } from "./ActivityPulse";
 import { useDashboard } from "./use-dashboard";
+import { ReadinessCard } from "../setup/ReadinessList";
 import { localizedName } from "../../shared/lib/localized-name";
 
 interface Kpi {
@@ -178,6 +179,8 @@ export function DashboardPage(): React.JSX.Element {
           </p>
         </div>
       </section>
+
+      <ReadinessCard />
 
       {kpis.length === 0 && attention.length === 0 && !data.monthly ? <p className="erp-page__empty">{t("dashboard.nothingToShow")}</p> : null}
 

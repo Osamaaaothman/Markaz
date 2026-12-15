@@ -133,7 +133,7 @@ export function WarehouseFormDialog({
         {isConflict ? (
           <p className="erp-auth-card__error">{t("inventory.warehouses.duplicateCode")}</p>
         ) : mutation.isError ? (
-          <p className="erp-auth-card__error">{warehouse ? t("inventory.warehouses.updateError") : t("inventory.warehouses.createError")}</p>
+          <p className="erp-auth-card__error">{(mutation.error as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code === "STOCK_ON_HAND" ? t("inventory.warehouses.stockOnHand") : warehouse ? t("inventory.warehouses.updateError") : t("inventory.warehouses.createError")}</p>
         ) : null}
 
         <div className="erp-form__actions">

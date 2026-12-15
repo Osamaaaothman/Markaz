@@ -9,6 +9,7 @@ import { formatMoney } from "../../shared/lib/money";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { JournalEntryLinkButton } from "../accounting/JournalEntryLinkButton";
 import { exportReport } from "../accounting/export-report";
+import { AttachmentsButton } from "../attachments/AttachmentsButton";
 import { tafqeetAmount } from "@erp/shared";
 import { useCashExpense, type CashExpenseLineDetail } from "./use-cash-expenses";
 
@@ -45,6 +46,7 @@ export function CashExpenseDetailPage(): React.JSX.Element {
         </div>
         <div className="erp-page__header-actions">
           <Button label={t("actions.print")} icon="pi pi-print" outlined onClick={() => void exportReport(`/v1/cash-expenses/${expense.id}/pdf`, { lang: i18n.language }, expense.number, "print")} />
+          <AttachmentsButton ownerType="CASH_EXPENSE" ownerId={expense.id} label={expense.number} />
           <JournalEntryLinkButton entryId={expense.journalEntryId} />
         </div>
       </div>
@@ -92,6 +94,21 @@ export function CashExpenseDetailPage(): React.JSX.Element {
         />
         <Column header={t("cashExpenses.costCenter")} body={(line: CashExpenseLineDetail) => line.costCenterRef ?? "—"} />
         <Column header={t("cashExpenses.description")} body={(line: CashExpenseLineDetail) => line.description ?? "—"} />
+        <Column
+          header={t("cashExpenses.vat.supplierInvoice")}
+          body={(line: CashExpenseLineDetail) =>
+            line.supplierName ? (
+              <>
+                {line.supplierName}
+                <div dir="ltr">
+                  {line.supplierVatNumber} · {line.supplierInvoiceNumber} · {line.supplierInvoiceDate}
+                </div>
+              </>
+            ) : (
+              "—"
+            )
+          }
+        />
         <Column header={t("cashExpenses.net")} align="right" body={(line: CashExpenseLineDetail) => money(line.amount)} />
         <Column header={t("cashExpenses.tax")} align="right" body={(line: CashExpenseLineDetail) => money(line.taxAmount)} />
         <Column header={t("cashExpenses.lineTotal")} align="right" body={(line: CashExpenseLineDetail) => money(line.total)} />

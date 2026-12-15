@@ -64,6 +64,7 @@ export async function provisionPartyAccount(
       isPostable: true,
       parentId: parent.id,
       partyId,
+      controlSource: kind === "CUSTOMER" ? "AR" : "AP",
       createdBy: actorId,
     },
   });
