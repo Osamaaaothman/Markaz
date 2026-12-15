@@ -10,6 +10,8 @@ export interface AccountSummary {
   readonly type: string;
   // DEBIT | CREDIT. A contra account (accumulated depreciation) is type ASSET with a CREDIT balance.
   readonly normalBalance?: string;
+  // Set when a subledger owns the account; a manual entry on it is refused without an override.
+  readonly controlSource?: string | null;
 }
 
 // Reference data — long staleTime (docs/08-FRONTEND-I18N-RULES.md §2).

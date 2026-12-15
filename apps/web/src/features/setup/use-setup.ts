@@ -53,3 +53,21 @@ export function useApplySuggestions() {
     },
   });
 }
+
+export interface ModuleReadiness {
+  readonly module: string;
+  readonly ready: boolean;
+  readonly missingMappings: readonly string[];
+  readonly missingRequirements: readonly string[];
+}
+
+export function useReadiness() {
+  const { can } = usePermissions();
+  return useQuery({
+    // Under "setup" so applying proposals refreshes it with the rest of the page.
+    queryKey: ["setup", "readiness"],
+    queryFn: async () => (await apiClient.get<{ modules: readonly ModuleReadiness[]; ready: boolean }>("/v1/setup/readiness")).data,
+    enabled: can("account_mapping:read"),
+    staleTime: 30_000,
+  });
+}

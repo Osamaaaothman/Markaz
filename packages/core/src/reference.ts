@@ -1,6 +1,7 @@
 import { newId } from "@erp/shared";
 import type { TransactionClient } from "./contracts.js";
 import { PrismaNumberingService } from "./accounting/numbering.service.js";
+import { DEFAULT_PADDING, numberPrefix, type YearStyle } from "./accounting/numbering-formats.js";
 
 // Human-readable references for master data (USR-000012, ROL-000003, PRT-000041, ACC-000217).
 // The UUID primary key stays the real key; a `ref` is a per-company label people can read out
@@ -50,10 +51,16 @@ export async function allocateDocumentNumber(
   prefix: string,
   fiscalYear: string,
 ): Promise<string> {
+  const format = await tx.documentNumberFormat.findUnique({ where: { companyId_documentType: { companyId, documentType } } });
+  const head = numberPrefix(format ? { ...format, yearStyle: format.yearStyle as YearStyle } : { prefix, branchCode: null, yearStyle: "FISCAL" }, fiscalYear);
+  const padding = format?.padding ?? DEFAULT_PADDING;
+
+  // The series keeps the count; its prefix and padding follow the current format, so a change (or a reset to the
+  // default) applies from the next number on.
   await tx.$executeRaw`
     INSERT INTO document_number_series (id, company_id, document_type, fiscal_year, prefix, padding, last_number, updated_at)
-    VALUES (${newId()}, ${companyId}, ${documentType}, ${fiscalYear}, ${`${prefix}-${fiscalYear}-`}, ${REF_PADDING}, 0, now())
-    ON CONFLICT (company_id, document_type, fiscal_year) DO NOTHING
+    VALUES (${newId()}, ${companyId}, ${documentType}, ${fiscalYear}, ${head}, ${padding}, 0, now())
+    ON CONFLICT (company_id, document_type, fiscal_year) DO UPDATE SET prefix = EXCLUDED.prefix, padding = EXCLUDED.padding
   `;
   return numbering.next(documentType, { companyId, fiscalYear }, tx);
 }

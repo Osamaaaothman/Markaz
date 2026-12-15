@@ -493,5 +493,9 @@
     "debit": "مدين",
     "credit": "دائن",
     "total": "الإجمالي"
+  },
+  "invoiceEmail": {
+    "subject": "الفاتورة {{number}} من {{company}}",
+    "body": "مرفق لكم الفاتورة {{number}} الصادرة من {{company}}."
   }
 }

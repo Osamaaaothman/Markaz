@@ -24,6 +24,8 @@ export interface ChartOfAccountEntry {
   readonly partyId: string | null;
   // #RRGGBB, set on top-level accounts only.
   readonly color: string | null;
+  // Set when a subledger owns the account; it then refuses manual entries.
+  readonly controlSource: string | null;
   readonly party: AccountPartyRef | null;
 }
 
@@ -96,6 +98,8 @@ export interface AccountUsage {
   readonly salaryAdvanceRepayments: number;
   readonly employeeAccounts: number;
   readonly children: number;
+  readonly cashExpenses: number;
+  readonly fixedAssets: number;
   readonly linkedParty: boolean;
 }
 

@@ -1,6 +1,6 @@
 import { EXPENSE_TAX_MODES, type ExpenseTaxMode } from "@erp/shared";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested , Matches } from "class-validator";
 import { PAYMENT_METHODS, PAYMENT_COUNTERPARTY_KINDS, type PaymentCounterpartyKind, type PaymentDirection, type PaymentMethod } from "@erp/core";
 import { IsDecimalString } from "../../common/decimal-string.validator.js";
 
@@ -124,6 +124,26 @@ export class CreateCashExpenseLineDto {
   @IsString()
   @IsNotEmpty()
   taxCodeId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  supplierName?: string;
+
+  // REVIEW: KSA format (15 digits, starting and ending with 3), as the seller profile uses. A supplier registered
+  // elsewhere in the Gulf is refused until the accountant says which other formats are needed.
+  @IsOptional()
+  @Matches(/^3\d{13}3$/, { message: "supplierVatNumber must be 15 digits, starting and ending with 3" })
+  supplierVatNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  supplierInvoiceNumber?: string;
+
+  @IsOptional()
+  @IsDateString()
+  supplierInvoiceDate?: string;
 
   @IsOptional()
   @IsString()

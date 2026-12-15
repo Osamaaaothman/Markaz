@@ -32,6 +32,7 @@ const KNOWN_ERRORS = new Set([
   "LINES_EMPTY",
   "COST_CENTER_INVALID",
   "TAX_CODE_INVALID",
+  "SUPPLIER_DETAILS_REQUIRED",
   "ACCOUNT_NOT_MAPPED",
 ]);
 
@@ -45,6 +46,11 @@ interface CashExpenseLineDraft {
   costCenterRef: string;
   costCenterId: string;
   description: string;
+  supplierName: string;
+  supplierVatNumber: string;
+  supplierInvoiceNumber: string;
+  // yyyy-mm-dd, so a saved draft keeps it as it is.
+  supplierInvoiceDate: string;
 }
 
 const emptyLine = (): CashExpenseLineDraft => ({
@@ -56,7 +62,15 @@ const emptyLine = (): CashExpenseLineDraft => ({
   costCenterRef: "",
   costCenterId: "",
   description: "",
+  supplierName: "",
+  supplierVatNumber: "",
+  supplierInvoiceNumber: "",
+  supplierInvoiceDate: "",
 });
+
+const VAT_NUMBER = /^3\d{13}3$/;
+const supplierComplete = (line: CashExpenseLineDraft): boolean =>
+  line.supplierName.trim() !== "" && VAT_NUMBER.test(line.supplierVatNumber) && line.supplierInvoiceNumber.trim() !== "" && line.supplierInvoiceDate !== "";
 
 const lineHasInput = (line: CashExpenseLineDraft): boolean =>
   line.expenseAccountId !== "" || line.taxMode !== "NONE" || line.amount !== "" || line.costCenterRef !== "" || line.costCenterId !== "" || line.description !== "";
@@ -88,7 +102,7 @@ export function CashExpenseFormPage(): React.JSX.Element {
     (saved) => {
       setDate(saved.date);
       setCashAccountId(saved.cashAccountId);
-      setLines(saved.lines?.length ? saved.lines.map((line) => ({ ...line, costCenterId: line.costCenterId ?? "", taxMode: line.taxMode ?? "NONE", taxCodeId: line.taxCodeId ?? "" })) : [emptyLine()]);
+      setLines(saved.lines?.length ? saved.lines.map((line) => ({ ...emptyLine(), ...line, costCenterId: line.costCenterId ?? "", taxMode: line.taxMode ?? "NONE", taxCodeId: line.taxCodeId ?? "" })) : [emptyLine()]);
       setDescription(saved.description);
       setReference(saved.reference);
     },
@@ -113,7 +127,7 @@ export function CashExpenseFormPage(): React.JSX.Element {
   const total = sumOf("gross");
   const showTotal = lines.some((l) => l.amount !== "" && DECIMAL.test(l.amount) && /[1-9]/.test(l.amount));
 
-  const valid = !cashAccountsLoading && !cashAccountsError && cashAccounts.some((a) => a.id === cashAccountId) && lines.length > 0 && lines.every((line) => lineValid(line) && (line.taxMode === "NONE" || taxCodes.some((c) => c.id === line.taxCodeId)) && (!line.costCenterId || centers.data?.some((center) => center.id === line.costCenterId && center.isActive)));
+  const valid = !cashAccountsLoading && !cashAccountsError && cashAccounts.some((a) => a.id === cashAccountId) && lines.length > 0 && lines.every((line) => lineValid(line) && (line.taxMode === "NONE" || (taxCodes.some((c) => c.id === line.taxCodeId) && supplierComplete(line))) && (!line.costCenterId || centers.data?.some((center) => center.id === line.costCenterId && center.isActive)));
 
   const edit = (change: () => void): void => {
     change();
@@ -141,7 +155,14 @@ export function CashExpenseFormPage(): React.JSX.Element {
         lines: lines.map((l) => ({
           expenseAccountId: l.expenseAccountId,
           amount: l.amount,
-          ...(l.taxMode !== "NONE" ? { taxMode: l.taxMode, taxCodeId: l.taxCodeId } : {}),
+          ...(l.taxMode !== "NONE" ? {
+            taxMode: l.taxMode,
+            taxCodeId: l.taxCodeId,
+            supplierName: l.supplierName.trim(),
+            supplierVatNumber: l.supplierVatNumber,
+            supplierInvoiceNumber: l.supplierInvoiceNumber.trim(),
+            supplierInvoiceDate: l.supplierInvoiceDate,
+          } : {}),
           ...(l.costCenterId ? { costCenterId: l.costCenterId } : l.costCenterRef.trim() ? { costCenterRef: l.costCenterRef.trim() } : {}),
           ...(l.description.trim() ? { description: l.description.trim() } : {}),
         })),
@@ -272,6 +293,33 @@ export function CashExpenseFormPage(): React.JSX.Element {
                     placeholder={t("cashExpenses.pickTaxCode")}
                   />
                 </LineField>
+              ) : null}
+              {line.taxMode !== "NONE" ? (
+                <>
+                  <LineField label={t("cashExpenses.vat.supplierName")}>
+                    <InputText value={line.supplierName} maxLength={200} onChange={(e) => replaceLine({ ...line, supplierName: e.target.value })} />
+                  </LineField>
+                  <LineField label={t("cashExpenses.vat.supplierVatNumber")} hint={line.supplierVatNumber !== "" && !VAT_NUMBER.test(line.supplierVatNumber) ? t("cashExpenses.vat.vatNumberFormat") : undefined}>
+                    <InputText
+                      dir="ltr"
+                      inputMode="numeric"
+                      maxLength={15}
+                      value={line.supplierVatNumber}
+                      className={line.supplierVatNumber !== "" && !VAT_NUMBER.test(line.supplierVatNumber) ? "p-invalid" : ""}
+                      onChange={(e) => replaceLine({ ...line, supplierVatNumber: e.target.value.trim() })}
+                    />
+                  </LineField>
+                  <LineField label={t("cashExpenses.vat.invoiceNumber")}>
+                    <InputText dir="ltr" maxLength={100} value={line.supplierInvoiceNumber} onChange={(e) => replaceLine({ ...line, supplierInvoiceNumber: e.target.value })} />
+                  </LineField>
+                  <LineField label={t("cashExpenses.vat.invoiceDate")}>
+                    <Calendar
+                      dateFormat="yy-mm-dd"
+                      value={line.supplierInvoiceDate ? new Date(`${line.supplierInvoiceDate}T00:00:00`) : null}
+                      onChange={(e) => replaceLine({ ...line, supplierInvoiceDate: e.value ? toDateOnlyIsoString(e.value as Date) : "" })}
+                    />
+                  </LineField>
+                </>
               ) : null}
               <LineField label={t("cashExpenses.description")}>
                 <InputText

@@ -57,6 +57,8 @@ const PERMISSION_CATALOG = [
   { code: "journal_entry:create", description: "Post a manual journal entry" },
   { code: "journal_entry:read", description: "View journal entries" },
   { code: "journal_entry:reverse", description: "Reverse a posted journal entry" },
+  // Admin only: the preset roles grant journal_entry "*", so it is excluded there.
+  { code: "journal_entry:override_control", description: "Post a manual entry to a control account, with a recorded reason" },
   { code: "trial_balance:read", description: "View the trial balance" },
   { code: "balance_sheet:read", description: "View the balance sheet" },
   { code: "income_statement:read", description: "View the income statement and cash flow statement" },
@@ -171,7 +173,7 @@ const PERMISSION_CATALOG = [
 // version does not reach an existing preset role: grant it by hand).
 const PRESET_ROLES: Readonly<Record<string, Readonly<Record<string, readonly string[] | "*">>>> = {
   Accountant: {
-    journal_entry: "*", trial_balance: "*", balance_sheet: "*", income_statement: "*", aging_report: "*", party_statement: "*", fiscal_period: "*",
+    journal_entry: ["create", "read", "reverse"], trial_balance: "*", balance_sheet: "*", income_statement: "*", aging_report: "*", party_statement: "*", fiscal_period: "*",
     account: ["read", "create", "update"], account_mapping: "*", tax_code: "*", party: "*", payment: "*", cash_expense: "*", customer_receipt: "*", supplier_payment: "*",
     supplier_invoice: ["read"], sales_invoice: ["read"], purchase_order: ["read"], goods_receipt: ["read"], stock: ["read"], item: ["read"],
     debit_note: "*", credit_note: "*", hr_payment: "*", payroll_run: ["read"], company: ["read"], attachment: "*", compliance: ["read"],

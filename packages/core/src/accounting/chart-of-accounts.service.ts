@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { IAuditLogger } from "../contracts.js";
+import { syncControlAccounts } from "./control-accounts.js";
 import { allocateRef } from "../reference.js";
 
 export interface AccountPartyRef {
@@ -24,6 +25,8 @@ export interface ChartOfAccountEntry {
   readonly partyId: string | null;
   // #RRGGBB, set on top-level accounts only.
   readonly color: string | null;
+  // Set when a subledger owns the account (AR, AP, INVENTORY, VAT, FIXED_ASSETS).
+  readonly controlSource: string | null;
   readonly party: AccountPartyRef | null;
 }
 
@@ -40,6 +43,8 @@ export interface AccountUsage {
   // Employees whose own advance / salary / end-of-service account this is, plus advances held on it.
   readonly employeeAccounts: number;
   readonly children: number;
+  readonly cashExpenses: number;
+  readonly fixedAssets: number;
   readonly linkedParty: boolean;
 }
 
@@ -121,13 +126,14 @@ export const CHART_ENTRY_SELECT = {
   parentId: true,
   partyId: true,
   color: true,
+  controlSource: true,
   party: { select: { id: true, name: true, nameAr: true, kind: true } },
 } as const;
 
 // True when anything at all points at the account.
 export function isUsed(usage: AccountUsage): boolean {
   return (
-    usage.ledgerLines + usage.mappings + usage.supplierInvoiceLines + usage.salesInvoiceLines + usage.payments + usage.salaryAdvances + usage.salaryAdvanceRepayments + usage.employeeAccounts + usage.children > 0 ||
+    usage.ledgerLines + usage.mappings + usage.supplierInvoiceLines + usage.salesInvoiceLines + usage.payments + usage.salaryAdvances + usage.salaryAdvanceRepayments + usage.employeeAccounts + usage.children + usage.cashExpenses + usage.fixedAssets > 0 ||
     usage.linkedParty
   );
 }
@@ -170,7 +176,7 @@ export class ChartOfAccountsService {
     const id = newId();
     const account = await this.prisma.$transaction(async (tx) => {
       const ref = await allocateRef(tx, actor.companyId, "account");
-      return tx.account.create({
+      await tx.account.create({
         data: {
           id,
           ref,
@@ -186,8 +192,10 @@ export class ChartOfAccountsService {
           color: input.color ?? null,
           createdBy: actor.id,
         },
-        select: CHART_ENTRY_SELECT,
       });
+      // A new account under a mapped customer or supplier group is a control account from the start.
+      await syncControlAccounts(tx, actor.companyId);
+      return tx.account.findUniqueOrThrow({ where: { id }, select: CHART_ENTRY_SELECT });
     });
 
     await this.audit.log({ actorId: actor.id, action: "account.created", entityType: "Account", entityId: id, after: account, correlationId });
@@ -225,11 +233,11 @@ export class ChartOfAccountsService {
 
   // Counts every record that points at the account. Takes the client so a delete can run it inside its transaction.
   private async usageOf(
-    db: Pick<PrismaClient, "journalEntryLine" | "accountMapping" | "supplierInvoiceLine" | "salesInvoiceLine" | "payment" | "salaryAdvance" | "salaryAdvanceRepayment" | "employee" | "account">,
+    db: Pick<PrismaClient, "journalEntryLine" | "accountMapping" | "supplierInvoiceLine" | "salesInvoiceLine" | "payment" | "salaryAdvance" | "salaryAdvanceRepayment" | "employee" | "account" | "cashExpense" | "cashExpenseLine" | "fixedAssetCategory" | "fixedAsset">,
     id: string,
     partyId: string | null,
   ): Promise<AccountUsage> {
-    const [ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeesUsing, advancesHeld, children] = await Promise.all([
+    const [ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeesUsing, advancesHeld, children, voucherHeads, voucherLines, assetCategories, assets] = await Promise.all([
       db.journalEntryLine.count({ where: { accountId: id } }),
       db.accountMapping.count({ where: { accountId: id } }),
       db.supplierInvoiceLine.count({ where: { accountId: id } }),
@@ -240,8 +248,12 @@ export class ChartOfAccountsService {
       db.employee.count({ where: { OR: [{ advanceAccountId: id }, { salaryPayableAccountId: id }, { eosbAccountId: id }] } }),
       db.salaryAdvance.count({ where: { receivableAccountId: id } }),
       db.account.count({ where: { parentId: id } }),
+      db.cashExpense.count({ where: { OR: [{ cashAccountId: id }, { expenseAccountId: id }] } }),
+      db.cashExpenseLine.count({ where: { expenseAccountId: id } }),
+      db.fixedAssetCategory.count({ where: { OR: [{ assetAccountId: id }, { accumulatedDepreciationAccountId: id }, { depreciationExpenseAccountId: id }] } }),
+      db.fixedAsset.count({ where: { sourceAccountId: id } }),
     ]);
-    return { ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeeAccounts: employeesUsing + advancesHeld, children, linkedParty: partyId !== null };
+    return { ledgerLines, mappings, supplierInvoiceLines, salesInvoiceLines, payments, salaryAdvances, salaryAdvanceRepayments, employeeAccounts: employeesUsing + advancesHeld, children, cashExpenses: voucherHeads + voucherLines, fixedAssets: assetCategories + assets, linkedParty: partyId !== null };
   }
 
   async usage(id: string, actor: AccountActor): Promise<AccountUsageResult> {
@@ -381,16 +393,19 @@ export class ChartOfAccountsService {
       }
     }
 
-    const after = await this.prisma.account.update({
-      where: { id },
-      data: {
-        parentId: newParentId,
-        // Only a top-level account has a colour; under a parent it takes the branch colour.
-        ...(newParentId !== null ? { color: null } : {}),
-        updatedBy: actor.id,
-        version: { increment: 1 },
-      },
-      select: CHART_ENTRY_SELECT,
+    const after = await this.prisma.$transaction(async (tx) => {
+      await tx.account.update({
+        where: { id },
+        data: {
+          parentId: newParentId,
+          // Only a top-level account has a colour; under a parent it takes the branch colour.
+          ...(newParentId !== null ? { color: null } : {}),
+          updatedBy: actor.id,
+          version: { increment: 1 },
+        },
+      });
+      await syncControlAccounts(tx, actor.companyId);
+      return tx.account.findUniqueOrThrow({ where: { id }, select: CHART_ENTRY_SELECT });
     });
     await this.audit.log({
       actorId: actor.id,

@@ -1,4 +1,5 @@
 export interface AccountSummary {
+  readonly controlSource: string | null;
   readonly id: string;
   readonly code: string;
   readonly name: string;
