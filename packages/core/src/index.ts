@@ -93,3 +93,4 @@ export * from "./fixed-assets/index.js";
 export * from "./addons/index.js";
 // Point of sale (ADR-0006)
 export * from "./pos/index.js";
+export * from "./search/global-search.service.js";
