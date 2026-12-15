@@ -81,9 +81,9 @@ export function DepreciationRunDetailPage(): React.JSX.Element {
         <Column header={t("fixedAssets.fields.name")} body={(l: DepreciationLine) => localizedName({ name: l.assetName, nameAr: l.assetNameAr }, i18n.language)} />
         <Column header={t("fixedAssets.fields.category")} body={(l: DepreciationLine) => localizedName({ name: l.categoryName, nameAr: l.categoryNameAr }, i18n.language)} />
         <Column header={t("fixedAssets.detail.from")} body={(l: DepreciationLine) => (
-          <span dir="ltr">{l.fromDate}{l.isCatchUp ? <Tag className="fa-catchup" value={t("fixedAssets.detail.catchUp")} severity="warning" /> : null}</span>
+          <span className="fa-nowrap" dir="ltr">{l.fromDate}{l.isCatchUp ? <Tag className="fa-catchup" value={t("fixedAssets.detail.catchUp")} severity="warning" /> : null}</span>
         )} />
-        <Column header={t("fixedAssets.detail.to")} body={(l: DepreciationLine) => <span dir="ltr">{l.toDate}</span>} />
+        <Column header={t("fixedAssets.detail.to")} body={(l: DepreciationLine) => <span className="fa-nowrap" dir="ltr">{l.toDate}</span>} />
         <Column header={t("fixedAssets.detail.days")} align="right" body={(l: DepreciationLine) => l.days} />
         <Column header={t("fixedAssets.detail.amount")} align="right" body={(l: DepreciationLine) => <span dir="ltr">{money(l.amount)}</span>} />
         <Column header={t("fixedAssets.detail.accumulated")} align="right" body={(l: DepreciationLine) => <span dir="ltr">{money(l.accumulatedAfter)}</span>} />

@@ -1,13 +1,16 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import {
   AssetCategoryService,
-  DepreciationRunService,
+  DepreciationRunService, DepreciationAutomationService, type DepreciationSettings, type DepreciationJobLogEntry, FixedAssetChangeService, FixedAssetSaleService, type SalesInvoiceResult,
   FixedAssetDisposalService,
   FixedAssetError,
   FixedAssetReportsService,
   FixedAssetService,
+  FixedAssetSetupService,
   UnmappedAccountError,
+  type FixedAssetReadiness,
+  type SetupPlan,
   type AssetCategorySummary,
   type DepreciationPreview,
   type DepreciationRunDetail,
@@ -17,26 +20,30 @@ import {
   type FixedAssetDetail,
   type FixedAssetListPage,
   type FixedAssetSummary,
+  type IPermissionService,
   type MovementReport,
   type PostedAssetResult,
   type ReconciliationReport,
   type RegisterReport,
 } from "@erp/core";
+import { mapSalesErrors } from "../sales/sales.controller.js";
 import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decorator.js";
 import { localizedCompanyName } from "../common/company-name.js";
 import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { IdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { CompanyDocumentService } from "../documents/company-document.service.js";
+import { PERMISSION_SERVICE } from "../identity/identity.tokens.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import {
   AsOfQueryDto,
   CapitalizeAssetDto,
   CreateAssetCategoryDto,
-  DepreciationPeriodDto,
+  DepreciationPeriodDto, DepreciationSettingsDto, CapitalAdditionDto, EffectiveDateDto, EstimateChangeDto, ImpairmentDto, ResumeDto, SellAssetDto, SplitDto, UsageDto,
   DisposalPreviewQueryDto,
   DisposeAssetDto,
   FixedAssetDetailsDto,
+  FixedAssetSetupDto,
   FixedAssetsQueryDto,
   MovementExportQueryDto,
   MovementQueryDto,
@@ -47,7 +54,7 @@ import {
   UpdateAssetCategoryDto,
   UpdateAssetInfoDto,
 } from "./dto/fixed-asset-dtos.js";
-import { movementToCsv, movementToPdfHtml, registerToCsv, registerToPdfHtml } from "./exports/fixed-asset-exports.js";
+import { movementToCsv, movementToPdfHtml, reconciliationToCsv, reconciliationToPdfHtml, registerToCsv, registerToPdfHtml } from "./exports/fixed-asset-exports.js";
 
 const date = (value: string): Date => new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
 const todayUtc = (): Date => {
@@ -72,6 +79,11 @@ function detailsInput(dto: FixedAssetDetailsDto) {
     location: dto.location ?? null,
     serialNumber: dto.serialNumber ?? null,
     barcode: dto.barcode ?? null,
+    ...(dto.depreciationMethod ? { depreciationMethod: dto.depreciationMethod } : {}),
+    decliningRatePercent: dto.decliningRatePercent ?? null,
+    switchToStraightLine: dto.switchToStraightLine ?? true,
+    expectedUnits: dto.expectedUnits ?? null,
+    quantity: dto.quantity ?? 1,
   };
 }
 
@@ -87,7 +99,37 @@ export class FixedAssetsController {
     private readonly reports: FixedAssetReportsService,
     private readonly documents: CompanyDocumentService,
     private readonly prisma: PrismaService,
+    private readonly setup: FixedAssetSetupService,
+    private readonly automation: DepreciationAutomationService,
+    private readonly changes: FixedAssetChangeService,
+    private readonly sales: FixedAssetSaleService,
+    @Inject(PERMISSION_SERVICE) private readonly permissions: IPermissionService,
   ) {}
+
+  // ── Setup and readiness ─────────────────────────────────────────────────────
+
+  @Get("fixed-asset-setup/readiness")
+  @RequirePermission("fixed_asset", "read")
+  readiness(@CurrentUser() actor: CurrentUserPayload): Promise<FixedAssetReadiness> {
+    return this.setup.readiness(actor.companyId);
+  }
+
+  @Get("fixed-asset-setup")
+  @RequirePermission("fixed_asset_category", "manage")
+  setupPreview(@CurrentUser() actor: CurrentUserPayload): Promise<SetupPlan> {
+    return this.setup.preview(actor.companyId);
+  }
+
+  // Creates accounts, categories and mappings, so it needs the right to do each of those by hand too.
+  @Post("fixed-asset-setup")
+  @RequirePermission("fixed_asset_category", "manage")
+  async applySetup(@Body() dto: FixedAssetSetupDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<{ accounts: number; categories: number; mappings: number }> {
+    // The route guard checks one permission; the other two are checked here.
+    for (const [resource, action] of [["account", "create"], ["account_mapping", "update"]] as const) {
+      if (!(await this.permissions.can(actor.id, action, resource, actor.companyId))) throw new ForbiddenException();
+    }
+    return this.mapErrors(this.setup.apply(dto.classes, actor, correlationId));
+  }
 
   // ── Categories ──────────────────────────────────────────────────────────────
 
@@ -147,6 +189,16 @@ export class FixedAssetsController {
   @RequirePermission("fixed_asset", "read")
   reconciliation(@CurrentUser() actor: CurrentUserPayload, @Query() query: AsOfQueryDto): Promise<ReconciliationReport> {
     return this.reports.reconciliation(actor.companyId, query.asOf ? date(query.asOf) : todayUtc());
+  }
+
+  @Get("fixed-assets/reports/reconciliation/export")
+  @RequirePermission("fixed_asset", "read")
+  async exportReconciliation(@CurrentUser() actor: CurrentUserPayload, @Query() query: RegisterExportQueryDto, @Res({ passthrough: true }) res: Response): Promise<void> {
+    const lang = query.lang ?? "en";
+    const report = await this.reports.reconciliation(actor.companyId, query.asOf ? date(query.asOf) : todayUtc());
+    if (query.format === "csv") return this.send(res, reconciliationToCsv(report, lang), "text/csv; charset=utf-8", "fixed-asset-reconciliation.csv");
+    const html = await reconciliationToPdfHtml({ report, language: lang, companyName: await this.companyName(actor.companyId, lang) });
+    this.send(res, await this.documents.render(actor.companyId, lang, html), "application/pdf", "fixed-asset-reconciliation.pdf");
   }
 
   // ── Register ────────────────────────────────────────────────────────────────
@@ -223,6 +275,67 @@ export class FixedAssetsController {
     );
   }
 
+  // ── Changes to an asset in service ──────────────────────────────────────────
+
+  @Post("fixed-assets/:id/additions")
+  @RequirePermission("fixed_asset", "capitalize")
+  async addCost(@Param("id") id: string, @Body() dto: CapitalAdditionDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @IdempotencyKey() idempotencyKey: string): Promise<FixedAssetDetail> {
+    await this.mapErrors(this.changes.addCost(id, { effectiveDate: date(dto.effectiveDate), amount: dto.amount, sourceAccountId: dto.sourceAccountId, remainingLifeMonths: dto.remainingLifeMonths ?? null, note: dto.note ?? null }, actor, correlationId, idempotencyKey));
+    return this.get(id, actor);
+  }
+
+  @Post("fixed-assets/:id/estimate")
+  @RequirePermission("fixed_asset", "capitalize")
+  async changeEstimate(@Param("id") id: string, @Body() dto: EstimateChangeDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<FixedAssetDetail> {
+    await this.mapErrors(this.changes.changeEstimate(id, { effectiveDate: date(dto.effectiveDate), remainingLifeMonths: dto.remainingLifeMonths ?? null, residualValue: dto.residualValue ?? null, note: dto.note ?? null }, actor, correlationId));
+    return this.get(id, actor);
+  }
+
+  @Post("fixed-assets/:id/impairment")
+  @RequirePermission("fixed_asset", "dispose")
+  async impair(@Param("id") id: string, @Body() dto: ImpairmentDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @IdempotencyKey() idempotencyKey: string): Promise<FixedAssetDetail> {
+    await this.mapErrors(this.changes.impair(id, { effectiveDate: date(dto.effectiveDate), amount: dto.amount, note: dto.note ?? "" }, actor, correlationId, idempotencyKey));
+    return this.get(id, actor);
+  }
+
+  @Post("fixed-assets/:id/pause")
+  @RequirePermission("fixed_asset", "capitalize")
+  async pause(@Param("id") id: string, @Body() dto: EffectiveDateDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<FixedAssetDetail> {
+    await this.mapErrors(this.changes.pause(id, { effectiveDate: date(dto.effectiveDate), note: dto.note ?? null }, actor, correlationId));
+    return this.get(id, actor);
+  }
+
+  @Post("fixed-assets/:id/resume")
+  @RequirePermission("fixed_asset", "capitalize")
+  async resume(@Param("id") id: string, @Body() dto: ResumeDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<FixedAssetDetail> {
+    await this.mapErrors(this.changes.resume(id, { effectiveDate: date(dto.effectiveDate), mode: dto.mode, note: dto.note ?? null }, actor, correlationId));
+    return this.get(id, actor);
+  }
+
+  @Post("fixed-assets/:id/split")
+  @RequirePermission("fixed_asset", "capitalize")
+  split(@Param("id") id: string, @Body() dto: SplitDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<{ newAssetId: string; number: string }> {
+    return this.mapErrors(this.changes.split(id, { effectiveDate: date(dto.effectiveDate), quantity: dto.quantity }, actor, correlationId));
+  }
+
+  @Post("fixed-assets/:id/usage")
+  @RequirePermission("fixed_asset", "update")
+  async usage(@Param("id") id: string, @Body() dto: UsageDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<FixedAssetDetail> {
+    await this.mapErrors(this.changes.recordUsage(id, date(dto.usageDate), dto.units, actor, correlationId));
+    return this.get(id, actor);
+  }
+
+  // A sale issues a tax invoice, so it needs the right to do that by hand too.
+  @Post("fixed-assets/:id/sell")
+  @RequirePermission("fixed_asset", "dispose")
+  async sell(@Param("id") id: string, @Body() dto: SellAssetDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @IdempotencyKey() idempotencyKey: string): Promise<SalesInvoiceResult> {
+    if (!(await this.permissions.can(actor.id, "create", "sales_invoice", actor.companyId))) throw new ForbiddenException();
+    // mapErrors runs first so an unmapped account keeps the translated MAPPING_MISSING code.
+    return mapSalesErrors(
+      this.mapErrors(this.sales.sell(id, { customerId: dto.customerId, saleDate: date(dto.saleDate), price: dto.price, taxCodeId: dto.taxCodeId, description: dto.description ?? null, egsUnitId: dto.egsUnitId }, actor, correlationId, idempotencyKey)),
+    );
+  }
+
   @Get("fixed-assets/:id/disposal-preview")
   @RequirePermission("fixed_asset", "dispose")
   disposalPreview(@Param("id") id: string, @CurrentUser() actor: CurrentUserPayload, @Query() query: DisposalPreviewQueryDto): Promise<DisposalPreview> {
@@ -236,6 +349,18 @@ export class FixedAssetsController {
   }
 
   // ── Depreciation runs ───────────────────────────────────────────────────────
+
+  @Get("depreciation-settings")
+  @RequirePermission("depreciation_run", "read")
+  async depreciationSettings(@CurrentUser() actor: CurrentUserPayload): Promise<{ settings: DepreciationSettings; log: DepreciationJobLogEntry[] }> {
+    return { settings: await this.automation.settings(actor.companyId), log: await this.automation.log(actor.companyId) };
+  }
+
+  @Put("depreciation-settings")
+  @RequirePermission("depreciation_run", "post")
+  saveDepreciationSettings(@Body() dto: DepreciationSettingsDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string): Promise<DepreciationSettings> {
+    return this.automation.saveSettings({ autoEnabled: dto.autoEnabled, dayOfMonth: dto.dayOfMonth, notifyEmail: dto.notifyEmail ?? null, notifyLanguage: dto.notifyLanguage }, actor, correlationId);
+  }
 
   @Get("depreciation-runs")
   @RequirePermission("depreciation_run", "read")
@@ -308,6 +433,11 @@ export class FixedAssetsController {
         case "RUN_ALREADY_REVERSED":
         case "RUN_HAS_DISPOSED_ASSET":
         case "DISPOSAL_BEFORE_DEPRECIATED":
+        case "NOT_DEPRECIATED_TO_DATE":
+        case "RUN_HAS_ASSET_CHANGE":
+        case "ASSET_PAUSED":
+        case "ASSET_NOT_PAUSED":
+        case "SALE_REVERSAL_BLOCKED":
           throw new ConflictException(body);
         default:
           throw new BadRequestException(body);

@@ -8,8 +8,19 @@
 // milestones.
 import { PrismaClient } from "@erp/db";
 import { SystemClock } from "@erp/shared";
-import { ActivationServiceClient, LicenseCheckinService, DEFAULT_CHECKIN_INTERVAL_MS } from "@erp/core";
-import { PrismaAuditLogger, ADDON_ALERT_TOPIC, ADDON_WEBHOOK_TOPIC } from "@erp/core";
+import {
+  ActivationServiceClient,
+  LicenseCheckinService,
+  DEFAULT_CHECKIN_INTERVAL_MS,
+  DepreciationAutomationService,
+  DepreciationRunService,
+  PrismaAccountingEngine,
+  PrismaAuditLogger,
+  ADDON_ALERT_TOPIC,
+  ADDON_WEBHOOK_TOPIC,
+  PrismaNumberingService,
+} from "@erp/core";
+import { DEPRECIATION_AUTO_INTERVAL_MS, DEPRECIATION_AUTO_QUEUE, runDepreciationAutomation } from "./fixed-assets/depreciation-auto.job.js";
 import { createAddonPlatform } from "./addons/addon-platform.js";
 import {
   ADDON_RECONCILE_QUEUE,
@@ -79,6 +90,14 @@ const { worker: outboxRelayWorker, close: closeOutboxRelayWorker } = createMonit
     }
   },
 );
+
+const audit = new PrismaAuditLogger(prisma);
+const depreciationRuns = new DepreciationRunService(prisma, new PrismaAccountingEngine(prisma, new PrismaNumberingService()), audit);
+const depreciationAutomation = new DepreciationAutomationService(prisma, depreciationRuns, audit);
+const depreciationQueue = createQueue<JobData>(DEPRECIATION_AUTO_QUEUE, connection);
+const { close: closeDepreciationWorker } = createMonitoredWorker<JobData>(DEPRECIATION_AUTO_QUEUE, connection, async (job) => {
+  await runDepreciationAutomation(prisma, depreciationAutomation, job.data.correlationId);
+});
 
 const emailTransport = createEmailTransportFromEnv(process.env, workerLogger);
 const { close: closeNotificationsWorker } = createMonitoredWorker<OutboxJobData>(
@@ -174,6 +193,12 @@ async function scheduleRepeatableJobs(): Promise<void> {
     { every: 24 * 60 * 60 * 1000 },
     { name: "run", data: { correlationId: "addon-retention:scheduled" }, opts: DEFAULT_JOB_OPTIONS },
   );
+  // Ticks a few times a day; each company's own day-of-month setting decides whether anything is due.
+  await depreciationQueue.upsertJobScheduler(
+    "depreciation-auto",
+    { every: DEPRECIATION_AUTO_INTERVAL_MS },
+    { name: "run", data: { correlationId: "depreciation-auto:scheduled" }, opts: DEFAULT_JOB_OPTIONS },
+  );
 }
 
 workerLogger.info("worker started");
@@ -200,6 +225,8 @@ async function shutdown(): Promise<void> {
   await closeLicenseCheckinWorker();
   await closeOutboxRelayWorker();
   await closeNotificationsWorker();
+  await closeDepreciationWorker();
+  await depreciationQueue.close();
   await Promise.all([...closeZatcaWorkers.values()].map((close) => close()));
   await Promise.all(addonWorkers.map((addonWorker) => addonWorker.close()));
   await addonReconcileQueue.close();

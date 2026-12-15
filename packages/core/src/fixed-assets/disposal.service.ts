@@ -9,6 +9,15 @@ import { FixedAssetError, ZERO, capitalizationDateOf, day, lockAssets, minorUnit
 
 export type DisposalType = "SCRAP" | "LOSS" | "WRITE_OFF";
 
+export interface AssetSaleContext {
+  readonly assetId: string;
+  readonly saleDate: Date;
+  // Net of VAT: VAT stays on the invoice.
+  readonly proceeds: Prisma.Decimal;
+  readonly salesInvoiceId: string;
+  readonly reason: string;
+}
+
 export interface DisposalInput {
   readonly disposalDate: Date;
   readonly disposalType: DisposalType;
@@ -39,7 +48,7 @@ export interface DisposalResult {
 }
 
 interface Plan {
-  readonly asset: Prisma.FixedAssetGetPayload<{ include: { category: true } }>;
+  readonly asset: Prisma.FixedAssetGetPayload<{ include: { category: true; usage: true } }>;
   readonly final: Prisma.Decimal;
   readonly finalDays: number;
   readonly finalFrom: Date | null;
@@ -57,7 +66,9 @@ interface Plan {
 //   Dr Accumulated depreciation  all of it
 //   Dr Loss on disposal          book value left     Cr Asset account             cost
 //
-// Selling an asset to a customer is NOT here: that needs a ZATCA tax invoice (ruling D-FA-5 = A, deferred).
+// A sale also debits the sale clearing account with the proceeds (the invoice credits it), and books gain or loss instead:
+//   Dr Sale clearing  proceeds     Cr Gain on disposal  proceeds above book value
+// REVIEW: derecognition on the invoice date, gain/loss on net-of-VAT proceeds; the accountant must confirm.
 export class FixedAssetDisposalService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -96,6 +107,78 @@ export class FixedAssetDisposalService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
         await lockAssets(tx, actor.companyId, [assetId]);
         const plan = await this.plan(tx, actor.companyId, assetId, input.disposalDate, true);
+        return this.post(tx, plan, disposalId, input, actor, correlationId, idempotencyKey, ZERO, null);
+      },
+      { timeout: 60_000 },
+    );
+    await this.audit.log({ actorId: actor.id, action: "fixed_asset.disposed", entityType: "FixedAsset", entityId: assetId, after: { ...result, disposalType: input.disposalType, disposalDate: day(input.disposalDate), reason: input.reason }, correlationId });
+    return { id: result.id, number: result.number, assetId: result.assetId, journalEntryId: result.journalEntryId, gainLoss: result.gainLoss };
+  }
+
+  // Runs inside the sales invoice's own transaction, so there is never an invoice without its derecognition.
+  async recordSale(tx: TransactionClient, sale: AssetSaleContext, actor: FixedAssetActor, correlationId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
+    await lockAssets(tx, actor.companyId, [sale.assetId]);
+    const plan = await this.plan(tx, actor.companyId, sale.assetId, sale.saleDate, true, sale.proceeds);
+    await this.post(tx, plan, newId(), { disposalDate: sale.saleDate, disposalType: "SALE", reason: sale.reason }, actor, correlationId, `asset-sale:${sale.salesInvoiceId}`, sale.proceeds, sale.salesInvoiceId);
+  }
+
+  // The sale invoice was voided: mirror the disposal entry on its own date and put the asset back as it was.
+  async reverseSale(tx: TransactionClient, salesInvoiceId: string, actor: FixedAssetActor, correlationId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`depreciation:${actor.companyId}`}))`;
+    const disposal = await tx.fixedAssetDisposal.findFirst({ where: { companyId: actor.companyId, salesInvoiceId, reversedAt: null }, include: { asset: true } });
+    if (!disposal) return;
+    await lockAssets(tx, actor.companyId, [disposal.assetId]);
+    const period = await findOpenFiscalPeriod(tx, actor.companyId, disposal.disposalDate);
+    if (!period) throw new FixedAssetError("SALE_REVERSAL_BLOCKED", "The month of the asset sale is closed");
+    const original = await tx.journalEntryLine.findMany({ where: { journalEntryId: disposal.journalEntryId }, orderBy: { lineNumber: "asc" } });
+    const posting = await this.engine.postEntry(
+      {
+        companyId: actor.companyId,
+        fiscalPeriodId: period.id,
+        entryDate: disposal.disposalDate,
+        postingDate: disposal.disposalDate,
+        currency: disposal.asset.currency,
+        lines: original.map((l) => ({
+          accountId: l.accountId,
+          ...(l.debit.greaterThan(0) ? { credit: money(l.debit) } : { debit: money(l.credit) }),
+          description: `Reversal of ${disposal.number}`,
+          ...(l.costCenterId ? { costCenterId: l.costCenterId } : {}),
+        })),
+        sourceModule: "fixed-assets",
+        sourceDocumentType: "fixed_asset_disposal_reversal",
+        sourceDocumentId: disposal.id,
+        actorId: actor.id,
+        correlationId,
+        idempotencyKey: `asset-sale-reversal:${disposal.id}`,
+      },
+      tx,
+    );
+    await tx.fixedAssetDisposal.update({ where: { id: disposal.id }, data: { reversedAt: new Date(), reversalJournalEntryId: posting.journalEntryId } });
+    await tx.fixedAsset.update({
+      where: { id: disposal.assetId },
+      data: {
+        status: disposal.previousStatus,
+        accumulatedDepreciation: disposal.accumulatedAtDisposal.minus(disposal.finalDepreciationAmount),
+        depreciatedThrough: disposal.previousDepreciatedThrough,
+        version: { increment: 1 },
+      },
+    });
+  }
+
+  private async post(
+    tx: TransactionClient,
+    plan: Plan,
+    disposalId: string,
+    input: { readonly disposalDate: Date; readonly disposalType: DisposalType | "SALE"; readonly reason: string },
+    actor: FixedAssetActor,
+    correlationId: string,
+    idempotencyKey: string,
+    proceeds: Prisma.Decimal,
+    salesInvoiceId: string | null,
+  ) {
+        const assetId = plan.asset.id;
+        const gainLoss = proceeds.minus(plan.bookValue);
         const period = await findOpenFiscalPeriod(tx, actor.companyId, input.disposalDate);
         if (!period) throw new FixedAssetError("NO_OPEN_PERIOD", "No open fiscal period covers the disposal date");
         const posting = await this.engine.postEntry(
@@ -128,7 +211,11 @@ export class FixedAssetDisposalService {
             accumulatedAtDisposal: plan.accumulatedAtDisposal,
             finalDepreciationAmount: plan.final,
             finalDepreciationDays: plan.finalDays,
-            gainLoss: plan.bookValue.negated(),
+            gainLoss,
+            proceeds,
+            salesInvoiceId,
+            previousStatus: plan.asset.status,
+            previousDepreciatedThrough: plan.asset.depreciatedThrough,
             reason: input.reason.trim(),
             journalEntryId: posting.journalEntryId,
             actorId: actor.id,
@@ -144,16 +231,11 @@ export class FixedAssetDisposalService {
             version: { increment: 1 },
           },
         });
-        return { id: disposalId, number, assetId, journalEntryId: posting.journalEntryId, gainLoss: money(plan.bookValue.negated()), assetNumber: plan.asset.number };
-      },
-      { timeout: 60_000 },
-    );
-    await this.audit.log({ actorId: actor.id, action: "fixed_asset.disposed", entityType: "FixedAsset", entityId: assetId, after: { ...result, disposalType: input.disposalType, disposalDate: day(input.disposalDate), reason: input.reason }, correlationId });
-    return { id: result.id, number: result.number, assetId: result.assetId, journalEntryId: result.journalEntryId, gainLoss: result.gainLoss };
+        return { id: disposalId, number, assetId, journalEntryId: posting.journalEntryId, gainLoss: money(gainLoss), assetNumber: plan.asset.number };
   }
 
-  private async plan(db: TransactionClient | PrismaClient, companyId: string, assetId: string, disposalDate: Date, resolveLoss: boolean): Promise<Plan> {
-    const asset = await db.fixedAsset.findFirst({ where: { id: assetId, companyId }, include: { category: true } });
+  private async plan(db: TransactionClient | PrismaClient, companyId: string, assetId: string, disposalDate: Date, resolveLoss: boolean, proceeds: Prisma.Decimal = ZERO): Promise<Plan> {
+    const asset = await db.fixedAsset.findFirst({ where: { id: assetId, companyId }, include: { category: true, usage: true } });
     if (!asset) throw new FixedAssetError("ASSET_NOT_FOUND", "Asset not found");
     if (asset.status !== "ACTIVE" && asset.status !== "FULLY_DEPRECIATED") throw new FixedAssetError("ASSET_NOT_IN_SERVICE", "Only an asset in the ledger and not yet disposed of can be disposed of");
     if (disposalDate < capitalizationDateOf(asset)) throw new FixedAssetError("DISPOSAL_BEFORE_ACQUISITION", "The disposal date cannot be before the asset entered the ledger");
@@ -162,7 +244,7 @@ export class FixedAssetDisposalService {
     }
     const digits = await minorUnitDigits(db, asset.currency);
     let slice = null;
-    if (asset.category.isDepreciable && asset.status === "ACTIVE") {
+    if (asset.category.isDepreciable && asset.status === "ACTIVE" && !asset.pausedFrom) {
       try {
         slice = sliceThrough(profileOf(asset, true, digits), asset.accumulatedDepreciation, asset.depreciatedThrough, disposalDate);
       } catch (error) {
@@ -179,13 +261,16 @@ export class FixedAssetDisposalService {
       lines.push({ accountId: asset.category.accumulatedDepreciationAccountId!, credit: money(final), description: `${label} -- depreciation to disposal date` });
     }
     if (accumulatedAtDisposal.greaterThan(0)) lines.push({ accountId: asset.category.accumulatedDepreciationAccountId!, debit: money(accumulatedAtDisposal), description: label });
-    if (bookValue.greaterThan(0)) {
+    if (proceeds.greaterThan(0)) lines.push({ accountId: await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_SALE_CLEARING"), debit: money(proceeds), description: `${label} -- sale proceeds` });
+    if (proceeds.greaterThan(bookValue)) lines.push({ accountId: await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_DISPOSAL_GAIN"), credit: money(proceeds.minus(bookValue)), description: `${label} -- gain` });
+    const loss = bookValue.minus(proceeds);
+    if (loss.greaterThan(0)) {
       // In preview the loss account may not be mapped yet; show the line against the asset account's place so the user sees the
       // amount, and let dispose() fail with the clear "map this key" error.
       const lossAccount = resolveLoss
         ? await this.accountMappings.resolve(db, companyId, "FIXED_ASSET_DISPOSAL_LOSS")
         : ((await db.accountMapping.findUnique({ where: { companyId_key: { companyId, key: "FIXED_ASSET_DISPOSAL_LOSS" } } }))?.accountId ?? "");
-      lines.push({ accountId: lossAccount, debit: money(bookValue), description: `${label} -- loss` });
+      lines.push({ accountId: lossAccount, debit: money(loss), description: `${label} -- loss` });
     }
     lines.push({ accountId: asset.category.assetAccountId, credit: money(asset.acquisitionCost), description: label, ...(asset.costCenterId ? { costCenterId: asset.costCenterId } : {}) });
     return { asset, final, finalDays: slice?.days ?? 0, finalFrom: slice?.fromDate ?? null, finalTo: slice?.toDate ?? null, accumulatedAtDisposal, bookValue, lines };

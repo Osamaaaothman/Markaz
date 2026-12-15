@@ -2,7 +2,7 @@ import { Prisma } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { TransactionClient } from "../contracts.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
-import { DepreciationProfileError, type DepreciationProfile } from "./depreciation.js";
+import { DepreciationProfileError, type DepreciationMethod, type DepreciationProfile } from "./depreciation.js";
 
 // One error type for the whole module; the API maps each code to an HTTP status and the web app to a translated message.
 export type FixedAssetErrorCode =
@@ -41,7 +41,17 @@ export type FixedAssetErrorCode =
   | "RUN_HAS_DISPOSED_ASSET"
   | "DISPOSAL_BEFORE_DEPRECIATED"
   | "DISPOSAL_BEFORE_ACQUISITION"
-  | "NOTHING_CHANGED";
+  | "NOTHING_CHANGED"
+  | "METHOD_INPUT_REQUIRED"
+  | "NOT_DEPRECIATED_TO_DATE"
+  | "EFFECTIVE_NOT_MONTH_START"
+  | "RUN_HAS_ASSET_CHANGE"
+  | "ASSET_PAUSED"
+  | "ASSET_NOT_PAUSED"
+  | "AMOUNT_INVALID"
+  | "SPLIT_QUANTITY_INVALID"
+  | "NOT_UNITS_METHOD"
+  | "SALE_REVERSAL_BLOCKED";
 
 export class FixedAssetError extends Error {
   constructor(
@@ -78,6 +88,14 @@ interface ProfileSource {
   readonly inServiceDate: Date;
   readonly openingAccumulatedDepreciation: Prisma.Decimal;
   readonly openingAsOfDate: Date | null;
+  readonly basisAccumulated?: Prisma.Decimal | null;
+  readonly basisAsOfDate?: Date | null;
+  readonly endDateOverride?: Date | null;
+  readonly depreciationMethod?: string;
+  readonly decliningRatePercent?: Prisma.Decimal | null;
+  readonly switchToStraightLine?: boolean;
+  readonly expectedUnits?: Prisma.Decimal | null;
+  readonly usage?: readonly { readonly usageDate: Date; readonly units: Prisma.Decimal }[];
 }
 
 export function profileOf(asset: ProfileSource, isDepreciable: boolean, digits: number): DepreciationProfile {
@@ -86,15 +104,24 @@ export function profileOf(asset: ProfileSource, isDepreciable: boolean, digits: 
     residualValue: asset.residualValue,
     usefulLifeMonths: asset.usefulLifeMonths,
     inServiceDate: asset.inServiceDate,
-    openingAccumulatedDepreciation: asset.openingAccumulatedDepreciation,
-    openingAsOfDate: asset.openingAsOfDate,
+    // After a change the schedule restarts from the basis, exactly like an opening asset.
+    openingAccumulatedDepreciation: asset.basisAsOfDate ? (asset.basisAccumulated ?? ZERO) : asset.openingAccumulatedDepreciation,
+    openingAsOfDate: asset.basisAsOfDate ?? asset.openingAsOfDate,
+    lastDayOverride: asset.endDateOverride ?? null,
+    method: (asset.depreciationMethod ?? "STRAIGHT_LINE") as DepreciationMethod,
+    decliningRatePercent: asset.decliningRatePercent ?? null,
+    switchToStraightLine: asset.switchToStraightLine ?? true,
+    expectedUnits: asset.expectedUnits ?? null,
+    usage: (asset.usage ?? []).map((u) => ({ date: u.usageDate, units: u.units })),
     isDepreciable,
     minorUnitDigits: digits,
   };
 }
 
 // The date an asset's cost reached the ledger: the opening-balance date for an opening asset, otherwise the acquisition date.
-export function capitalizationDateOf(asset: { readonly sourceType: string; readonly acquisitionDate: Date; readonly openingAsOfDate: Date | null }): Date {
+export function capitalizationDateOf(asset: { readonly sourceType: string; readonly acquisitionDate: Date; readonly openingAsOfDate: Date | null; readonly registerFrom?: Date | null }): Date {
+  // A part split off an asset is in the register from the day of the split.
+  if (asset.registerFrom) return asset.registerFrom;
   return asset.sourceType === "OPENING" && asset.openingAsOfDate ? asset.openingAsOfDate : asset.acquisitionDate;
 }
 

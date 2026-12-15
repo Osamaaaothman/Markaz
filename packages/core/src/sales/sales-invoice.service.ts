@@ -264,6 +264,12 @@ export interface VoidSalesInvoiceInput {
   readonly reason: string;
 }
 
+// What other modules hang on an invoice (a fixed asset sold on it). Composition supplies them; sales knows nothing of assets.
+export interface SalesInvoiceLinkedHooks {
+  readonly beforeCreditNote: (tx: TransactionClient, companyId: string, originalInvoiceId: string) => Promise<void>;
+  readonly afterVoid: (tx: TransactionClient, salesInvoiceId: string, actor: SalesActor, correlationId: string) => Promise<void>;
+}
+
 export class SalesInvoiceService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -272,6 +278,7 @@ export class SalesInvoiceService {
     private readonly audit: IAuditLogger,
     private readonly beforeIssue?: SalesInvoiceIssueValidator,
     private readonly voidGuard?: SalesInvoiceVoidGuard,
+    private readonly linked?: SalesInvoiceLinkedHooks,
   ) {}
 
   async createInvoice(
@@ -281,6 +288,8 @@ export class SalesInvoiceService {
     idempotencyKey: string,
     // The caller's transaction (docs/02 §5). The caller then calls auditPosted() after it commits.
     external?: TransactionClient,
+    // Runs after the invoice is written, in its transaction; throwing rolls the invoice back.
+    afterPost?: (tx: TransactionClient, invoice: { readonly id: string; readonly number: string }) => Promise<void>,
   ): Promise<SalesInvoiceResult> {
     const work = async (tx: TransactionClient): Promise<SalesInvoiceResult> => {
       await assertNotFutureDate(tx, actor.companyId, input.invoiceDate);
@@ -601,6 +610,8 @@ export class SalesInvoiceService {
         });
       }
 
+      await afterPost?.(tx, { id: invoiceId, number });
+
       return {
         id: invoiceId,
         number,
@@ -659,6 +670,7 @@ export class SalesInvoiceService {
         );
       if (await tx.salesInvoiceVoid.findUnique({ where: { salesInvoiceId: original.id } }))
         throw new SalesError("VOIDED_INVOICE", "This invoice was voided");
+      await this.linked?.beforeCreditNote(tx, actor.companyId, original.id);
       await lockCustomer(tx, actor.companyId, original.customerId);
       // A credit note inherits the original invoice's issuing unit by default -- it is the same
       // legal document lineage, not a fresh choice -- unless the caller explicitly overrides it.
@@ -1328,6 +1340,7 @@ export class SalesInvoiceService {
           await tx.salesOrder.update({ where: { id: orderId }, data: { status: started ? "PARTIALLY_INVOICED" : "OPEN", version: { increment: 1 } } });
         }
       }
+      await this.linked?.afterVoid(tx, original.id, actor, correlationId);
       return { id: voidId, journalEntryId: posting.journalEntryId };
     });
 

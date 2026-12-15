@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, ValidateNested, IsBoolean, IsDateString, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
 import { SUPPORTED_DOCUMENT_LANGUAGES, type SupportedDocumentLanguage } from "../../i18n/server-i18n.js";
 import { IsDecimalString } from "../../common/decimal-string.validator.js";
 
@@ -165,6 +165,28 @@ export class FixedAssetDetailsDto {
   @IsString()
   @MaxLength(100)
   barcode?: string;
+
+  @IsOptional()
+  @IsIn(["STRAIGHT_LINE", "DECLINING_BALANCE", "UNITS_OF_PRODUCTION"])
+  depreciationMethod?: "STRAIGHT_LINE" | "DECLINING_BALANCE" | "UNITS_OF_PRODUCTION";
+
+  @IsOptional()
+  @IsDecimalString()
+  decliningRatePercent?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  switchToStraightLine?: boolean;
+
+  @IsOptional()
+  @IsDecimalString()
+  expectedUnits?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  quantity?: number;
 }
 
 export class OpeningAssetDto extends FixedAssetDetailsDto {
@@ -295,6 +317,114 @@ export class FixedAssetsQueryDto {
   pageSize?: number;
 }
 
+// ── Changes to an asset in service ───────────────────────────────────────────
+
+export class EffectiveDateDto {
+  @IsDateString()
+  effectiveDate!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class CapitalAdditionDto extends EffectiveDateDto {
+  @IsDecimalString()
+  amount!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  sourceAccountId!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1200)
+  remainingLifeMonths?: number;
+}
+
+export class EstimateChangeDto extends EffectiveDateDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1200)
+  remainingLifeMonths?: number;
+
+  @IsOptional()
+  @IsDecimalString()
+  residualValue?: string;
+}
+
+export class ImpairmentDto extends EffectiveDateDto {
+  @IsDecimalString()
+  amount!: string;
+}
+
+export class ResumeDto extends EffectiveDateDto {
+  @IsIn(["EXTEND", "SPREAD"])
+  mode!: "EXTEND" | "SPREAD";
+}
+
+export class SplitDto extends EffectiveDateDto {
+  @IsInt()
+  @Min(1)
+  quantity!: number;
+}
+
+export class UsageDto {
+  @IsDateString()
+  usageDate!: string;
+
+  @IsDecimalString()
+  units!: string;
+}
+
+export class SellAssetDto {
+  @IsString()
+  @IsNotEmpty()
+  customerId!: string;
+
+  @IsDateString()
+  saleDate!: string;
+
+  @IsDecimalString()
+  price!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  taxCodeId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  egsUnitId?: string;
+}
+
+// ── Automatic depreciation ───────────────────────────────────────────────────
+
+export class DepreciationSettingsDto {
+  @IsBoolean()
+  autoEnabled!: boolean;
+
+  @IsInt()
+  @Min(1)
+  @Max(28)
+  dayOfMonth!: number;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  notifyEmail?: string | null;
+
+  @IsIn(SUPPORTED_DOCUMENT_LANGUAGES)
+  notifyLanguage!: SupportedDocumentLanguage;
+}
+
 // ── Depreciation runs ────────────────────────────────────────────────────────
 
 export class DepreciationPeriodDto {
@@ -352,4 +482,25 @@ export class MovementExportQueryDto extends MovementQueryDto {
   @IsOptional()
   @IsIn(SUPPORTED_DOCUMENT_LANGUAGES)
   lang?: SupportedDocumentLanguage;
+}
+
+export class SetupClassDto {
+  @IsString()
+  @IsNotEmpty()
+  key!: string;
+
+  // Proposed by the system, edited by the user before applying. Not a tax rule.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1200)
+  usefulLifeMonths?: number;
+}
+
+export class FixedAssetSetupDto {
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => SetupClassDto)
+  classes!: SetupClassDto[];
 }

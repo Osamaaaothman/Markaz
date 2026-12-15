@@ -59,3 +59,11 @@ test("a child has the same type as its parent, except under the documented mixed
     }
   }
 });
+
+// The category form needs a postable cost account, accumulated depreciation (contra) account and expense account.
+test("a fresh chart has postable accounts for every fixed-asset category dropdown", () => {
+  const under = (code, type, side) => accounts.filter((a) => a.code.startsWith(code) && a.isPostable && a.type === type && a.normalBalance === side);
+  assert.ok(under("12101", "ASSET", "DEBIT").length >= 5);
+  assert.ok(under("12102", "ASSET", "CREDIT").length >= 5);
+  assert.ok(under("61109", "EXPENSE", "DEBIT").length >= 5);
+});

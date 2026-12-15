@@ -80,7 +80,8 @@ interface AssetPosition {
 const assetInclude = {
   category: { select: { id: true, name: true, nameAr: true, assetAccountId: true, accumulatedDepreciationAccountId: true } },
   custodian: { select: { name: true } },
-  disposal: { select: { disposalDate: true, accumulatedAtDisposal: true, finalDepreciationAmount: true } },
+  disposals: { where: { reversedAt: null }, select: { disposalDate: true, accumulatedAtDisposal: true, finalDepreciationAmount: true, costAtDisposal: true } },
+  events: { select: { eventType: true, effectiveDate: true, costDelta: true, accumulatedDelta: true } },
   depreciationLines: { where: { run: { status: "POSTED" } }, select: { amount: true, run: { select: { runDate: true } } } },
 } as const;
 
@@ -152,15 +153,23 @@ export class FixedAssetReportsService {
         add("depreciationClosing", closing.accumulated);
       }
       const capitalized = capitalizationDateOf(a);
-      if (within(capitalized)) {
-        add("costAdditions", a.acquisitionCost);
+      // A split moves cost between two assets of one category: neither an addition nor a disposal.
+      if (within(capitalized) && a.sourceType !== "SPLIT") {
+        add("costAdditions", a.events.reduce((cost, e) => cost.minus(e.costDelta), a.acquisitionCost));
         if (a.sourceType === "OPENING") add("depreciationOnOpeningAssets", a.openingAccumulatedDepreciation);
       }
       for (const l of a.depreciationLines) if (within(l.run.runDate)) add("depreciationCharge", l.amount);
-      if (a.disposal && within(a.disposal.disposalDate)) {
-        add("depreciationCharge", a.disposal.finalDepreciationAmount);
-        add("costDisposals", a.acquisitionCost);
-        add("depreciationOnDisposals", a.disposal.accumulatedAtDisposal);
+      for (const e of a.events) {
+        if (!within(e.effectiveDate)) continue;
+        if (e.eventType === "ADDITION") add("costAdditions", e.costDelta);
+        // REVIEW: impairment is shown inside the period's charge; the accountant may want its own column.
+        if (e.eventType === "IMPAIRMENT") add("depreciationCharge", e.accumulatedDelta);
+      }
+      const disposal = a.disposals[0];
+      if (disposal && within(disposal.disposalDate)) {
+        add("depreciationCharge", disposal.finalDepreciationAmount);
+        add("costDisposals", disposal.costAtDisposal);
+        add("depreciationOnDisposals", disposal.accumulatedAtDisposal);
       }
       cats.set(a.category.id, c);
     }
@@ -253,9 +262,15 @@ export class FixedAssetReportsService {
   // Where one asset stands at the end of `asOf`, built from its dated documents only.
   private position(a: AssetRow, asOf: Date): AssetPosition {
     if (capitalizationDateOf(a) > asOf) return { cost: ZERO, accumulated: ZERO, inRegister: false };
-    if (a.disposal && a.disposal.disposalDate <= asOf) return { cost: ZERO, accumulated: ZERO, inRegister: false };
-    let accumulated = a.sourceType === "OPENING" ? a.openingAccumulatedDepreciation : ZERO;
+    if (a.disposals[0] && a.disposals[0].disposalDate <= asOf) return { cost: ZERO, accumulated: ZERO, inRegister: false };
+    let accumulated = a.sourceType === "OPENING" || a.sourceType === "SPLIT" ? a.openingAccumulatedDepreciation : ZERO;
+    // The stored cost is today's; changes after the date asked for are taken back out.
+    let cost = a.acquisitionCost;
+    for (const e of a.events) {
+      if (e.effectiveDate > asOf) cost = cost.minus(e.costDelta);
+      else accumulated = accumulated.plus(e.accumulatedDelta);
+    }
     for (const l of a.depreciationLines) if (l.run.runDate <= asOf) accumulated = accumulated.plus(l.amount);
-    return { cost: a.acquisitionCost, accumulated, inRegister: true };
+    return { cost, accumulated, inRegister: true };
   }
 }
