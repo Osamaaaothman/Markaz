@@ -493,5 +493,11 @@
     "debit": "Debit",
     "credit": "Credit",
     "total": "Total"
+  },
+  "addonAlerts": {
+    "DEGRADED": "The {{addon}} add-on failed several times in a row. Open Settings → Add-ons to see why.",
+    "RECOVERED": "The {{addon}} add-on is working again.",
+    "SIGNATURE_FAILURES": "Many requests with a wrong signature reached the {{addon}} add-on in the last hour. Check the signing secret and change the webhook URL.",
+    "LICENSE_INVALID": "The add-on licence could not be verified, so all add-ons are switched off. Accounting works as usual."
   }
 }

@@ -278,6 +278,8 @@ model LicenseState {
   lastAttemptAt           DateTime? @map("last_attempt_at")
   seatsAllowed            Int?      @map("seats_allowed")
   seatsUsed               Int?      @map("seats_used")
+  // Latest signed licence (packages/license-format). Verified again on every read; never trusted as stored.
+  licenseDocument         String?   @map("license_document")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
   @@map("license_state")
@@ -2954,4 +2956,111 @@ model AiUsageDaily {
 
   @@id([companyId, userId, day])
   @@map("ai_usage_daily")
+}
+
+// ============================================================================
+// Add-on platform (docs/adr/0006-paid-addons-and-integration-adapters.md)
+// ============================================================================
+
+model IntegrationConnection {
+  id                          String    @id
+  companyId                   String    @map("company_id")
+  addonKey                    String    @map("addon_key")
+  label                       String
+  environment                 String    @default("SANDBOX")
+  status                      String    @default("DRAFT")
+  inboundMode                 String    @default("WEBHOOK_AND_POLLING") @map("inbound_mode")
+  config                      Json
+  // AES-256-GCM, one blob per environment. Never logged, never returned by an API.
+  sandboxSecretsCiphertext    Bytes?    @map("sandbox_secrets_ciphertext")
+  productionSecretsCiphertext Bytes?    @map("production_secrets_ciphertext")
+  sandboxTestedAt             DateTime? @map("sandbox_tested_at")
+  productionTestedAt          DateTime? @map("production_tested_at")
+  sandboxRunAt                DateTime? @map("sandbox_run_at")
+  webhookToken                String    @map("webhook_token")
+  webhookVerifiedAt           DateTime? @map("webhook_verified_at")
+  pollCursor                  String?   @map("poll_cursor")
+  nextPollAt                  DateTime? @map("next_poll_at")
+  lastSuccessAt               DateTime? @map("last_success_at")
+  lastErrorAt                 DateTime? @map("last_error_at")
+  lastErrorCode               String?   @map("last_error_code")
+  consecutiveFailures         Int       @default(0) @map("consecutive_failures")
+  signatureAlertAt            DateTime? @map("signature_alert_at")
+  manualChecks                Json      @default("{}") @map("manual_checks")
+  wentLiveAt                  DateTime? @map("went_live_at")
+  wentLiveBy                  String?   @map("went_live_by")
+  dataSharingAcceptedAt       DateTime  @map("data_sharing_accepted_at")
+  dataSharingAcceptedBy       String    @map("data_sharing_accepted_by")
+  createdAt                   DateTime  @default(now()) @map("created_at")
+  updatedAt                   DateTime  @updatedAt @map("updated_at")
+  createdBy                   String    @map("created_by")
+  updatedBy                   String    @map("updated_by")
+  version                     Int       @default(1)
+
+  @@unique([companyId, addonKey, label])
+  @@unique([companyId, id])
+  @@index([status, nextPollAt])
+  @@map("integration_connections")
+}
+
+model IntegrationWebhookEvent {
+  id                String    @id
+  companyId         String    @map("company_id")
+  connectionId      String    @map("connection_id")
+  addonKey          String    @map("addon_key")
+  externalEventId   String    @map("external_event_id")
+  eventType         String?   @map("event_type")
+  environment       String
+  signatureValid    Boolean   @map("signature_valid")
+  bodySha256        String    @map("body_sha256")
+  // Encrypted headers + body; set to null after the retention period.
+  payloadCiphertext Bytes?    @map("payload_ciphertext")
+  status            String    @default("PENDING")
+  errorCode         String?   @map("error_code")
+  attempts          Int       @default(0)
+  receivedAt        DateTime  @default(now()) @map("received_at")
+  processedAt       DateTime? @map("processed_at")
+
+  @@unique([addonKey, connectionId, externalEventId])
+  @@index([companyId, connectionId, receivedAt])
+  @@map("integration_webhook_events")
+}
+
+model ExternalLink {
+  id           String   @id
+  companyId    String   @map("company_id")
+  addonKey     String   @map("addon_key")
+  connectionId String   @map("connection_id")
+  environment  String
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id")
+  externalType String   @map("external_type")
+  externalId   String   @map("external_id")
+  externalUrl  String?  @map("external_url")
+  status       String?
+  lastSyncedAt DateTime @map("last_synced_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([connectionId, externalType, externalId])
+  @@unique([connectionId, entityType, entityId, externalType])
+  @@index([companyId, entityType, entityId])
+  @@map("external_links")
+}
+
+model IntegrationSyncRun {
+  id           String    @id
+  companyId    String    @map("company_id")
+  connectionId String    @map("connection_id")
+  environment  String
+  status       String    @default("RUNNING")
+  startedAt    DateTime  @map("started_at")
+  finishedAt   DateTime? @map("finished_at")
+  itemsSeen    Int       @default(0) @map("items_seen")
+  itemsHandled Int       @default(0) @map("items_handled")
+  itemsFailed  Int       @default(0) @map("items_failed")
+  cursor       String?
+  errorCode    String?   @map("error_code")
+
+  @@index([companyId, connectionId, startedAt])
+  @@map("integration_sync_runs")
 }

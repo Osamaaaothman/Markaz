@@ -1,3 +1,4 @@
+import { ExternalReferences } from "../addons/ExternalReferences";
 import { DocumentTrail } from "../documents/DocumentTrail";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -80,6 +81,8 @@ export function PaymentDetailPage(): React.JSX.Element {
           </button>
         </div>
       ) : null}
+
+      <ExternalReferences entityType="payment" entityId={payment.id} />
 
       <dl className="mk-facts">
         <div>

@@ -9,6 +9,16 @@
 import { PrismaClient } from "@erp/db";
 import { SystemClock } from "@erp/shared";
 import { ActivationServiceClient, LicenseCheckinService, DEFAULT_CHECKIN_INTERVAL_MS } from "@erp/core";
+import { PrismaAuditLogger, ADDON_ALERT_TOPIC, ADDON_WEBHOOK_TOPIC } from "@erp/core";
+import { createAddonPlatform } from "./addons/addon-platform.js";
+import {
+  ADDON_RECONCILE_QUEUE,
+  ADDON_RECONCILE_TICK_MS,
+  ADDON_RETENTION_QUEUE,
+  createAlertProcessor,
+  createWebhookProcessor,
+  runReconcileTick,
+} from "./addons/addon.jobs.js";
 import { InvoiceSubmissionService, loadEncryptionKey } from "@erp/compliance-zatca-sa";
 import { createRedisConnection } from "./jobs/redis-connection.js";
 import { createMonitoredWorker, createQueue } from "./jobs/create-monitored-worker.js";
@@ -39,7 +49,14 @@ const activationClient = new ActivationServiceClient({
   serviceUrl: process.env.ACTIVATION_SERVICE_URL,
   masterKey: process.env.LICENSE_MASTER_KEY,
 });
-const checkin = new LicenseCheckinService(prisma, activationClient, new SystemClock());
+const addons = createAddonPlatform(prisma, new PrismaAuditLogger(prisma), new SystemClock());
+const checkin = new LicenseCheckinService(
+  prisma,
+  activationClient,
+  new SystemClock(),
+  undefined,
+  (document) => addons.entitlements.verify(document).ok,
+);
 
 const licenseCheckinQueue = createQueue<JobData>(LICENSE_CHECKIN_QUEUE, connection);
 const { worker: licenseCheckinWorker, close: closeLicenseCheckinWorker } =
@@ -69,6 +86,20 @@ const { close: closeNotificationsWorker } = createMonitoredWorker<OutboxJobData>
   connection,
   createNotificationProcessor(emailTransport),
 );
+
+// ── Add-on platform (docs/adr/0006) ─────────────────────────────────────────────
+const addonReconcileQueue = createQueue<JobData>(ADDON_RECONCILE_QUEUE, connection);
+const addonRetentionQueue = createQueue<JobData>(ADDON_RETENTION_QUEUE, connection);
+const addonWorkers = [
+  createMonitoredWorker<OutboxJobData>(ADDON_WEBHOOK_TOPIC, connection, createWebhookProcessor(addons)),
+  createMonitoredWorker<OutboxJobData>(ADDON_ALERT_TOPIC, connection, createAlertProcessor(prisma, addons, emailTransport)),
+  createMonitoredWorker<JobData>(ADDON_RECONCILE_QUEUE, connection, async (job) => {
+    await runReconcileTick(addons, job.data.correlationId);
+  }),
+  createMonitoredWorker<JobData>(ADDON_RETENTION_QUEUE, connection, async () => {
+    await addons.inbound.purgeOldPayloads();
+  }),
+];
 
 // ── ZATCA submission (docs/06-COMPLIANCE-PACK-RULES.md §4) ──────────────────────
 // One worker per active EGS unit on that unit's own queue, each with concurrency 1. This is the
@@ -133,6 +164,16 @@ async function scheduleRepeatableJobs(): Promise<void> {
     { every: OUTBOX_RELAY_INTERVAL_MS },
     { name: "run", data: { correlationId: "outbox-relay:scheduled" }, opts: { ...DEFAULT_JOB_OPTIONS, attempts: 1 } },
   );
+  await addonReconcileQueue.upsertJobScheduler(
+    "addon-reconcile",
+    { every: ADDON_RECONCILE_TICK_MS },
+    { name: "run", data: { correlationId: "addon-reconcile:scheduled" }, opts: { ...DEFAULT_JOB_OPTIONS, attempts: 1 } },
+  );
+  await addonRetentionQueue.upsertJobScheduler(
+    "addon-retention",
+    { every: 24 * 60 * 60 * 1000 },
+    { name: "run", data: { correlationId: "addon-retention:scheduled" }, opts: DEFAULT_JOB_OPTIONS },
+  );
 }
 
 workerLogger.info("worker started");
@@ -160,6 +201,9 @@ async function shutdown(): Promise<void> {
   await closeOutboxRelayWorker();
   await closeNotificationsWorker();
   await Promise.all([...closeZatcaWorkers.values()].map((close) => close()));
+  await Promise.all(addonWorkers.map((addonWorker) => addonWorker.close()));
+  await addonReconcileQueue.close();
+  await addonRetentionQueue.close();
   await licenseCheckinQueue.close();
   await outboxRelayQueue.close();
   await connection.quit();
