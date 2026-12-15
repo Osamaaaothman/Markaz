@@ -35,6 +35,7 @@ export function AddonConnectDialog({
     try {
       const body = { addonKey: addon.key, secrets, config: filled, inboundMode, acceptDataSharing: accepted };
       id = (await create.mutateAsync({ method: "post", path: "connections", body })).id;
+      setSecrets({});
     } catch {
       return; // Shown below from the mutation state.
     }
@@ -53,7 +54,7 @@ export function AddonConnectDialog({
     <Dialog visible modal header={t("connect.title", { name: t(addon.nameKey) })} className="addons-dialog" onHide={onClose}>
       {created === null ? (
         <div className="addons-stack">
-          <p>{t("connect.sandboxFirst")}</p>
+          <p>{t(addon.environments.includes("PRODUCTION") ? "connect.sandboxFirst" : "gateway.notice")}</p>
           <AddonFields fields={addon.credentialFields} values={secrets} onChange={(key, value) => setSecrets((now) => ({ ...now, [key]: value }))} />
           <AddonFields fields={addon.configFields} values={config} onChange={(key, value) => setConfig((now) => ({ ...now, [key]: value }))} />
           {canWebhook ? (
@@ -78,7 +79,12 @@ export function AddonConnectDialog({
           ) : null}
           <div className="addons-actions">
             <Button label={t("actions.cancel")} text onClick={onClose} />
-            <Button label={t("actions.saveAndTest")} disabled={!accepted || !complete} loading={create.isPending || test.isPending} onClick={() => void save()} />
+            <Button
+              label={t("actions.saveAndTest")}
+              disabled={!accepted || !complete}
+              loading={create.isPending || test.isPending}
+              onClick={() => void save()}
+            />
           </div>
         </div>
       ) : (

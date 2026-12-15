@@ -25,7 +25,7 @@ export function AddonManageDialog({ addon, connection, canManage, onClose }: Pro
   const notify = useFeedbackStore((state) => state.notify);
   const action = useAddonAction<{ ok?: boolean } | undefined>();
   const activity = useActivity(connection.id);
-  const checks = useGoLiveChecks(connection.id);
+  const checks = useGoLiveChecks(connection.id, addon.environments.includes("PRODUCTION"));
   const [environment, setEnvironment] = useState<Environment>(connection.environment);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   // After expiry history stays readable and nothing may reach the vendor.
@@ -72,7 +72,9 @@ export function AddonManageDialog({ addon, connection, canManage, onClose }: Pro
             <dt>{t("inbound.title")}</dt>
             <dd>{t(`inbound.${connection.inboundMode}`)}</dd>
           </dl>
-          {editable && addon.pollingSupported ? <Button label={t("actions.syncNow")} icon="pi pi-refresh" outlined onClick={() => run("post", "/sync")} /> : null}
+          {editable && addon.pollingSupported ? (
+            <Button label={t("actions.syncNow")} icon="pi pi-refresh" outlined onClick={() => run("post", "/sync")} />
+          ) : null}
           {activity.isError ? <p className="erp-page__error">{t("errors.UNKNOWN")}</p> : null}
           <h3 className="addons-heading">{t("health.syncRuns")}</h3>
           {activity.data?.runs.length ? (
@@ -107,7 +109,7 @@ export function AddonManageDialog({ addon, connection, canManage, onClose }: Pro
         <TabPanel header={t("tabs.keys")}>
           <div className="addons-stack">
             <div className="addons-actions addons-actions--start">
-              {(["SANDBOX", "PRODUCTION"] as const).map((option) => (
+              {addon.environments.map((option) => (
                 <Button
                   key={option}
                   label={t(`environment.${option}`)}
@@ -145,47 +147,56 @@ export function AddonManageDialog({ addon, connection, canManage, onClose }: Pro
             {connection.inboundMode === "WEBHOOK_AND_POLLING" && canManage ? (
               <>
                 <WebhookUrl connectionId={connection.id} />
-                {editable ? <Button label={t("actions.newWebhookUrl")} text onClick={() => confirmThen("confirm.newWebhookUrl", () => run("post", "/webhook-token"))} /> : null}
+                {editable ? (
+                  <Button label={t("actions.newWebhookUrl")} text onClick={() => confirmThen("confirm.newWebhookUrl", () => run("post", "/webhook-token"))} />
+                ) : null}
               </>
             ) : null}
           </div>
         </TabPanel>
 
-        <TabPanel header={t("tabs.goLive")}>
-          <div className="addons-stack">
-            <ul className="addons-list">
-              {checks.data?.map((check) => (
-                <li key={check.key}>
-                  {check.kind === "manual" ? (
-                    <Checkbox
-                      inputId={`check-${check.key}`}
-                      checked={check.passed}
-                      disabled={!editable}
-                      onChange={(event) => run("put", "/go-live/checks", { key: check.key, confirmed: Boolean(event.checked) })}
-                    />
+        {addon.environments.includes("PRODUCTION") ? (
+          <TabPanel header={t("tabs.goLive")}>
+            <div className="addons-stack">
+              <ul className="addons-list">
+                {checks.data?.map((check) => (
+                  <li key={check.key}>
+                    {check.kind === "manual" ? (
+                      <Checkbox
+                        inputId={`check-${check.key}`}
+                        checked={check.passed}
+                        disabled={!editable}
+                        onChange={(event) => run("put", "/go-live/checks", { key: check.key, confirmed: Boolean(event.checked) })}
+                      />
+                    ) : (
+                      <i className={check.passed ? "pi pi-check-circle addons-ok" : "pi pi-times-circle addons-bad"} aria-hidden="true" />
+                    )}
+                    <label htmlFor={`check-${check.key}`}>{t(check.labelKey)}</label>
+                    <span className="mk-sr-only">{t(check.passed ? "goLive.passed" : "goLive.failed")}</span>
+                  </li>
+                ))}
+              </ul>
+              {editable ? (
+                <div className="addons-actions">
+                  {connection.environment === "PRODUCTION" ? (
+                    <Button label={t("actions.backToSandbox")} outlined onClick={() => confirmThen("confirm.sandbox", () => run("post", "/sandbox"))} />
                   ) : (
-                    <i className={check.passed ? "pi pi-check-circle addons-ok" : "pi pi-times-circle addons-bad"} aria-hidden="true" />
+                    <Button label={t("actions.goLive")} disabled={!allPassed} onClick={() => confirmThen("confirm.goLive", () => run("post", "/go-live"))} />
                   )}
-                  <label htmlFor={`check-${check.key}`}>{t(check.labelKey)}</label>
-                  <span className="mk-sr-only">{t(check.passed ? "goLive.passed" : "goLive.failed")}</span>
-                </li>
-              ))}
-            </ul>
-            {editable ? (
-              <div className="addons-actions">
-                {connection.environment === "PRODUCTION" ? (
-                  <Button label={t("actions.backToSandbox")} outlined onClick={() => confirmThen("confirm.sandbox", () => run("post", "/sandbox"))} />
-                ) : (
-                  <Button label={t("actions.goLive")} disabled={!allPassed} onClick={() => confirmThen("confirm.goLive", () => run("post", "/go-live"))} />
-                )}
-              </div>
-            ) : null}
-          </div>
-        </TabPanel>
+                </div>
+              ) : null}
+            </div>
+          </TabPanel>
+        ) : null}
       </TabView>
       {canManage ? (
         <div className="addons-actions">
-          <Button label={t("actions.disconnect")} severity="danger" text onClick={() => confirmThen("confirm.disconnect", () => run("delete", "", undefined, onClose))} />
+          <Button
+            label={t("actions.disconnect")}
+            severity="danger"
+            text
+            onClick={() => confirmThen("confirm.disconnect", () => run("delete", "", undefined, onClose))}
+          />
         </div>
       ) : null}
     </Dialog>

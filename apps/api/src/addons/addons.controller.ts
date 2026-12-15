@@ -5,6 +5,7 @@ import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decor
 import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { AUDIT_LOGGER } from "../identity/identity.tokens.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
+import { RequiresAddon } from "./requires-addon.guard.js";
 import { mapAddonErrors } from "./addon-errors.js";
 import type { AddonPlatform } from "./addon-platform.js";
 import { ADDON_PLATFORM } from "./addons.tokens.js";
@@ -29,6 +30,7 @@ export class AddonsController {
         const entitlement = license.addons.find((item) => item.key === manifest.entitlementKey) ?? license.addons.find((item) => item.key === "*");
         return {
           key: manifest.key,
+          environments: manifest.environments,
           capabilities: manifest.capabilities,
           nameKey: manifest.nameKey,
           descriptionKey: manifest.descriptionKey,
@@ -46,6 +48,35 @@ export class AddonsController {
     };
   }
 
+  private async sandbox(actor: CurrentUserPayload, id: string) {
+    const row = await this.platform.connections.require(actor.companyId, id);
+    if (row.addonKey !== "moyasar" || row.environment !== "SANDBOX" || row.status === "DISCONNECTED") throw new NotFoundException();
+    return row;
+  }
+  @Get("connections/:id/invoices/:invoiceId/link")
+  @RequiresAddon("moyasar")
+  @RequirePermission("sales_invoice", "read")
+  currentLink(@Param("id") id: string, @Param("invoiceId") invoiceId: string, @CurrentUser() actor: CurrentUserPayload) {
+    return mapAddonErrors(this.sandbox(actor, id).then(async (row) => ({ link: await this.platform.gatewayLinks.current(row, invoiceId) })));
+  }
+  @Post("connections/:id/invoices/:invoiceId/link")
+  @RequiresAddon("moyasar")
+  @RequirePermission("sales_invoice", "create")
+  createLink(@Param("id") id: string, @Param("invoiceId") invoiceId: string, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string) {
+    return mapAddonErrors(this.sandbox(actor, id).then((row) => this.platform.gatewayLinks.create(row, invoiceId, actor.id, correlationId)));
+  }
+  @Delete("connections/:id/invoices/:invoiceId/link/:linkId")
+  @RequiresAddon("moyasar")
+  @RequirePermission("sales_invoice", "create")
+  cancelLink(
+    @Param("id") id: string,
+    @Param("invoiceId") invoiceId: string,
+    @Param("linkId") linkId: string,
+    @CurrentUser() actor: CurrentUserPayload,
+    @CorrelationId() correlationId: string,
+  ) {
+    return mapAddonErrors(this.sandbox(actor, id).then((row) => this.platform.gatewayLinks.cancel(row, invoiceId, linkId, correlationId)));
+  }
   @Put("license")
   @RequirePermission("addon", "manage")
   async installLicense(@Body() dto: InstallLicenseDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string) {
@@ -59,7 +90,11 @@ export class AddonsController {
   create(@Body() dto: CreateAddonConnectionDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string) {
     const { label, inboundMode, ...rest } = dto;
     return mapAddonErrors(
-      this.platform.connections.create(actor, { ...rest, ...(label !== undefined ? { label } : {}), ...(inboundMode !== undefined ? { inboundMode } : {}) }, correlationId),
+      this.platform.connections.create(
+        actor,
+        { ...rest, ...(label !== undefined ? { label } : {}), ...(inboundMode !== undefined ? { inboundMode } : {}) },
+        correlationId,
+      ),
     );
   }
 

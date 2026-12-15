@@ -1,3 +1,4 @@
+import {InvoiceGatewayLink} from "../addons/InvoiceGatewayLink";
 import { ExternalReferences } from "../addons/ExternalReferences";
 import { complianceIssueErrorKey } from "../compliance/issue-error-key";
 import { useAllWarehouses } from "../inventory/use-warehouses";
@@ -483,6 +484,7 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
           ) : null}
         </div>
       </div>
+      {invoice.documentType==="INVOICE"&&!invoice.voidedAt&&invoice.currency==="SAR"?<InvoiceGatewayLink key={invoice.id} invoiceId={invoice.id}/>:null}
       <ExternalReferences entityType="sales_invoice" entityId={invoice.id} />
       <div className="erp-form__row">
         <div className="erp-field">

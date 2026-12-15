@@ -12,7 +12,7 @@ import { deletePersistedCache, readPersistedCache, writePersistedCache } from ".
 //  - pictures/attachment bytes are not saved.
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const SAVE_DELAY_MS = 2000;
-const NOT_SAVED: ReadonlySet<string> = new Set(["api-image"]);
+const NOT_SAVED: ReadonlySet<string> = new Set(["api-image", "addons", "gateway-link"]);
 
 interface Snapshot {
   readonly version: 1;
@@ -39,7 +39,7 @@ async function restore(): Promise<void> {
     await deletePersistedCache();
     return;
   }
-  hydrate(queryClient, stored.state);
+  hydrate(queryClient, { ...stored.state, queries: stored.state.queries.filter((query) => !NOT_SAVED.has(String(query.queryKey[0]))) });
 }
 
 async function save(): Promise<void> {

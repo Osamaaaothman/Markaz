@@ -183,6 +183,7 @@ export class ConnectionService {
   }
 
   private checkSecrets(addon: RegisteredAddon, secrets: Secrets, environment: Environment): void {
+    if(!addon.manifest.environments.includes(environment))throw new AddonError("KEY_ENVIRONMENT_MISMATCH","Unsupported environment");
     checkFields(addon.manifest.credentialFields, secrets, true);
     const mismatched = addon.manifest.mismatchedSecrets?.(secrets, environment) ?? [];
     if (mismatched.length > 0) {
@@ -338,7 +339,7 @@ export class ConnectionService {
   // History stays; keys are erased.
   async disconnect(actor: Actor, id: string, correlationId: string): Promise<void> {
     const row = await this.require(actor.companyId, id);
-    await this.save(actor, row, { status: "DISCONNECTED", sandboxSecretsCiphertext: null, productionSecretsCiphertext: null, nextPollAt: null });
+    await this.save(actor, row, { status: "DISCONNECTED", label: "disconnected-" + row.id, sandboxSecretsCiphertext: null, productionSecretsCiphertext: null, nextPollAt: null });
     await this.record(actor, "integration_connection.disconnected", id, correlationId);
   }
 
@@ -419,6 +420,7 @@ export class ConnectionService {
 
   async goLive(actor: Actor, id: string, correlationId: string): Promise<ConnectionView> {
     const { row, addon } = await this.requireLive(actor.companyId, id);
+    if(!addon.manifest.environments.includes("PRODUCTION"))throw new AddonError("GO_LIVE_BLOCKED","Unsupported environment");
     const failing = (await this.goLiveChecklist(actor.companyId, id)).filter((check) => !check.passed).map((check) => check.key);
     if (failing.length === 0 && !(await this.runTest(addon, row, "PRODUCTION", correlationId)).ok) failing.push("liveTest");
     if (failing.length > 0) throw new AddonError("GO_LIVE_BLOCKED", `checks not passed: ${failing.join(", ")}`);

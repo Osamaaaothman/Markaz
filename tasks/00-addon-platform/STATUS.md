@@ -18,7 +18,7 @@
 | ADDON-14 relay design | done | integration-relay-design.md, no code |
 | ADDON-15 developer guide | partial | packages/integrations/README.md; Moyasar example is the intended shape, the adapter does not exist |
 
-No vendor adapter and no capability handler exists, so in the running app inbound events end as `IGNORED / NO_HANDLER`.
+Update 2026-12-15: the first opt-in sandbox adapter and gateway handler now exist. See packages/integrations/moyasar/README.md for activation and limitations. Earlier entries below are historical.
 
 ## Resume point (2026-12-08)
 

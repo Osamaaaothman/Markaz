@@ -79,12 +79,12 @@ export function AddonsPage(): React.JSX.Element {
           {t("license.status.INVALID")}
         </p>
       ) : null}
-      {!platform.encryptionReady ? (
+      {addons.length > 0 && !platform.encryptionReady ? (
         <p className="addons-banner addons-banner--danger" role="alert">
           {t("errors.ENCRYPTION_KEY_MISSING")}
         </p>
       ) : null}
-      {!platform.webhooksAvailable ? <p className="addons-banner">{t("inbound.noPublicUrl")}</p> : null}
+      {addons.length > 0 && !platform.webhooksAvailable ? <p className="addons-banner">{t("inbound.noPublicUrl")}</p> : null}
 
       {addons.length === 0 ? (
         <EmptyState title={t("empty")} />
@@ -97,7 +97,10 @@ export function AddonsPage(): React.JSX.Element {
             return (
               <section key={addon.key} className="addons-card">
                 <header>
-                  <h2>{t(addon.nameKey)}</h2>
+                  <h2>
+                    <i className="pi pi-credit-card" aria-hidden="true" />
+                    {t(addon.nameKey)}
+                  </h2>
                   <Tag value={t(`cardState.${state.key}`)} severity={state.severity === "secondary" ? "info" : state.severity} />
                 </header>
                 <p>{t(addon.descriptionKey)}</p>
@@ -109,7 +112,9 @@ export function AddonsPage(): React.JSX.Element {
                 </a>
                 <div className="addons-actions">
                   {addon.state === "NOT_ENTITLED" ? <span className="addons-muted">{t("contactUs")}</span> : null}
-                  {connection && addon.state !== "NOT_ENTITLED" ? <Button label={t("actions.manage")} outlined onClick={() => setManaging(connection.id)} /> : null}
+                  {connection && addon.state !== "NOT_ENTITLED" ? (
+                    <Button label={t("actions.manage")} outlined onClick={() => setManaging(connection.id)} />
+                  ) : null}
                   {!connection && canManage && connectable ? (
                     <Button label={t("actions.connect")} disabled={!platform.encryptionReady} onClick={() => setConnecting(addon.key)} />
                   ) : null}
