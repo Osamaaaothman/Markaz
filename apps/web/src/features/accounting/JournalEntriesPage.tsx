@@ -2,7 +2,7 @@ import { cameFrom } from "../../shared/lib/document-path";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ExportButtons } from "../../shared/ui/ExportButtons";
+import { Button } from "primereact/button";
 import { Calendar } from "primereact/calendar";
 import { DataGrid } from "../../shared/ui/DataGrid";
 import { Column } from "primereact/column";
@@ -49,12 +49,11 @@ export function JournalEntriesPage(): React.JSX.Element {
         {/* The entry form loads the account list and the fiscal periods, so creating one
             also needs those two read permissions — not just journal_entry:create. */}
         <div className="erp-page__header-actions">
-          <ExportButtons
-            options={[{
-              format: "csv",
-              label: t("accounting.journalEntries.exportCsv"),
-              run: () => exportFile("/v1/journal-entries/export", { ...filter }, "journal-lines.csv"),
-            }]}
+          <Button
+            label={t("accounting.journalEntries.exportCsv")}
+            icon="pi pi-file"
+            outlined
+            onClick={() => void exportFile("/v1/journal-entries/export", { ...filter }, "journal-lines.csv")}
           />
           <PermissionButton
             allowed={canAll(["journal_entry:create", "account:read", "fiscal_period:read"])}

@@ -1,0 +1,165 @@
+/* ============================================================================
+   Ledger shell — the top bar in the same language as the home page books.
+   Flat colour and tokens only, so every theme, light/dark mode and the three directions (Balance, Canvas,
+   Precision) follow it. Loaded after directions.css; selectors carry `body` to win over their rules.
+   The top bar is the sheet header with a double rule under it. The sidebar's own ledger styling
+   (the spine, ruled headings, ringed stamp icons) now lives directly in shell.css — it never had a
+   competing base rule to win against, so the `html body` specificity override it used here was only
+   ever needed for the top bar, which still shares selectors with shell.css's un-ledgered defaults.
+   ============================================================================ */
+
+/* ---------- top bar: the sheet header ---------- */
+
+html body .erp-topbar {
+  border: 1px solid var(--mk-border-strong);
+  border-block-end: 4px double var(--mk-border-strong);
+}
+
+html:is([data-design="balance"], [data-design="precision"]) body .erp-topbar {
+  border-inline: 0;
+  border-block-start: 0;
+}
+
+html body .erp-topbar__brand {
+  border-inline-end: 2px dashed var(--mk-border-strong);
+}
+
+/* the page name is a ruled plate, like a book's label */
+html body .erp-breadcrumb__page {
+  position: relative;
+  padding: 0.2rem 0.75rem;
+  border-block: 1px solid var(--mk-primary);
+  color: var(--mk-primary);
+}
+
+html body .erp-breadcrumb__page::before,
+html body .erp-breadcrumb__page::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  border-block-start: 1px solid color-mix(in srgb, var(--mk-primary) 50%, transparent);
+  pointer-events: none;
+}
+
+html body .erp-breadcrumb__page::before {
+  inset-block-start: 2px;
+}
+
+html body .erp-breadcrumb__page::after {
+  inset-block-end: 2px;
+}
+
+/* ringed round buttons, like the stamps */
+html body .erp-topbar__icon-button,
+html body .erp-topbar__avatar-button {
+  border: 1.5px solid var(--mk-border-strong);
+}
+
+html body .erp-topbar__icon-button:hover,
+html body .erp-topbar__avatar-button:hover,
+html body .erp-topbar__lang:hover {
+  border-color: var(--mk-primary);
+  background: var(--mk-primary-soft);
+  color: var(--mk-primary);
+}
+
+html body .erp-topbar__lang {
+  border-color: var(--mk-border-strong);
+}
+
+html body .erp-topbar__search {
+  border-color: var(--mk-border-strong);
+  border-block-end-width: 2px;
+}
+
+/* the page-name plate keeps its width; the search pill gives way first */
+html body .erp-breadcrumb {
+  flex-shrink: 0;
+}
+
+html body .erp-topbar__search {
+  min-width: 9rem;
+  flex-shrink: 1;
+}
+
+/* on a phone only the emblem is left in the brand slot, so it needs no divider and no extra padding */
+@media (max-width: 759px) {
+  html body .erp-topbar__brand {
+    padding-inline-end: 0;
+    border-inline-end: 0;
+  }
+
+  html body .erp-topbar__lang {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* very narrow phones: the ringed buttons and gaps shrink so the bar never pushes the page sideways */
+@media (max-width: 480px) {
+  html body .erp-topbar {
+    gap: 0.2rem;
+    padding-inline: 0.5rem;
+  }
+
+  html body .erp-topbar__icon-button,
+  html body .erp-topbar__avatar-button {
+    inline-size: 2.1rem;
+    block-size: 2.1rem;
+  }
+}
+
+/* Search pill: gone on phones and small tablets (the label wrapped and broke the bar); with the sidebar
+   open it shrinks to its icon, and the label and shortcut come back when the sidebar is collapsed. */
+@media (max-width: 899px) {
+  html body .erp-topbar__search {
+    display: none;
+  }
+}
+
+html body .erp-shell:not(.erp-shell--collapsed) .erp-topbar__search {
+  min-width: 0;
+  flex-shrink: 0;
+  width: 2.5rem;
+  padding-inline: 0;
+  justify-content: center;
+}
+
+html body .erp-shell:not(.erp-shell--collapsed) .erp-topbar__search :is(span, kbd) {
+  display: none;
+}
+
+/* the label never wraps inside the pill: it is cut with an ellipsis if the bar is tight */
+html body .erp-topbar__search span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* phones: the design-style picker keeps only its icon and arrow, so the bar fits next to the bell */
+@media (max-width: 480px) {
+  html body .erp-topbar .mk-direction-select > .pi {
+    display: inline-block;
+  }
+
+  html body .erp-topbar .mk-direction-select .p-dropdown {
+    inline-size: 1.5rem;
+  }
+
+  html body .erp-topbar .mk-direction-select .p-dropdown .p-dropdown-label {
+    display: none;
+  }
+}
+
+/* A long page name shortens instead of pushing the top bar past the screen edge. */
+html body .erp-topbar > .erp-breadcrumb {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+}
+html body .erp-topbar > .erp-breadcrumb .erp-breadcrumb__page {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
