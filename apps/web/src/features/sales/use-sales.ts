@@ -235,6 +235,7 @@ export function useSalesOrder(id: string | null) {
 }
 
 export interface CreateSalesOrderPayload {
+  readonly creditOverrideReason?: string;
   readonly customerId: string;
   readonly orderDate: string;
   readonly notes?: string;
@@ -469,6 +470,7 @@ export function useSalesInvoice(id: string) {
 }
 
 export interface CreateSalesInvoicePayload {
+  readonly creditOverrideReason?: string;
   readonly actualDeliveryDate?: string;
   readonly customerId: string;
   readonly goodsDeliveryNoteId?: string;

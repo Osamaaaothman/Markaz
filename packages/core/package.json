@@ -15,7 +15,8 @@
     "@erp/db": "*",
     "@erp/shared": "*",
     "@erp/integrations-contract": "*",
-    "@erp/license-format": "*"
+    "@erp/license-format": "*",
+    "@xmldom/xmldom": "^0.8.15"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",

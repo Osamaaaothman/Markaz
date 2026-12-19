@@ -19,6 +19,7 @@ import { useCurrentUser } from "../../shared/auth/use-current-user";
 import { toDateOnlyIsoString } from "../../shared/lib/format-date";
 import { localizedName } from "../../shared/lib/localized-name";
 import { formatMoney } from "../../shared/lib/money";
+import { CreditNotice } from "./CreditNotice";
 import { CreatedDialog, type CreatedInfo } from "../../shared/ui/CreatedDialog";
 import { PartyPicker } from "../accounting/PartyPicker";
 import { useComplianceOverview } from "../compliance/use-compliance";
@@ -60,6 +61,9 @@ const KNOWN_ERRORS = new Set([
   "EGS_UNIT_REQUIRED",
   "EGS_UNIT_NOT_FOUND",
   "FUTURE_DATE",
+  "CREDIT_LIMIT_EXCEEDED",
+  "CUSTOMER_OVERDUE",
+  "CREDIT_OVERRIDE_NOT_ALLOWED",
 ]);
 
 interface LineState extends SourceLine {
@@ -136,6 +140,7 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
   const [actualDeliveryDate, setActualDeliveryDate] = useState<Date | null>(null);
   const [secondDate, setSecondDate] = useState<Date | null>(null); // valid until / due date
   const [notes, setNotes] = useState("");
+  const [creditReason, setCreditReason] = useState("");
   const [lines, setLines] = useState<readonly LineState[]>([]);
   const draft = useDocumentDraft(mode === "quotation" ? "quotation" : mode === "order" ? "sales_order" : "sales_invoice", { customerId, date, secondDate, actualDeliveryDate, notes, lines, egsUnitId, paymentMeansCode, orderId, deliveryNoteId, deliveryNoteIds }, (saved) => {
     setCustomerId(saved.customerId); setDate(saved.date); setSecondDate(saved.secondDate); setActualDeliveryDate(saved.actualDeliveryDate ?? null); setNotes(saved.notes); setLines(saved.lines.map((line) => saved.deliveryNoteId && !line.goodsDeliveryNoteId ? { ...line, goodsDeliveryNoteId: saved.deliveryNoteId } : line)); setEgsUnitId(saved.egsUnitId); setPaymentMeansCode(saved.paymentMeansCode ?? "42"); setOrderId(saved.orderId ?? null);
@@ -255,6 +260,7 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
       ...(mode === "invoice" && l.goodsDeliveryNoteId ? { goodsDeliveryNoteId: l.goodsDeliveryNoteId } : {}),
     }));
     const common = { customerId, ...(notes.trim() ? { notes: notes.trim() } : {}), lines: payloadLines };
+    const credit = creditReason.trim() ? { creditOverrideReason: creditReason.trim() } : {};
     const dateIso = toDateOnlyIsoString(date);
     const secondIso = secondDate ? toDateOnlyIsoString(secondDate) : null;
     const listPath = mode === "quotation" ? "/sales/quotations" : mode === "order" ? "/sales/orders" : "/sales/invoices";
@@ -282,8 +288,8 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
     };
 
     if (mode === "quotation") createQuotation.mutate({ ...common, quotationDate: dateIso, ...(secondIso ? { validUntil: secondIso } : {}) }, { onSuccess: done });
-    else if (mode === "order") createOrder.mutate({ ...common, orderDate: dateIso }, { onSuccess: done });
-    else createInvoice.mutate({ ...common, invoiceDate: dateIso, ...(actualDeliveryDate ? { actualDeliveryDate: toDateOnlyIsoString(actualDeliveryDate) } : {}), ...(secondIso ? { dueDate: secondIso } : {}), ...(egsUnitId ? { egsUnitId } : {}), paymentMeansCode }, { onSuccess: done });
+    else if (mode === "order") createOrder.mutate({ ...common, ...credit, orderDate: dateIso }, { onSuccess: done });
+    else createInvoice.mutate({ ...common, ...credit, invoiceDate: dateIso, ...(actualDeliveryDate ? { actualDeliveryDate: toDateOnlyIsoString(actualDeliveryDate) } : {}), ...(secondIso ? { dueDate: secondIso } : {}), ...(egsUnitId ? { egsUnitId } : {}), paymentMeansCode }, { onSuccess: done });
   };
 
   const err = (mutation.error as { response?: { status?: number; data?: { error?: { code?: string; details?: { lineNumber?: number }[] } } } } | null)?.response;
@@ -490,6 +496,8 @@ function SalesDocumentForm({ mode }: { mode: Mode }): React.JSX.Element {
         {stockWarning ? (
           <p className="erp-auth-card__warning">{t(mode === "invoice" ? "sales.errors.INSUFFICIENT_STOCK_WARN" : "inventory.stockLevels.offerWarning")}</p>
         ) : null}
+
+        {mode !== "quotation" && customerId ? <CreditNotice customerId={customerId} amount={totals.net.add(totals.tax).toDecimalString(4)} currency={currency} reason={creditReason} onReason={setCreditReason} /> : null}
 
         {errKey ? (
           <p className="erp-auth-card__error">

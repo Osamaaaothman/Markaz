@@ -1,4 +1,5 @@
 import { snapshot } from "../inventory/item-units.js";
+import { auditCreditOverride, enforceCredit, type CreditOverride } from "./credit-control.js";
 import { lockSubmission } from "../documents/submission-lock.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -12,6 +13,7 @@ import { SalesError, assertSellingPrices, blankToNull, dateOnly, lockCustomer, r
 export type SalesOrderStatus = "OPEN" | "PARTIALLY_INVOICED" | "INVOICED" | "CANCELLED";
 
 export interface CreateSalesOrderInput {
+  readonly creditOverrideReason?: string | undefined;
   readonly customerId: string;
   readonly orderDate: Date;
   readonly notes?: string | undefined;
@@ -88,6 +90,7 @@ export class SalesOrderService {
 
   async create(input: CreateSalesOrderInput, actor: SalesActor, correlationId: string, submissionKey?: string): Promise<SalesOrderCreated> {
     let replay = false;
+    let override: CreditOverride | null = null;
     const created = await this.prisma.$transaction(async (tx) => {
       await lockSubmission(tx, actor.companyId, "sales_order", submissionKey);
       if (submissionKey) {
@@ -97,15 +100,18 @@ export class SalesOrderService {
       await lockCustomer(tx, actor.companyId, input.customerId);
       const lines = await resolveSalesLines(tx, actor.companyId, input.lines);
       await assertSellingPrices(tx, actor.companyId, lines);
+      override = await enforceCredit(this.prisma, tx, { companyId: actor.companyId, customerId: input.customerId, gross: totalsOf(lines).gross, date: input.orderDate, actorId: actor.id, overrideReason: input.creditOverrideReason });
       return this.insert(tx, actor, correlationId, input.customerId, input.orderDate, blankToNull(input.notes), lines, submissionKey);
     });
     if (!replay) await this.audit.log({ actorId: actor.id, action: "sales_order.created", entityType: "SalesOrder", entityId: created.id, after: { ...created }, correlationId });
+    await auditCreditOverride(this.audit, override, { type: "SalesOrder", id: created.id }, actor.id, correlationId);
     return created;
   }
 
   // Turns an OPEN quotation, or part of it, into an order at the quoted prices. Without a selection
   // everything still unconverted is taken. The quotation stays OPEN until nothing remains.
-  async createFromQuotation(quotationId: string, orderDate: Date, actor: SalesActor, correlationId: string, selection?: readonly QuotationSelection[]): Promise<SalesOrderCreated> {
+  async createFromQuotation(quotationId: string, orderDate: Date, actor: SalesActor, correlationId: string, selection?: readonly QuotationSelection[], creditOverrideReason?: string): Promise<SalesOrderCreated> {
+    let override: CreditOverride | null = null;
     const created = await this.prisma.$transaction(async (tx) => {
       await lockOpenQuotation(tx, actor.companyId, quotationId);
       const quotation = await tx.quotation.findFirstOrThrow({ where: { id: quotationId, companyId: actor.companyId }, include: { lines: { orderBy: { lineNumber: "asc" } } } });
@@ -134,6 +140,7 @@ export class SalesOrderService {
         chosen.map((l) => ({ itemId: l.itemId ?? undefined, description: l.description, quantity: wanted.get(l.id)!.toFixed(4), unitPrice: l.unitPrice.toFixed(4), taxCodeId: l.taxCodeId })),
         chosen,
       );
+      override = await enforceCredit(this.prisma, tx, { companyId: actor.companyId, customerId: quotation.customerId, gross: totalsOf(lines).gross, date: orderDate, actorId: actor.id, overrideReason: creditOverrideReason });
       const order = await this.insert(tx, actor, correlationId, quotation.customerId, orderDate, quotation.notes, lines, undefined, quotationId);
       for (const [id, quantity] of wanted) {
         await tx.quotationLine.update({ where: { id }, data: { convertedQuantity: { increment: quantity } } });
@@ -143,6 +150,7 @@ export class SalesOrderService {
       return order;
     });
     await this.audit.log({ actorId: actor.id, action: "sales_order.created", entityType: "SalesOrder", entityId: created.id, after: { ...created, quotationId }, correlationId });
+    await auditCreditOverride(this.audit, override, { type: "SalesOrder", id: created.id }, actor.id, correlationId);
     return created;
   }
 
