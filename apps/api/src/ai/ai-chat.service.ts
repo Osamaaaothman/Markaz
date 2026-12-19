@@ -41,6 +41,7 @@ import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { employeeIntake } from "./employee-intake.js";
+import { phoneCorrection, simplePartyRequest } from "./party-route.js";
 import { routeTurn, routeTelemetry } from "./routing.js";
 import { checkAnswer, dashboardRequest, overviewQuestion } from "./answer-check.js";
 import { z } from "zod";
@@ -624,7 +625,17 @@ export class AiChatService {
       ? "الرقم لا يطابق النوع المذكور. هل تقصد السجل التجاري أم الرقم الضريبي؟ لم أحفظ الرقم."
       : "The number conflicts with its label. Is this the commercial registration or VAT number? No number was saved.")
       : intake?.kind === "reply" ? intake.text : route.answer;
-    const direct = intake?.kind === "ready" ? {
+    const party = mode === "review" && realTurn && !waiting.length && !workflow.plans.length ? simplePartyRequest(question) : undefined;
+    const focused = party && permittedNames.has(party) ? party : undefined;
+    const phone = mode === "review" && realTurn && !intake && waiting.length === 1 ? phoneCorrection(question) : undefined;
+    const target = waiting[0];
+    const edit = phone && target && ["parties_createCustomer", "parties_createSupplier", "parties_update"].includes(target.tool) &&
+      permittedNames.has(target.tool) && !target.editedFields?.includes("phone") ? {
+        name: target.tool, args: { ...(target.args as Record<string, unknown>), phone }, replaceId: target.itemKey,
+        success: locale === "ar" ? "عدّلت رقم الجوال فقط في البطاقة. راجعها قبل الموافقة." : "Only the phone number changed. Review the card before approval.",
+        failure: locale === "ar" ? "تعذّر تعديل رقم الجوال. راجع البطاقة المعلّقة." : "I could not change the phone number. Check the pending card.",
+      } : undefined;
+    const direct = edit ?? (intake?.kind === "ready" ? {
       name: employeeTool, args: intake.args,
       success: locale === "ar" ? "بطاقة الموظف جاهزة للمراجعة. تحقّق من البيانات ثم اضغط موافقة لحفظها." : "The employee card is ready. Check the details and approve it to save.",
       failure: locale === "ar" ? "تعذّر تجهيز البطاقة. راجع حالة الطلب والتنبيهات." : "The card could not be prepared. Check the request and warnings.",
@@ -632,8 +643,8 @@ export class AiChatService {
       name: "dashboard_overview", args: {},
       success: locale === "ar" ? "هذه مؤشرات الشركة المتاحة لك بتاريخ " + today + "." : "Here is your current company overview for " + today + ".",
       failure: locale === "ar" ? "تعذّرت قراءة مؤشرات الشركة الآن." : "The current company overview could not be loaded.",
-    } : undefined;
-    const localModel = conflict ? "identifier-check-v1" : intake ? "employee-form-v1" : overview ? "dashboard-live-v1" : localAnswer !== null ? route.model : null;
+    } : undefined);
+    const localModel = edit ? "party-phone-v1" : conflict ? "identifier-check-v1" : intake ? "employee-form-v1" : overview ? "dashboard-live-v1" : localAnswer !== null ? route.model : null;
     const selected = localModel ? { provider: "system", model: localModel } : { provider: provider.provider, model: route.model };
     const facts = cards.filter((card) => permittedNames.has(card.tool)).slice(-30).map((c) => ({
       id: c.itemKey, tool: c.tool, status: c.status, error: c.errorCode, result: c.result,
@@ -707,7 +718,8 @@ export class AiChatService {
       const history = trimHistory(shrinkOldToolResults(messages), this.compaction);
       result = await runAssistant({
         ...(model ? { model } : {}), direct,
-        tools: freshData ? tools.filter(t => t.name !== "dashboard_overview") : tools,
+        tools: focused ? tools.filter(t => t.name === focused || t.name === "parties_search")
+          : freshData ? tools.filter(t => t.name !== "dashboard_overview") : tools,
         // Only the sections this conversation and page need are sent; the model loads others on demand.
         initialSections: startingSections(history, page?.route, [...waiting.map((w) => w.tool),
           ...workflow.views().flatMap(p => p.steps.filter(s => s.status === "PLANNED").map(s => s.tool)),
@@ -715,7 +727,8 @@ export class AiChatService {
         mode,
         autoAllowed: autoAllowed && !direct,
         ctx,
-        system: freshData ? system + "\nFresh dashboard_overview result for this request, already displayed. Use these figures only for the current dashboard.\n" + freshData : system,
+        system: focused ? system + "\nSingle party request. The permitted tools are already loaded. Search for a duplicate if permitted, then prepare exactly one " + focused + " card. Only the name is required. Copy the supplied contact details exactly."
+          : freshData ? system + "\nFresh dashboard_overview result for this request, already displayed. Use these figures only for the current dashboard.\n" + freshData : system,
         messages: history,
         firstItemNumber,
         priorResults: new Map(priorRows.map((r) => [r.itemKey, ((r.result as { data?: Record<string, unknown> } | null)?.data) ?? {}])),
@@ -732,10 +745,10 @@ export class AiChatService {
           }
           return;
         },
-        plan: async (goal, names) => {
+        ...(focused ? {} : { plan: async (goal: string, names: string[]) => {
           workflow.declare(goal, names);
           await persistPlan();
-        },
+        } }),
         prepareWrite: (name, args, replacing) => {
           if (name === employeeTool && !direct) {
             // A model cannot manufacture credentials for a new employee. Only

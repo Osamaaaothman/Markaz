@@ -4,7 +4,7 @@ import { concat } from "@langchain/core/utils/stream";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { z } from "zod";
 import { isFilesUnsupported, isModelMissing, isProviderBusy } from "../providers/model-factory.js";
-import { LOAD_TOOLS, SECTION_CONTENTS, SECTIONS, sectionOf } from "../tools/sections.js";
+import { LOAD_TOOLS, SECTION_CONTENTS, SECTIONS, sectionOf, type Section } from "../tools/sections.js";
 import { needsApproval, refsIn, resolveRefs, UnresolvedRefError } from "../tools/policy.js";
 import { normalizeToolArgs } from "../tools/normalize.js";
 import type { AssistantMode, ErpTool, ToolContext, WriteResult, WriteTool } from "../tools/types.js";
@@ -49,7 +49,7 @@ export interface RunOptions {
   readonly model?: BaseChatModel;
   // A deterministic one-tool route shares all permission checks, previews,
   // checkpoints and audit events with provider-selected tools.
-  readonly direct?: { name: string; args: Record<string, unknown>; success: string; failure: string } | undefined;
+  readonly direct?: { name: string; args: Record<string, unknown>; success: string; failure: string; replaceId?: string } | undefined;
   readonly tools: readonly ErpTool[]; // already filtered by mode and permission
   readonly mode: AssistantMode;
   readonly autoAllowed: boolean;
@@ -161,7 +161,7 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
             description:
               "Load the tools of a section before working in it; call it first whenever the request needs a tool you do not have, and never say you cannot do something before loading its section. Sections: " +
               notLoaded.map((s) => `${s} (${SECTION_CONTENTS[s]})`).join("; ") + ".",
-            schema: loadSchema,
+            schema: z.object({ section: z.enum(notLoaded as [Section, ...Section[]]) }),
           }]
         : []),
     ];
@@ -201,9 +201,13 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
   let promptedForContinuation = false;
   const agent = async (state: S): Promise<Partial<S>> => {
     if (opts.direct) {
-      const { name, args, success, failure } = opts.direct;
+      const { name, args, success, failure, replaceId } = opts.direct;
       if (!state.steps) {
-        const message = new AIMessage({ content: "", tool_calls: [{ type: "tool_call", id: "direct_" + opts.firstItemNumber, name, args }] });
+        if (replaceId && !waiting.has(replaceId)) throw new Error("CHANGE_STALE");
+        const message = new AIMessage({ content: "", tool_calls: [
+          ...(replaceId ? [{ type: "tool_call" as const, id: "replace_" + opts.firstItemNumber, name: WITHDRAW_TOOL, args: { id: replaceId } }] : []),
+          { type: "tool_call", id: "direct_" + opts.firstItemNumber, name, args },
+        ] });
         progress.pendingAi = message;
         return { messages: [message], steps: 1 };
       }
@@ -323,7 +327,7 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
       if (call.name === "plan_workflow" && opts.plan && opts.mode !== "ask") {
         const parsed = planSchema.safeParse(call.args);
         if (!parsed.success || parsed.data.steps.some((name) => byName.get(name)?.kind !== "write")) {
-          reply(toolError("INVALID_ARGUMENTS", "Use permitted write tool names only. Load the relevant section first."));
+          reply(toolError("INVALID_ARGUMENTS", "For a single change call its write tool directly. Plan only two or more permitted writes. Customer and supplier tools are already in the core set when permitted."));
           end(false, "INVALID_ARGUMENTS");
         } else {
           await opts.plan(parsed.data.goal, parsed.data.steps);
@@ -343,13 +347,13 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
 
       if (call.name === LOAD_TOOLS) {
         const parsed = loadSchema.safeParse(call.args);
-        if (parsed.success) {
+        if (parsed.success && !active.has(parsed.data.section) && available.includes(parsed.data.section)) {
           active.add(parsed.data.section);
           const names = opts.tools.filter((t) => sectionOf(t.name) === parsed.data.section).map((t) => t.name);
           reply(JSON.stringify({ loaded: parsed.data.section, tools: names, note: names.length ? "These tools are now available." : "You have no permission for this section's tools." }));
           end(true);
         } else {
-          reply(toolError("INVALID_INPUT"));
+          reply(toolError("INVALID_INPUT", "Already loaded or unavailable. Use your existing tools now. Do not retry loading this section."));
           end(false, "INVALID_INPUT");
         }
         continue;

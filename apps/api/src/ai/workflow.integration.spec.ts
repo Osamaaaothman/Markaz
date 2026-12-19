@@ -146,6 +146,18 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     await expect(replacement.decideOne(owner, { conversationId: id, key: "c2", decision: "approve", locale: "en" })).rejects.toThrow("DEPENDENCY_PENDING");
   });
 
+  it("keeps a phone correction on one pending customer without a second provider call", async () => {
+    const chat = service([{ toolCalls: [{ name: tools[0]!.name, args: { name: "Example", phone: "0500000001" } }] }, { text: "Review" }]);
+    const events: ChatEvent[] = [];
+    await chat.send(owner, { ...input(), text: "أضف عميلا اسمه Example جواله 0500000001" }, e => events.push(e));
+    const id = conversation(events);
+    await service(null).send(owner, { ...input(), conversationId: id, text: "صحح رقم الجوال فقط في الطلب السابق إلى 0500000002 وأبقِ باقي البيانات كما هي." }, noop);
+    const pending = await db.aiChangeItem.findMany({ where: { conversationId: id, status: "PROPOSED" } });
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.args).toEqual({ name: "Example", phone: "0500000002" });
+    expect(await db.aiChangeItem.count({ where: { conversationId: id, status: "EXECUTED" } })).toBe(0);
+  });
+
   it("stops an ambiguous spoken CR before a VAT card appears", async () => {
     const chat = service([{ toolCalls: [{ name: tools[0]!.name, args: { name: "QA", vatNumber: "300000000000003" } }] }, { text: "تأكد من الرقم" }]);
     const events: ChatEvent[] = [];
