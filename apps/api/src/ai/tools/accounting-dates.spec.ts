@@ -22,6 +22,12 @@ describe("accounting calendar", () => {
     [undefined, "2026-04-31", "INVALID_DATE", "to"],
     ["2026-11-26", "2026-11-25", "REVERSED_RANGE", "to"],
   ] as const)("reports the input field for %s through %s", (from, to, code, field) => {
-    expect(() => validateRange(from, to)).toThrow(expect.objectContaining({ code, field }));
+    try {
+      validateRange(from, to);
+    } catch (error) {
+      expect(error).toMatchObject({ code, field });
+      return;
+    }
+    throw new Error("Invalid range was accepted");
   });
 });

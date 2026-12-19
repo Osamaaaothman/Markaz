@@ -586,9 +586,9 @@ describeIfDb("Payments and allocation — real database", () => {
   });
 
   it("derives recoverable transfer VAT from an active company code and counts the signed fee once per posting date", async () => {
-    const fees = await prisma.account.create({
-      data: { id: newId(), ref: newId(), companyId, code: "5310", name: "Transfer fees", type: "EXPENSE", normalBalance: "DEBIT" },
-    });
+    const fees = await new ChartOfAccountsService(prisma, audit).create(
+      { code: "5310", name: "Transfer fees", type: "EXPENSE", isPostable: true }, actor, cid(),
+    );
     await mappings.set("BANK_FEES_EXPENSE", fees.id, actor, cid());
     const vat = (await taxCodes.list(companyId, false)).find((c) => c.code === "VAT15")!;
     const day = new Date(Date.UTC(year, 0, 1));

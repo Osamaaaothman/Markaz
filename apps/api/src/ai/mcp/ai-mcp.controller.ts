@@ -76,7 +76,8 @@ export class AiMcpController {
       can: (resource, action) => this.permissions.can(actor.id, action, resource, actor.companyId),
     };
     // Stateless HTTP rebuilds the registry per request. A call needs only its target's live grants.
-    const requested = req.body?.method === "tools/call" ? req.body?.params?.name : undefined;
+    const call = z.object({ method: z.literal("tools/call"), params: z.object({ name: z.string() }) }).safeParse(req.body);
+    const requested = call.success ? call.data.params.name : undefined;
     const catalog = typeof requested === "string" && requested !== "posting_preview" ? this.tools.filter(t => t.name === requested) : this.tools;
     const reads = await permittedTools(catalog.filter((t) => t.kind === "read"), ctx);
     const registeredInputs = new Map<string, z.ZodType>();

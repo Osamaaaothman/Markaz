@@ -32,7 +32,7 @@ const LIMIT = 10;
 // "List all suppliers": enough for a small company's whole list; `more` tells the model when it is not.
 const LIST_LIMIT = 50;
 const decimal = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "decimal string such as 3000.00");
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+const invoiceCursor = z.object({ scope: z.string(), id: z.string(), time: z.string() });
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 const localName = (ctx: ToolContext, en: string, ar: string | null): string => (ctx.locale === "ar" && ar ? ar : en);
 
@@ -200,8 +200,8 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
       let after: Prisma.SalesInvoiceWhereInput = {};
       if (input.cursor) {
         try {
-          const payload = JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8"));
-          if (payload.scope !== scope || typeof payload.id !== "string" || typeof payload.time !== "string") throw new Error();
+          const payload = invoiceCursor.parse(JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8")));
+          if (payload.scope !== scope) throw new Error();
           const time = new Date(payload.time);
           if (time.toISOString() !== payload.time) throw new Error();
           after = { OR: [{ [sort]: { lt: time } }, { [sort]: time, id: { lt: payload.id } }] };

@@ -1,9 +1,12 @@
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import { PrismaAccountingEngine } from "../accounting/accounting-engine.service.js";
+import { ChartOfAccountsService, type AccountType } from "../accounting/chart-of-accounts.service.js";
 import { PrismaNumberingService } from "../accounting/numbering.service.js";
 import { TrialBalanceService } from "../accounting/trial-balance.service.js";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
+import { AssetCategoryService } from "../fixed-assets/asset-category.service.js";
+import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { BankReconciliationService, type ImportStatementInput } from "./bank-reconciliation.service.js";
 
 const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
@@ -11,7 +14,10 @@ const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
 describeIfDb("Bank reconciliation — real database", () => {
   const prisma = new PrismaClient();
   const engine = new PrismaAccountingEngine(prisma, new PrismaNumberingService());
-  const service = new BankReconciliationService(prisma, engine, new PrismaAuditLogger(prisma));
+  const audit = new PrismaAuditLogger(prisma);
+  const chart = new ChartOfAccountsService(prisma, audit);
+  const mappings = new AccountMappingService(prisma, audit);
+  const service = new BankReconciliationService(prisma, engine, audit);
   const companyId = newId();
   const actor = { id: "bank-test", companyId };
   const year = new Date().getUTCFullYear();
@@ -29,14 +35,15 @@ describeIfDb("Bank reconciliation — real database", () => {
     const endDate = new Date(Date.UTC(year, 11, 31));
     const fiscalYear = await prisma.fiscalYear.create({ data: { id: newId(), companyId, name: String(year), startDate, endDate } });
     periodId = (await prisma.fiscalPeriod.create({ data: { id: newId(), companyId, fiscalYearId: fiscalYear.id, periodNumber: 1, startDate, endDate } })).id;
-    const account = async (code: string, type: string): Promise<string> =>
-      (await prisma.account.create({ data: { id: newId(), companyId, ref: newId(), code, name: code, type, normalBalance: "DEBIT" } })).id;
-    bankId = await account("1020", "ASSET");
-    await prisma.accountMapping.create({ data: { id: newId(), companyId, key: "BANK_ACCOUNTS_PARENT", accountId: bankId } });
+    const account = async (code: string, type: AccountType, parentId?: string): Promise<string> =>
+      (await chart.create({ code, name: code, type, isPostable: true, parentId }, actor, newId())).id;
+    const banks = await chart.create({ code: "10", name: "Banks", type: "ASSET", isPostable: false }, actor, newId());
+    await mappings.set("BANK_ACCOUNTS_PARENT", banks.id, actor, newId());
+    bankId = await account("1020", "ASSET", banks.id);
     receivableId = await account("1200", "ASSET");
     revenueId = await account("4000", "REVENUE");
     feesId = await account("5300", "EXPENSE");
-    await prisma.accountMapping.create({ data: { id: newId(), companyId, key: "ACCOUNTS_RECEIVABLE", accountId: receivableId } });
+    await mappings.set("ACCOUNTS_RECEIVABLE", receivableId, actor, newId());
   });
 
   afterAll(async () => {
@@ -87,9 +94,11 @@ describeIfDb("Bank reconciliation — real database", () => {
     unmatched = (await service.listLines(companyId, bankId, "UNMATCHED")).data;
     expect(unmatched).toHaveLength(2);
     expect(unmatched[0]!.suggestedRule?.counterAccountId).toBe(feesId);
-    const asset = await prisma.account.create({ data: {
-      id: newId(), companyId, ref: newId(), code: "1510", name: "Equipment", type: "ASSET", normalBalance: "DEBIT", controlSource: "FIXED_ASSETS",
-    } });
+    const asset = await chart.create({ code: "1510", name: "Land", type: "ASSET", isPostable: true }, actor, newId());
+    await new AssetCategoryService(prisma, audit).create(
+      { code: "LND", name: "Land", numberPrefix: "LND", isDepreciable: false, assetAccountId: asset.id },
+      actor, newId(),
+    );
     await expect(service.createEntry(unmatched[0]!.id, { counterAccountId: asset.id }, actor, newId(), newId())).rejects.toMatchObject({ code: "COUNTER_ACCOUNT_CONTROL" });
     await expect(service.createEntry(unmatched[0]!.id, { counterAccountId: receivableId }, actor, newId(), newId())).rejects.toMatchObject({ code: "COUNTER_ACCOUNT_CONTROL" });
     const key = newId();
