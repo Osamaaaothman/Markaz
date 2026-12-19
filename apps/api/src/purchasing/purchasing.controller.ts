@@ -228,6 +228,7 @@ export class PurchasingController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
     @OptionalIdempotencyKey() submissionKey?: string,
+    requestHash?: string,
   ): Promise<PurchaseOrderCreated> {
     return this.mapOrderErrors(
       this.orders.create(
@@ -242,7 +243,7 @@ export class PurchasingController {
         },
         actor,
         correlationId,
-        submissionKey,
+        submissionKey, requestHash,
       ),
     );
   }

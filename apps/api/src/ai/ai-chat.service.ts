@@ -1,3 +1,4 @@
+import { postingImpact } from "./tools/posting-impact.js";
 import {
   buildSystemPrompt,
   compactionCut,
@@ -1005,6 +1006,11 @@ export class AiChatService {
 
   private async appendRows(conversationId: string, companyId: string, rows: ReadonlyArray<{ role: string; payload: unknown; visible: boolean; uiText?: string; uiBlocks?: unknown[]; requestKey?: string | null }>, db: Prisma.TransactionClient = this.prisma): Promise<void> {
     if (rows.length === 0) return;
+    // Reuse the active transaction when a turn or a revision already holds the lock.
+    if (db === this.prisma) {
+      return this.prisma.$transaction((tx) => this.appendRows(conversationId, companyId, rows, tx));
+    }
+    await db.$queryRaw`SELECT id FROM ai_conversations WHERE id = ${conversationId} AND company_id = ${companyId} FOR UPDATE`;
     const last = await db.aiMessage.findFirst({ where: { conversationId }, orderBy: { seq: "desc" }, select: { seq: true } });
     let seq = (last?.seq ?? 0) + 1;
     await db.aiMessage.createMany({
@@ -1076,6 +1082,23 @@ export class AiChatService {
   // ─── Writes from an external MCP client (Claude Desktop / Claude Code) ──────────────────────
   // The client calls a write tool directly; nothing runs through our model. The change is a card in
   // the token's own conversation ("MCP · <token name>"), decided in the app exactly like a chat card.
+  async externalPreview(actor: Actor, toolName: string, args: Record<string, unknown>) {
+    await this.requireMode(actor, "review");
+    const tool = this.tools.find(t => t.name === toolName);
+    if (!tool || tool.kind !== "write") throw new AiChatError("CHANGE_NOT_FOUND");
+    const ctx = this.toolContext(actor, "mcp-preview", "en");
+    if (!(await ctx.can(tool.permission.resource, tool.permission.action))) throw new AiChatError("FORBIDDEN");
+    const parsed = tool.input.safeParse(args);
+    if (!parsed.success) throw new AiChatError("INVALID_ARGUMENTS", parsed.error.issues.map(i => i.path.join(".")).join(", "));
+    const card = await tool.preview(ctx, parsed.data);
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: actor.companyId }, select: { id: true, name: true, defaultCurrency: true, timezone: true } });
+    const now = new Intl.DateTimeFormat("en-CA", { timeZone: company.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const date = card.fields.find(f => f.labelKey === "ai.col.date")?.value ?? now;
+    const postingDay = new Date(date + "T00:00:00Z");
+    const period = await this.prisma.fiscalPeriod.findFirst({ where: { companyId: actor.companyId, startDate: { lte: postingDay }, endDate: { gte: postingDay } }, select: { id: true, status: true } });
+    return { tool: toolName, company, date, period, impact: postingImpact(toolName, card), card };
+  }
+
   // A write token may run low-risk, warning-free changes. Sensitive operations
   // always require an explicit in-app decision, even if the caller already confirmed.
   async externalWrite(
@@ -1127,7 +1150,9 @@ export class AiChatService {
         const checked = pendingRef ? args : validateResolvedArgs(tool, args, known, "mcp");
         const stored = (refs.length ? args : checked) as Prisma.InputJsonValue;
         const preview = await tool.preview(ctx, checked);
-        const runNow = token.scope === "write" && tool.risk === "low" && !pendingRef && !preview.warningKeys?.length;
+        // Manual journal entries always require review, including below the company threshold.
+        const runNow = token.scope === "write" && tool.risk === "low" && tool.name !== "accounting_journalEntry" &&
+          !pendingRef && !preview.warningKeys?.length;
 
         const numbered = await tx.aiConversation.update({ where: { id: conversationId }, data: { nextItemNumber: { increment: 1 }, ...(!runNow ? { status: "AWAITING_APPROVAL" } : {}) }, select: { nextItemNumber: true } });
         const key = `c${numbered.nextItemNumber - 1}`;
@@ -1145,7 +1170,10 @@ export class AiChatService {
           ...(result ? { status: "EXECUTED", auto: true, result: { data: result.data } as Prisma.InputJsonValue,
             link: (result.link ?? Prisma.JsonNull) as Prisma.InputJsonValue, decidedBy: actor.id, decidedAt: new Date() } : {}),
         } });
-        await new PrismaAuditLogger(tx).log({ actorId: actor.id, action: result ? "ai_change.auto_executed" : "ai_change.proposed", entityType: "AiConversation", entityId: conversationId, after: { item: key, tool: tool.name, via: "mcp", token: token.id }, correlationId: `ai:${conversationId}` });
+        await new PrismaAuditLogger(tx).log({ actorId: actor.id, action: result ? "ai_change.auto_executed" : "ai_change.proposed", entityType: "AiConversation", entityId: conversationId, after: { item: key, tool: tool.name, via: "mcp", token: token.id,
+          ...(result ? Object.fromEntries(["id", "partyId", "originalEntryId", "reversingEntryId", "journalEntryId"]
+            .filter((k) => typeof result.data[k] === "string").map((k) => [k, result.data[k]])) : {}),
+        }, correlationId: `ai:${conversationId}` });
         return { status: result ? "EXECUTED" : "PROPOSED", id: key, conversationId, data: result?.data ?? null, link: result?.link ?? null, warnings: preview.warningKeys ?? [] };
       });
     } finally {

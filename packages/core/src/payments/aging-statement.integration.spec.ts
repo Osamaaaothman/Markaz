@@ -7,6 +7,7 @@ import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { SupplierInvoiceService } from "../purchasing/supplier-invoice.service.js";
 import { TaxCodeService } from "../purchasing/tax-code.service.js";
 import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
+import { salesIssueInstant } from "../sales/sales-lines.js";
 import { AgingService } from "./aging.service.js";
 import { PartyNotFoundError, PartyStatementService } from "./party-statement.service.js";
 import { PaymentService } from "./payment.service.js";
@@ -77,10 +78,15 @@ describeIfDb("Ageing and party statements — real database", () => {
     const a = await sales.createInvoice({ customerId, invoiceDate: on(1, 10), dueDate: on(2, 9), lines: [service("1000")] }, actor, cid(), newId());
     const b = await sales.createInvoice({ customerId, invoiceDate: on(3, 20), dueDate: on(4, 19), lines: [service("500")] }, actor, cid(), newId());
     invoiceBId = b.id;
+    // Last millisecond on March 20 in Riyadh. March 19 must exclude it.
+    await prisma.salesInvoice.update({ where: { id: b.id }, data: { invoiceDate: new Date(Date.UTC(year, 2, 20, 20, 59, 59, 999)) } });
     await sales.createInvoice({ customerId, invoiceDate: on(12, 10), dueDate: on(12, 31), lines: [service("200")] }, actor, cid(), newId());
     await payments.create({ direction: "RECEIPT", partyId: customerId, paymentDate: on(3, 1), amount: "300", cashAccountId: acc.bank!, method: "BANK_TRANSFER", allocations: [{ invoiceId: a.id, amount: "300" }] }, actor, cid(), newId());
     await payments.create({ direction: "RECEIPT", partyId: customerId, paymentDate: on(3, 15), amount: "100", cashAccountId: acc.bank!, method: "BANK_TRANSFER", allocations: [] }, actor, cid(), newId());
-    await sales.createCreditNote({ originalInvoiceId: b.id, creditDate: on(3, 25), lines: [{ description: "Discount", quantity: "1", unitPrice: "50", taxCodeId: vat0 }] }, actor, cid(), newId());
+    const credit = await sales.createCreditNote({ originalInvoiceId: b.id, creditDate: on(3, 25), lines: [{ description: "Discount", quantity: "1", unitPrice: "50", taxCodeId: vat0 }] }, actor, cid(), newId());
+
+    // March 25 begins on the previous UTC day.
+    await prisma.salesInvoice.update({ where: { id: credit.id }, data: { invoiceDate: new Date(Date.UTC(year, 2, 24, 21)) } });
 
     // Supplier: 400 (Feb 1, due Mar 3), 150 paid on Mar 10.
     const s = await purchases.create(
@@ -97,12 +103,22 @@ describeIfDb("Ageing and party statements — real database", () => {
     await prisma.$disconnect();
   });
 
+  it("posts the chosen fiscal day even when UTC and Riyadh have different dates", async () => {
+    const midnight = new Date(Date.UTC(year, 2, 25, 21));
+    expect((await salesIssueInstant(prisma, companyId, on(3, 20), midnight)).toISOString())
+      .toBe(new Date(Date.UTC(year, 2, 19, 21)).toISOString());
+    expect((await salesIssueInstant(prisma, companyId, on(3, 20), new Date(midnight.getTime() - 1))).toISOString())
+      .toBe(new Date(Date.UTC(year, 2, 20, 20, 59, 59, 999)).toISOString());
+  });
+
   it("includes the whole cutoff date for sales invoices and credit notes", async () => {
     const before = await statements.statement(companyId, customerId, "SALES", on(1, 1), on(3, 19));
     const issued = await statements.statement(companyId, customerId, "SALES", on(1, 1), on(3, 20));
     const credited = await statements.statement(companyId, customerId, "SALES", on(1, 1), on(3, 25));
     expect(before.closingBalance).toBe("600.0000");
     expect(issued.closingBalance).toBe("1100.0000");
+    expect((await aging.report(companyId, "SALES", on(3, 24))).totals.total).toBe("1100.0000");
+    expect(credited.lines.at(-1)?.date).toBe(on(3, 25).toISOString().slice(0, 10));
     expect(credited.closingBalance).toBe("1050.0000");
     expect((await aging.report(companyId, "SALES", on(3, 20))).totals.total).toBe(issued.closingBalance);
     expect((await aging.report(companyId, "SALES", on(3, 25))).totals.total).toBe(credited.closingBalance);

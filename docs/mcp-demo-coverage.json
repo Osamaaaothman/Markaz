@@ -1,0 +1,1115 @@
+{
+  "historical": {
+    "toolCount": 69,
+    "rawCatalogTokens": 14795,
+    "matchedDefinitionTokens": 13518
+  },
+  "fixture": "isolated local MCP finance demo",
+  "measuredAt": "2026-11-25T12:00:00.000Z",
+  "records": {
+    "employeeAdvance": "ADV-FY2026-000001",
+    "quotation": "QUO-FY2026-000001",
+    "quotationPdfBytes": 48316,
+    "quotationPdfAmountExtracted": true,
+    "purchaseOrder": "PO-FY2026-000002",
+    "receipt": "000001",
+    "supplierInvoice": "SI-FY2026-000001",
+    "supplierNotes": [
+      "DN-FY2026-000001",
+      "DN-FY2026-000002"
+    ],
+    "delivery": "DN-FY2026-000001",
+    "sale": "INV-FY2026-000001",
+    "asset": "TE-000001",
+    "bookValue": "1101.37",
+    "examples": {
+      "validatedAndExecuted": 21
+    },
+    "catalog": {
+      "failures": [],
+      "verified": [
+        "parties_createCustomer",
+        "parties_createSupplier",
+        "sales_cancelQuotation",
+        "sales_rejectQuotation",
+        "sales_convertQuotation"
+      ]
+    },
+    "journalReversal": {
+      "originalId": "01a21293-b600-76f3-b266-f78b7839fe86",
+      "reversingId": "01a21293-b600-76f3-b266-f793dee21417",
+      "displayedNumber": "000001",
+      "otherSourceEntryId": "01a21293-b600-76f3-b266-f785ed282e57",
+      "reversingEntryCount": 1
+    }
+  },
+  "reconciliation": {
+    "invoices": {
+      "calls": 23,
+      "separateResultTokens": 5667,
+      "compactResultTokens": 82,
+      "attachmentBytes": 0,
+      "elapsedMs": 882,
+      "discrepancyCount": 1
+    },
+    "supplier": {
+      "calls": 3,
+      "separateResultTokens": 596,
+      "compactResultTokens": 170,
+      "attachmentBytes": 0,
+      "elapsedMs": 76,
+      "computed": "10.3500",
+      "difference": "0.0000"
+    }
+  },
+  "definitions": {
+    "encoding": "o200k_base",
+    "catalogCount": 74,
+    "full": 14329,
+    "fullWithExamples": 15088,
+    "frequentSubset": 667,
+    "fullyDeferredCustomDefinitions": 0
+  },
+  "attachmentTrace": {
+    "withPdf": {
+      "contentTypes": [
+        "text",
+        "resource"
+      ],
+      "attachmentBytes": 48268,
+      "modelVisibleTokens": 178
+    },
+    "detailsOnly": {
+      "contentTypes": [
+        "text"
+      ],
+      "attachmentBytes": 0,
+      "modelVisibleTokens": 170
+    }
+  },
+  "providerUsage": null,
+  "providerCost": null,
+  "tools": [
+    {
+      "tool": "dashboard_overview",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 489
+    },
+    {
+      "tool": "reports_monthlyRevenueExpense",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 76
+    },
+    {
+      "tool": "parties_search",
+      "historical": {
+        "calls": 3,
+        "ok": 3
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 4,
+      "ok": 4,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 86
+    },
+    {
+      "tool": "employees_search",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 64
+    },
+    {
+      "tool": "items_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 55
+    },
+    {
+      "tool": "salesInvoices_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 21,
+      "ok": 18,
+      "errors": 3,
+      "attachmentBytes": 0,
+      "elapsedMs": 1563
+    },
+    {
+      "tool": "accounts_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 69
+    },
+    {
+      "tool": "inventory_stockLevels",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 3,
+      "ok": 3,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 104
+    },
+    {
+      "tool": "reports_incomeStatement",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 63
+    },
+    {
+      "tool": "reports_balanceSheet",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 55
+    },
+    {
+      "tool": "reports_cashFlow",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 69
+    },
+    {
+      "tool": "reports_aging",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 92
+    },
+    {
+      "tool": "parties_statement",
+      "historical": {
+        "calls": 6,
+        "ok": 6
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 17,
+      "ok": 17,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 1127
+    },
+    {
+      "tool": "accounts_statement",
+      "historical": {
+        "calls": 4,
+        "ok": 4
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 39
+    },
+    {
+      "tool": "purchaseOrders_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 54
+    },
+    {
+      "tool": "salesInvoices_get",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 48,
+      "ok": 48,
+      "errors": 0,
+      "attachmentBytes": 144804,
+      "elapsedMs": 9651
+    },
+    {
+      "tool": "taxCodes_list",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 45
+    },
+    {
+      "tool": "audit_toolTrace",
+      "historical": null,
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 3,
+      "ok": 3,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 162
+    },
+    {
+      "tool": "assets_categories",
+      "historical": null,
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 35
+    },
+    {
+      "tool": "costCenters_list",
+      "historical": null,
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 37
+    },
+    {
+      "tool": "journalEntries_search",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 7,
+      "ok": 7,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 576
+    },
+    {
+      "tool": "reports_trialBalance",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 47
+    },
+    {
+      "tool": "quotations_get",
+      "historical": null,
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 2,
+      "ok": 2,
+      "errors": 0,
+      "attachmentBytes": 48316,
+      "elapsedMs": 470
+    },
+    {
+      "tool": "quotations_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 4,
+      "ok": 4,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 187
+    },
+    {
+      "tool": "salesOrders_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 44
+    },
+    {
+      "tool": "deliveryNotes_search",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 50
+    },
+    {
+      "tool": "supplierInvoices_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 3,
+      "ok": 3,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 87
+    },
+    {
+      "tool": "payments_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 3,
+      "ok": 3,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 89
+    },
+    {
+      "tool": "cashExpenses_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 39
+    },
+    {
+      "tool": "inventory_stockMovements",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 4,
+      "ok": 4,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 136
+    },
+    {
+      "tool": "inventory_warehouses",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 37
+    },
+    {
+      "tool": "goodsReceipts_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 32
+    },
+    {
+      "tool": "purchaseRequests_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 42
+    },
+    {
+      "tool": "fixedAssets_search",
+      "historical": {
+        "calls": 1,
+        "ok": 1
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 27
+    },
+    {
+      "tool": "hr_payrollRuns",
+      "historical": {
+        "calls": 5,
+        "ok": 5
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 39
+    },
+    {
+      "tool": "hr_salaryAdvances",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 34
+    },
+    {
+      "tool": "purchasing_invoiceableLines",
+      "historical": {
+        "calls": 4,
+        "ok": 4
+      },
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 4,
+      "ok": 4,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 139
+    },
+    {
+      "tool": "posting_preview",
+      "historical": null,
+      "independentEvidence": null,
+      "kind": "read",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 102
+    },
+    {
+      "tool": "parties_createCustomer",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "subsequent MCP document read",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 174
+    },
+    {
+      "tool": "parties_createSupplier",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "subsequent MCP document read",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 538
+    },
+    {
+      "tool": "hr_createEmployee",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 208
+    },
+    {
+      "tool": "inventory_createItem",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 181
+    },
+    {
+      "tool": "accounting_createAccount",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 2,
+      "ok": 2,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 390
+    },
+    {
+      "tool": "sales_createQuotation",
+      "historical": {
+        "calls": 4,
+        "ok": 4
+      },
+      "independentEvidence": "quotation search, detail and PDF",
+      "kind": "write",
+      "calls": 4,
+      "ok": 4,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 825
+    },
+    {
+      "tool": "purchasing_createSupplierInvoice",
+      "historical": {
+        "calls": 3,
+        "ok": 3
+      },
+      "independentEvidence": "supplier statement and PO line balance",
+      "kind": "write",
+      "calls": 6,
+      "ok": 6,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 1429
+    },
+    {
+      "tool": "sales_cancelQuotation",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "subsequent MCP document read",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 170
+    },
+    {
+      "tool": "sales_rejectQuotation",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "subsequent MCP document read",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 125
+    },
+    {
+      "tool": "sales_convertQuotation",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "subsequent MCP document read",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 176
+    },
+    {
+      "tool": "sales_createOrder",
+      "historical": {
+        "calls": 4,
+        "ok": 4
+      },
+      "independentEvidence": "concurrent replay, conflict and cancellation",
+      "kind": "write",
+      "calls": 7,
+      "ok": 5,
+      "errors": 2,
+      "attachmentBytes": 0,
+      "elapsedMs": 5688
+    },
+    {
+      "tool": "sales_cancelOrder",
+      "historical": {
+        "calls": 3,
+        "ok": 3
+      },
+      "independentEvidence": "replacement has distinct ID",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 99
+    },
+    {
+      "tool": "sales_createDeliveryNote",
+      "historical": {
+        "calls": 3,
+        "ok": 2
+      },
+      "independentEvidence": "warehouse quantities and value",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 139
+    },
+    {
+      "tool": "sales_createInvoice",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "stock quantity, cost and movement ID",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 305
+    },
+    {
+      "tool": "sales_createCreditNote",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 437
+    },
+    {
+      "tool": "sales_createDebitNote",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 2,
+      "ok": 2,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 487
+    },
+    {
+      "tool": "payments_customerReceipt",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 217
+    },
+    {
+      "tool": "payments_supplierPayment",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 362
+    },
+    {
+      "tool": "payments_reverse",
+      "historical": {
+        "calls": 3,
+        "ok": 3
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 569
+    },
+    {
+      "tool": "purchasing_createRequest",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 439
+    },
+    {
+      "tool": "purchasing_createOrder",
+      "historical": {
+        "calls": 5,
+        "ok": 5
+      },
+      "independentEvidence": "concurrent replay, conflict, cancellation and receipt",
+      "kind": "write",
+      "calls": 9,
+      "ok": 8,
+      "errors": 1,
+      "attachmentBytes": 0,
+      "elapsedMs": 1379
+    },
+    {
+      "tool": "purchasing_approveOrder",
+      "historical": {
+        "calls": 3,
+        "ok": 2
+      },
+      "independentEvidence": "approved order accepted by receiving",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 104
+    },
+    {
+      "tool": "purchasing_cancelOrder",
+      "historical": {
+        "calls": 3,
+        "ok": 3
+      },
+      "independentEvidence": "replacement has distinct ID",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 121
+    },
+    {
+      "tool": "purchasing_receiveOrder",
+      "historical": {
+        "calls": 3,
+        "ok": 2
+      },
+      "independentEvidence": "goods receipts, eligible line and receipt count",
+      "kind": "write",
+      "calls": 4,
+      "ok": 4,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 903
+    },
+    {
+      "tool": "purchasing_supplierDebitNote",
+      "historical": {
+        "calls": 3,
+        "ok": 2
+      },
+      "independentEvidence": "supplier statement, posting and stock checks",
+      "kind": "write",
+      "calls": 5,
+      "ok": 4,
+      "errors": 1,
+      "attachmentBytes": 0,
+      "elapsedMs": 1079
+    },
+    {
+      "tool": "inventory_updateItem",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 193
+    },
+    {
+      "tool": "inventory_updateWarehouse",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 131
+    },
+    {
+      "tool": "parties_update",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 142
+    },
+    {
+      "tool": "inventory_stockIssue",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 435
+    },
+    {
+      "tool": "accounting_journalEntry",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "journal search, both source IDs",
+      "kind": "write",
+      "calls": 3,
+      "ok": 3,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 581
+    },
+    {
+      "tool": "accounting_reverseJournalEntry",
+      "historical": {
+        "calls": 2,
+        "ok": 1
+      },
+      "independentEvidence": "journal search, reversal count, append-only audit",
+      "kind": "write",
+      "calls": 4,
+      "ok": 3,
+      "errors": 1,
+      "attachmentBytes": 0,
+      "elapsedMs": 1380
+    },
+    {
+      "tool": "hr_salaryAdvance",
+      "historical": {
+        "calls": 2,
+        "ok": 2
+      },
+      "independentEvidence": "salary advance register and journal",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 159
+    },
+    {
+      "tool": "hr_payrollRun",
+      "historical": {
+        "calls": 3,
+        "ok": 2
+      },
+      "independentEvidence": null,
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 319
+    },
+    {
+      "tool": "assets_create",
+      "historical": {
+        "calls": 2,
+        "ok": 1
+      },
+      "independentEvidence": "asset register",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 160
+    },
+    {
+      "tool": "assets_capitalize",
+      "historical": {
+        "calls": 2,
+        "ok": 1
+      },
+      "independentEvidence": "asset register and monthly charge",
+      "kind": "write",
+      "calls": 1,
+      "ok": 1,
+      "errors": 0,
+      "attachmentBytes": 0,
+      "elapsedMs": 157
+    },
+    {
+      "tool": "assets_depreciationRun",
+      "historical": {
+        "calls": 2,
+        "ok": 1
+      },
+      "independentEvidence": "asset register and depreciation journal",
+      "kind": "write",
+      "calls": 2,
+      "ok": 1,
+      "errors": 1,
+      "attachmentBytes": 0,
+      "elapsedMs": 228
+    }
+  ]
+}

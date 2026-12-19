@@ -244,12 +244,18 @@ export class SalesController {
     @Query("lang") lang?: string,
   ): Promise<void> {
     const language: SupportedDocumentLanguage = (SUPPORTED_DOCUMENT_LANGUAGES as readonly string[]).includes(lang ?? "") ? (lang as SupportedDocumentLanguage) : "en";
-    const quotation = await mapSalesErrors(this.quotations.get(actor.companyId, id));
-    const seller = await this.loadSellerContext(actor.companyId, language);
-    const pdf = await this.documents.render(actor.companyId, language, await quotationToPdfHtml({ customerDetails: await this.documents.party(actor.companyId, quotation.customerId), quotation, language, ...seller }));
+    const pdf = await this.renderQuotationPdf(actor.companyId, id, language);
     res.header("Content-Type", "application/pdf");
-    res.header("Content-Disposition", `attachment; filename="${quotation.number}.pdf"`);
-    res.send(pdf);
+    res.header("Content-Disposition", `attachment; filename="${pdf.fileName}"`);
+    res.send(pdf.bytes);
+  }
+
+  async renderQuotationPdf(companyId: string, id: string, language: SupportedDocumentLanguage) {
+    const quotation = await mapSalesErrors(this.quotations.get(companyId, id));
+    const seller = await this.loadSellerContext(companyId, language);
+    const customerDetails = await this.documents.party(companyId, quotation.customerId);
+    const html = await quotationToPdfHtml({ customerDetails, quotation, language, ...seller });
+    return { fileName: `${quotation.number}.pdf`, bytes: await this.documents.render(companyId, language, html) };
   }
 
   // What "Send" will actually mail, rendered up front so the user can check it before anything
@@ -333,13 +339,13 @@ export class SalesController {
 
   @Post("sales-orders")
   @RequirePermission("sales_order", "create")
-  createOrder(@Body() dto: CreateSalesOrderDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @OptionalIdempotencyKey() submissionKey?: string): Promise<SalesOrderCreated> {
+  createOrder(@Body() dto: CreateSalesOrderDto, @CurrentUser() actor: CurrentUserPayload, @CorrelationId() correlationId: string, @OptionalIdempotencyKey() submissionKey?: string, requestHash?: string): Promise<SalesOrderCreated> {
     return mapSalesErrors(
       this.orders.create(
         { customerId: dto.customerId, orderDate: new Date(dto.orderDate), ...(dto.notes !== undefined ? { notes: dto.notes } : {}), lines: dto.lines },
         actor,
         correlationId,
-        submissionKey,
+        submissionKey, requestHash,
       ),
     );
   }
