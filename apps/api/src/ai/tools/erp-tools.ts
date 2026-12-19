@@ -10,6 +10,8 @@ import type {
 } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { z } from "zod";
+import { employeeInput } from "../employee-intake.js";
+import { partyIdentity } from "./party-input.js";
 
 // Every tool calls the same core service the web endpoint calls (numbering, audit and validation
 // live there). Reads that have no list service query Prisma directly — always filtered by the
@@ -223,27 +225,24 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
     nameAr: z.string().trim().max(200).optional().describe("Arabic name, if known"),
     phone: z.string().trim().max(30).optional(),
     email: z.string().trim().email().max(200).optional(),
-    vatNumber: z.string().regex(/^3\d{13}3$/, "Saudi VAT number: 15 digits starting and ending with 3").optional(),
+    ...partyIdentity,
   });
   type PartyArgs = z.infer<typeof partyInput>;
   const partyPreview = (titleKey: string) => (_ctx: ToolContext, a: PartyArgs) => Promise.resolve({
     titleKey,
     entity: "party",
-    fields: [
-      { labelKey: "ai.col.name", value: a.name },
-      ...(a.nameAr ? [{ labelKey: "ai.col.nameAr", value: a.nameAr }] : []),
-      ...(a.phone ? [{ labelKey: "ai.col.phone", value: a.phone }] : []),
-      ...(a.email ? [{ labelKey: "ai.col.email", value: a.email }] : []),
-      ...(a.vatNumber ? [{ labelKey: "ai.col.vatNumber", value: a.vatNumber }] : []),
-    ],
+    fields: (Object.keys(partyInput.shape) as Array<keyof PartyArgs>).flatMap((key) => {
+      const value = a[key];
+      return typeof value === "string" && value ? [{ labelKey: `ai.col.${key}`, value }] : [];
+    }),
   });
   const createParty = (kind: "CUSTOMER" | "SUPPLIER") => async (ctx: ToolContext, a: PartyArgs) => {
     const p = await s.parties.create(
-      { name: a.name, kind, ...(a.nameAr ? { nameAr: a.nameAr } : {}), ...(a.phone ? { phone: a.phone } : {}), ...(a.email ? { email: a.email } : {}), ...(a.vatNumber ? { vatNumber: a.vatNumber } : {}) },
+      { ...a, kind },
       actorOf(ctx),
       ctx.correlationId,
     );
-    return { data: { id: p.id, ref: p.ref, name: p.name }, link: { label: p.ref, path: "/parties" } };
+    return { data: { id: p.id, ref: p.ref, name: p.name }, link: { label: p.ref, path: `/parties/${p.id}` } };
   };
 
   const createCustomer = defineWriteTool({
@@ -266,21 +265,11 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
     execute: createParty("SUPPLIER"),
   });
 
-  const employeeInput = z.object({
-    name: shortText(200).describe("Full name in English or as given"),
-    nameAr: z.string().trim().max(200).optional(),
-    nationalId: z.string().regex(/^[12]\d{9}$/, "10 digits: 1... for Saudi ID, 2... for Iqama").describe("Saudi national ID or Iqama number"),
-    isSaudi: z.boolean().describe("true for a Saudi national"),
-    bankIban: z.string().regex(/^SA\d{22}$/, "Saudi IBAN: SA followed by 22 digits"),
-    bankName: z.string().trim().max(100).optional(),
-    hireDate: date,
-    basicSalary: decimal.describe("Monthly basic salary"),
-  });
   const createEmployee = defineWriteTool({
     name: "hr_createEmployee",
     description:
       "Create a new employee. Required: name, national ID or Iqama, Saudi or not, IBAN, hire date, monthly basic salary. " +
-      "Ask the user for anything missing — never invent an ID or IBAN. Allowances are added later on the employee page.",
+      "Ask for all missing fields together. Never invent an ID or IBAN. Bank name and Arabic name are optional. Allowances are added later on the employee page.",
     input: employeeInput,
     permission: { resource: "employee", action: "create" },
     risk: "low",

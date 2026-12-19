@@ -12,6 +12,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   Res,
   ServiceUnavailableException,
@@ -30,7 +31,7 @@ import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
 import { AiChatError, AiChatService, type ChatEvent } from "./ai-chat.service.js";
 import { AiSettingsError, AiSettingsService } from "./ai-settings.service.js";
-import { AiSettingsDto, DecideDto, DecideItemDto, ReviseItemDto, SendMessageDto, UpdateConversationDto } from "./ai.dtos.js";
+import { AiSettingsDto, DecideDto, DecideItemDto, ResumeDto, ReviseItemDto, SendMessageDto, UpdateConversationDto } from "./ai.dtos.js";
 import { MAX_CHAT_FILE_BYTES } from "./ai-files.js";
 
 export async function mapAiErrors<T>(work: Promise<T>): Promise<T> {
@@ -50,6 +51,8 @@ function toHttp(error: unknown): unknown {
       case "CHANGE_NOT_FOUND": return new NotFoundException(body);
       case "NOTHING_TO_DECIDE":
       case "DEPENDENCY_PENDING":
+      case "CHANGE_STALE":
+      case "RECOVERY_REQUIRED":
       case "TURN_RUNNING":
       case "VERSION_CONFLICT": return new ConflictException(body);
       case "LIMIT_REACHED":
@@ -119,7 +122,7 @@ export class AiController {
   @RequirePermission("ai_assistant", "use")
   async send(@Body() dto: SendMessageDto, @CurrentUser() actor: CurrentUserPayload, @Req() req: Request, @Res() res: Response): Promise<void> {
     await stream(req, res, (emit) =>
-      this.chat.send(actor, { text: dto.text, mode: dto.mode, locale: dto.locale, conversationId: dto.conversationId, page: dto.page }, emit),
+      this.chat.send(actor, { clientMessageId: dto.clientMessageId, text: dto.text, mode: dto.mode, locale: dto.locale, conversationId: dto.conversationId, page: dto.page }, emit),
     );
   }
 
@@ -145,7 +148,7 @@ export class AiController {
     // multer decodes the name as Latin-1; browsers send UTF-8 (an Arabic name would otherwise be garbled).
     const name = Buffer.from(file.originalname, "latin1").toString("utf8");
     await stream(req, res, (emit) =>
-      this.chat.send(actor, { text: dto.text, mode: dto.mode, locale: dto.locale, conversationId: dto.conversationId, page: dto.page, file: { name, bytes: new Uint8Array(file.buffer) } }, emit),
+      this.chat.send(actor, { clientMessageId: dto.clientMessageId, text: dto.text, mode: dto.mode, locale: dto.locale, conversationId: dto.conversationId, page: dto.page, file: { name, bytes: new Uint8Array(file.buffer) } }, emit),
     );
   }
 
@@ -157,7 +160,7 @@ export class AiController {
       if (!/^c\d{1,4}$/.test(key) || (value !== "approve" && value !== "reject")) throw new BadRequestException({ code: "INVALID_DECISION" });
       decisions[key] = value;
     }
-    await stream(req, res, (emit) => this.chat.decide(actor, { conversationId: id, decisions, edits: dto.edits, locale: dto.locale }, emit));
+    await stream(req, res, (emit) => this.chat.decide(actor, { conversationId: id, decisions, versions: dto.versions, edits: dto.edits, locale: dto.locale }, emit));
   }
 
   // Edit a card that still waits: the form (schema + values), then the corrected values.
@@ -171,19 +174,31 @@ export class AiController {
   @Post("conversations/:id/items/:key/decision")
   @RequirePermission("ai_assistant", "interact")
   decideItem(@Param("id") id: string, @Param("key") key: string, @Body() dto: DecideItemDto, @CurrentUser() actor: CurrentUserPayload) {
-    return mapAiErrors(this.chat.decideOne(actor, { conversationId: id, key, decision: dto.decision, locale: dto.locale }));
+    return mapAiErrors(this.chat.decideOne(actor, { conversationId: id, key, decision: dto.decision, revision: dto.revision, locale: dto.locale }));
   }
 
   @Put("conversations/:id/items/:key")
   @RequirePermission("ai_assistant", "interact")
   reviseItem(@Param("id") id: string, @Param("key") key: string, @Body() dto: ReviseItemDto, @CurrentUser() actor: CurrentUserPayload) {
-    return mapAiErrors(this.chat.reviseItem(actor, id, key, dto.args, dto.locale));
+    return mapAiErrors(this.chat.reviseItem(actor, id, key, dto.args, dto.locale, dto.revision));
+  }
+
+  @Post("conversations/:id/resume")
+  @RequirePermission("ai_assistant", "use")
+  async resume(@Param("id") id: string, @Body() dto: ResumeDto, @CurrentUser() actor: CurrentUserPayload, @Req() req: Request, @Res() res: Response): Promise<void> {
+    await stream(req, res, (emit) => this.chat.resume(actor, id, dto.locale, emit));
+  }
+
+  @Post("conversations/:id/recheck")
+  @RequirePermission("ai_assistant", "interact")
+  recheck(@Param("id") id: string, @Body() dto: ResumeDto, @CurrentUser() actor: CurrentUserPayload) {
+    return mapAiErrors(this.chat.recheck(actor, id, dto.locale));
   }
 
   @Get("conversations")
   @RequirePermission("ai_assistant", "use")
-  list(@CurrentUser() actor: CurrentUserPayload) {
-    return this.chat.list(actor);
+  list(@CurrentUser() actor: CurrentUserPayload, @Query("archived") archived?: string, @Query("before") before?: string) {
+    return mapAiErrors(this.chat.list(actor, archived === "true", before));
   }
 
   @Get("conversations/:id")

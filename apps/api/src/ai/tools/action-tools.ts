@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { HttpException, type Type } from "@nestjs/common";
 import type { ModuleRef } from "@nestjs/core";
 import { defineWriteTool, type ErpTool, type ToolContext, type ToolRisk, type ChangePreview } from "@erp/ai";
-import { resolveSalesLines, totalsOf } from "@erp/core";
+import { assertSellingPrices, resolveSalesLines, returnShare, totalsOf, type ResolvedSalesLine } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { plainToInstance } from "class-transformer";
-import { validate } from "class-validator";
+import { validate, type ValidationError } from "class-validator";
 import { z } from "zod";
+import { partyIdentity } from "./party-input.js";
+import { activeWarehouse, warehouseRef } from "./warehouse-input.js";
+import { issueWarnings, linkedInvoiceLines, stockReadiness, type InvoiceLine } from "./sales-checks.js";
 import type { CurrentUserPayload } from "../../auth/current-user.decorator.js";
 import { AccountingController } from "../../accounting/accounting.controller.js";
 import { PostJournalEntryDto } from "../../accounting/dto/post-journal-entry.dto.js";
@@ -55,6 +58,8 @@ export interface AiActionServices {
 
 const decimal = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "decimal string such as 100.00");
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+// Preserve the date pattern used by the card editor, and reject impossible calendar dates.
+const calendarDate = date.refine((v) => z.iso.date().safeParse(v).success, "Invalid calendar date");
 const today = (): string => new Date().toISOString().slice(0, 10);
 const D = (v: string | Prisma.Decimal): Prisma.Decimal => new Prisma.Decimal(v);
 
@@ -79,9 +84,11 @@ async function toDto<T extends object>(cls: Type<T>, body: object): Promise<T> {
   const dto = plainToInstance(cls, body);
   const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
   if (errors.length > 0) {
-    const first = errors[0]!;
-    const detail = Object.values(first.constraints ?? {})[0] ?? (first.children?.length ? "invalid nested value" : "invalid");
-    throw actionError("INVALID_INPUT", `${first.property}: ${detail}`);
+    const fields = (issues: ValidationError[], prefix = ""): string[] => issues.flatMap((issue) => {
+      const path = prefix + issue.property;
+      return [...(issue.constraints ? [path] : []), ...fields(issue.children ?? [], path + ".")];
+    });
+    throw actionError("INVALID_INPUT", `Check the following fields: ${fields(errors).join(", ")}`);
   }
   return dto;
 }
@@ -89,7 +96,7 @@ async function toDto<T extends object>(cls: Type<T>, body: object): Promise<T> {
 // A key that makes a retried approval post once: same decision (correlation id) + tool + input → same
 // key. A later, separate request for an identical document gets a new key, so it is not swallowed.
 const keyOf = (ctx: ToolContext, tool: string, args: unknown): string =>
-  `ai-${createHash("sha256").update(`${ctx.conversationId}|${ctx.correlationId}|${tool}|${JSON.stringify(args)}`).digest("hex").slice(0, 40)}`;
+  `ai-${createHash("sha256").update(`${ctx.conversationId}|${ctx.executionKey ?? ctx.correlationId}|${tool}|${JSON.stringify(args)}`).digest("hex").slice(0, 40)}`;
 
 // A copy of `o` without `key` (the model's lookup field is not part of the DTO).
 function without<T extends object, K extends keyof T>(o: T, key: K): Omit<T, K> {
@@ -138,12 +145,8 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     return { id: r.id, code: r.code, name: name(ctx, r) };
   }
   async function warehouse(ctx: ToolContext, code: string | undefined): Promise<{ id: string; code: string; name: string }> {
-    const rows = await prisma.warehouse.findMany({ where: { companyId: ctx.actor.companyId, isActive: true, ...(code ? { OR: [{ code }, { id: code }] } : {}) }, select: { id: true, code: true, name: true, nameAr: true }, take: 2 });
-    if (rows.length === 0) throw actionError("WAREHOUSE_NOT_FOUND", code ? `Warehouse ${code} not found` : "No active warehouse");
-    // Without a code, only an unambiguous single warehouse is a safe default.
-    if (!code && rows.length > 1) throw actionError("WAREHOUSE_REQUIRED", "Several warehouses: ask the user which one (inventory_warehouses)");
-    const r = rows[0]!;
-    return { id: r.id, code: r.code, name: name(ctx, r) };
+    const r = await activeWarehouse(prisma, ctx.actor.companyId, code);
+    return { id: r.id, code: r.code, name: `${name(ctx, r)} · ${r.code}` };
   }
   async function taxCode(ctx: ToolContext, code: string | undefined): Promise<{ id: string; code: string }> {
     const codes = await prisma.taxCode.findMany({ where: { companyId: ctx.actor.companyId, isActive: true }, select: { id: true, code: true, treatment: true } });
@@ -154,10 +157,10 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     if (!t) throw actionError("TAX_CODE_REQUIRED", "Several or no standard tax codes: ask the user which tax code applies (taxCodes_list)");
     return { id: t.id, code: t.code };
   }
-  async function party(ctx: ToolContext, ref: string): Promise<{ id: string; name: string; kind: string }> {
-    const r = await prisma.party.findFirst({ where: { companyId: ctx.actor.companyId, OR: [{ id: ref }, { ref }] }, select: { id: true, name: true, nameAr: true, kind: true } });
+  async function party(ctx: ToolContext, ref: string): Promise<{ id: string; name: string; kind: string; isActive: boolean }> {
+    const r = await prisma.party.findFirst({ where: { companyId: ctx.actor.companyId, OR: [{ id: ref }, { ref }] }, select: { id: true, name: true, nameAr: true, kind: true, isActive: true } });
     if (!r) throw actionError("PARTY_NOT_FOUND", `Party ${ref} not found`);
-    return { id: r.id, name: name(ctx, r), kind: r.kind };
+    return { id: r.id, name: name(ctx, r), kind: r.kind, isActive: r.isActive };
   }
   async function employee(ctx: ToolContext, ref: string): Promise<{ id: string; name: string }> {
     const r = await prisma.employee.findFirst({ where: { companyId: ctx.actor.companyId, OR: [{ id: ref }, { ref }] }, select: { id: true, name: true, nameAr: true } });
@@ -274,33 +277,34 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     unitPrice: decimal.describe("Price of ONE unit, excluding VAT"),
     taxCode: z.string().trim().max(20).optional().describe("Tax code from taxCodes_list; omit for the company's only standard-rated code"),
   });
-  type SalesLineArgs = z.infer<typeof salesLine>;
-  async function salesLines(ctx: ToolContext, lines: readonly SalesLineArgs[]): Promise<Array<{ itemId?: string; description?: string; quantity: string; unitPrice: string; taxCodeId: string }>> {
+  type SalesLineArgs = z.infer<typeof salesLine> & { salesOrderLineId?: string | undefined };
+  async function salesLines(ctx: ToolContext, lines: readonly SalesLineArgs[]): Promise<InvoiceLine[]> {
     const out = [];
     for (const l of lines) {
       const it = l.itemCode ? await item(ctx, l.itemCode) : undefined;
       if (!it && !l.description) throw actionError("DESCRIPTION_REQUIRED", "A line without an item needs a description");
       const tax = await taxCode(ctx, l.taxCode);
-      out.push({ ...(it ? { itemId: it.id } : {}), ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPrice: l.unitPrice, taxCodeId: tax.id });
+      if (!D(l.quantity).gt(0)) throw actionError("INVALID_INPUT", "Quantity must be positive");
+      out.push({ ...(it ? { itemId: it.id } : {}), ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPrice: l.unitPrice, taxCodeId: tax.id,
+        ...(l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}) });
     }
     return out;
   }
   // Card lines and totals from the same core line math the services use.
+  function salesFields(resolved: readonly ResolvedSalesLine[]): Field[] {
+    const t = totalsOf(resolved);
+    return [
+      ...resolved.map((l) => ({ labelKey: "ai.col.line", value: `${l.description} — ${l.quantity.toString()} × ${l.unitPrice.toString()} (${l.taxRate.toString()}%) = ${l.net.add(l.tax).toFixed(2)}` })),
+      { labelKey: "ai.col.net", value: t.net.toFixed(2) },
+      { labelKey: "ai.col.tax", value: t.tax.toFixed(2) },
+      { labelKey: "ai.col.total", value: t.gross.toFixed(2) },
+    ];
+  }
   async function salesTotals(ctx: ToolContext, lines: readonly SalesLineArgs[], warnings: string[]): Promise<Field[]> {
-    try {
-      const resolved = await resolveSalesLines(prisma, ctx.actor.companyId, await salesLines(ctx, lines));
-      const t = totalsOf(resolved);
-      return [
-        ...resolved.map((l) => ({ labelKey: "ai.col.line", value: `${l.description} — ${l.quantity.toString()} × ${l.unitPrice.toFixed(2)} (${l.taxRate.toFixed(0)}%) = ${l.net.add(l.tax).toFixed(2)}` })),
-        { labelKey: "ai.col.net", value: t.net.toFixed(2) },
-        { labelKey: "ai.col.tax", value: t.tax.toFixed(2) },
-        { labelKey: "ai.col.total", value: t.gross.toFixed(2) },
-      ];
-    } catch (error) {
-      const code = (error as { code?: unknown }).code;
-      warnings.push("ai.warn.linesInvalid", ...(typeof code === "string" ? [`ai.error.${code}`] : []));
-      return [];
-    }
+    const resolved = await show(salesLines(ctx, lines).then((r) => resolveSalesLines(prisma, ctx.actor.companyId, r)), warnings, "ai.warn.linesInvalid");
+    if (!resolved) return [];
+    await check(assertSellingPrices(prisma, ctx.actor.companyId, resolved), warnings);
+    return salesFields(resolved);
   }
 
   const createSalesOrder = action({
@@ -350,103 +354,202 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     },
   });
 
-  // Delivery: by default everything still undelivered on the order; or named items with quantities.
+  // A failed check leaves the user's input intact, and never grants approval.
+  async function check<T>(work: Promise<T>, warnings: string[]): Promise<T | null> {
+    try { return await work; }
+    catch (error) {
+      const code = (error as { code?: unknown })?.code;
+      warnings.push(typeof code === "string" && /^[A-Z][A-Z_]+$/.test(code) ? `ai.error.${code}` : "ai.error.CHECK_UNAVAILABLE");
+      return null;
+    }
+  }
+
+  function requireReady(warnings: readonly string[]): void {
+    if (!warnings.length) return;
+    const code = warnings.find((w) => w.startsWith("ai.error."))?.slice("ai.error.".length);
+    throw actionError(code ?? "INVALID_INPUT", "Review and correct this draft before posting");
+  }
+
+  // Delivery records a handover. Only issuing the invoice posts stock and money.
   const deliveryInput = z.object({
     order: docRefOf("Sales order"),
-    deliveryDate: date.optional(),
+    deliveryDate: calendarDate.optional(),
+    warehouseCode: warehouseRef.optional(),
     driverName: z.string().trim().max(200).optional(),
     receiverName: z.string().trim().max(200).optional(),
     notes: z.string().trim().max(1000).optional(),
-    lines: z.array(z.object({ itemCode: z.string().trim().max(40).describe("Item code on the order"), quantity: decimal })).max(50).optional().describe("Omit to deliver everything still undelivered"),
+    lines: z.array(z.object({
+      itemCode: z.string().trim().min(1).max(40),
+      salesOrderLineId: docRef.optional().describe("Specify when the same item occurs on multiple order lines"),
+      quantity: decimal,
+    })).min(1).max(50).optional().describe("Omit to deliver everything still undelivered"),
   });
-  async function deliveryLines(ctx: ToolContext, a: z.infer<typeof deliveryInput>): Promise<{ orderId: string; number: string; lines: Array<{ salesOrderLineId: string; quantity: string; label: string }> }> {
-    const o = await doc(ctx, "salesOrder", a.order);
-    const rows = await prisma.salesOrderLine.findMany({ where: { salesOrderId: o.id }, orderBy: { lineNumber: "asc" }, select: { id: true, description: true, quantity: true, deliveredQuantity: true, item: { select: { code: true } } } });
-    const open = rows.map((r) => ({ ...r, left: r.quantity.sub(r.deliveredQuantity) })).filter((r) => r.left.gt(0));
-    const lines = a.lines?.length
-      ? a.lines.map((l) => {
-          const r = open.find((x) => x.item?.code === l.itemCode);
-          if (!r) throw actionError("LINE_NOT_ON_ORDER", `${l.itemCode} has nothing left to deliver on ${o.number}`);
-          return { salesOrderLineId: r.id, quantity: l.quantity, label: `${r.description} — ${l.quantity}` };
-        })
-      : open.map((r) => ({ salesOrderLineId: r.id, quantity: r.left.toString(), label: `${r.description} — ${r.left.toString()}` }));
-    if (lines.length === 0) throw actionError("NOTHING_TO_DELIVER", `${o.number} is fully delivered`);
-    return { orderId: o.id, number: o.number, lines };
+  async function deliveryLines(ctx: ToolContext, a: z.infer<typeof deliveryInput>) {
+    const o = await prisma.salesOrder.findFirst({
+      where: { companyId: ctx.actor.companyId, OR: [{ id: a.order }, { number: a.order }] },
+      select: {
+        id: true, number: true, customerId: true, status: true,
+        customer: { select: { isActive: true } },
+        lines: { orderBy: { lineNumber: "asc" }, select: {
+          id: true, description: true, quantity: true, deliveredQuantity: true, invoicedQuantity: true,
+          itemId: true, item: { select: { code: true } },
+        } },
+      },
+    });
+    if (!o) throw actionError("DOCUMENT_NOT_FOUND", "Sales order not found");
+    if (o.status === "CANCELLED" || !o.customer.isActive) throw actionError("INVALID_STATE", "The order or customer is inactive");
+    const open = o.lines.map((r) => ({ ...r, left: r.quantity.minus(r.deliveredQuantity) })).filter((r) => r.left.gt(0));
+    const claims = new Map<string, Prisma.Decimal>();
+    const toLine = (r: typeof open[number], quantity: string) => {
+      const used = (claims.get(r.id) ?? D("0")).plus(quantity);
+      if (used.gt(r.left) || !D(quantity).gt(0)) throw actionError("OVER_DELIVERY", "Check the outstanding delivery quantity");
+      claims.set(r.id, used);
+      return { salesOrderLineId: r.id, itemId: r.itemId, quantity, label: `${r.description} — ${quantity}` };
+    };
+    const lines = a.lines ? a.lines.map((l) => {
+      const matches = open.filter((x) => x.item?.code === l.itemCode && (!l.salesOrderLineId || x.id === l.salesOrderLineId));
+      if (matches.length > 1) throw actionError("ORDER_LINE_MISMATCH", "Choose one order line");
+      if (!matches[0]) throw actionError("LINE_NOT_ON_ORDER", "Choose an item with quantity left to deliver");
+      return toLine(matches[0], l.quantity);
+    }) : open.map((r) => toLine(r, r.left.toString()));
+    if (!lines.length) throw actionError("NOTHING_TO_DELIVER", "Order is fully delivered");
+    const overInvoiced = open.some((r) => claims.get(r.id)?.gt(r.quantity.minus(r.invoicedQuantity)));
+    return { orderId: o.id, customerId: o.customerId, number: o.number, lines, overInvoiced };
   }
 
   const createDeliveryNote = action({
     name: "sales_createDeliveryNote",
-    description: "Record a goods delivery note against a sales order (stock leaves the warehouse). Omit lines to deliver everything still undelivered.",
+    description: "Record a delivery against a sales order. Does not move stock or post money. Omit lines to deliver all remaining goods. Keep warehouseCode if known. Use the saved id as goodsDeliveryNoteId on the subsequent invoice. Never recreate a saved delivery.",
     input: deliveryInput,
     permission: { resource: "sales_delivery_note", action: "create" },
     risk: "high",
     preview: async (ctx, a) => {
       const warnings: string[] = [];
-      const d = await show(deliveryLines(ctx, a), warnings, "ai.warn.linesInvalid");
-      return card("ai.preview.createDeliveryNote", "delivery_note", [
-        { labelKey: "ai.col.document", value: d?.number ?? a.order },
-        { labelKey: "ai.col.date", value: a.deliveryDate ?? today() },
-        ...(d?.lines.map((l) => ({ labelKey: "ai.col.line", value: l.label })) ?? []),
-        ...field("ai.col.driver", a.driverName),
-        ...field("ai.col.receiver", a.receiverName),
-      ], warnings);
+      const d = await check(deliveryLines(ctx, a), warnings);
+      const w = a.warehouseCode ? await check(warehouse(ctx, a.warehouseCode), warnings) : null;
+      const next: string[] = [];
+      if (d && await check(ctx.can("sales_invoice", "create"), next)) {
+        if (d.overInvoiced) next.push("ai.error.OVER_INVOICED");
+        next.push(...await issueWarnings(prisma, ctx.actor.companyId, { customerId: d.customerId, date: today(), documentType: "INVOICE" }));
+        if (d.lines.some((l) => l.itemId)) {
+          const dispatch = w ?? await check(warehouse(ctx, a.warehouseCode), next);
+          if (dispatch) next.push(...(await stockReadiness(prisma, ctx, dispatch.id, d.lines)).warnings);
+        }
+      }
+      return {
+        ...card("ai.preview.createDeliveryNote", "delivery_note", [
+          { labelKey: "ai.col.document", value: d?.number ?? a.order },
+          { labelKey: "ai.col.date", value: a.deliveryDate ?? today() },
+          ...field("ai.col.warehouse", w?.name ?? a.warehouseCode),
+          ...(d?.lines.map((l) => ({ labelKey: "ai.col.line", value: l.label })) ?? []),
+          ...field("ai.col.driver", a.driverName),
+          ...field("ai.col.receiver", a.receiverName),
+          ...field("ai.col.notes", a.notes),
+        ], warnings),
+        ...(next.length ? { invoiceWarningKeys: [...new Set(next)] } : {}),
+      };
     },
     execute: async (ctx, a, key) => {
       const d = await deliveryLines(ctx, a);
+      const w = a.warehouseCode ? await warehouse(ctx, a.warehouseCode) : null;
       const dto = await toDto(CreateGoodsDeliveryNoteDto, {
         salesOrderId: d.orderId,
         deliveryDate: a.deliveryDate ?? today(),
+        ...(w ? { warehouseId: w.id } : {}),
         ...(a.driverName ? { driverName: a.driverName } : {}),
         ...(a.receiverName ? { receiverName: a.receiverName } : {}),
         ...(a.notes ? { notes: a.notes } : {}),
         lines: d.lines.map(({ salesOrderLineId, quantity }) => ({ salesOrderLineId, quantity })),
       });
-      const r = (await controller(SalesController).createDeliveryNote(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
-      return { data: { id: r.id, number: r.number, order: d.number }, link: { label: r.number, path: `/sales/delivery-notes/${r.id}` } };
+      const r = await controller(SalesController).createDeliveryNote(dto, actorOf(ctx), ctx.correlationId, key);
+      return { data: { id: r.id, number: r.number, order: d.number, orderId: d.orderId, customerId: d.customerId,
+        ...(w ? { warehouseCode: w.code, warehouseId: w.id } : {}) }, link: { label: r.number, path: `/sales/delivery-notes/${r.id}` } };
     },
   });
+
+  const invoiceInput = z.object({
+    customerId: z.string().trim().min(1).describe("Customer id from parties_search or the saved delivery"),
+    invoiceDate: calendarDate.optional(),
+    actualDeliveryDate: calendarDate.optional().describe("Actual supply date confirmed by the user. Never guess or put this in notes."),
+    goodsDeliveryNoteId: docRefOf("Source delivery note").optional(),
+    egsUnitId: docRef.optional().describe("User-selected issuing unit id when multiple units are active"),
+    dueDate: calendarDate.optional(),
+    notes: z.string().trim().max(1000).optional(),
+    warehouseCode: warehouseRef.optional(),
+    lines: z.array(salesLine.extend({ salesOrderLineId: docRef.optional() })).min(1).max(50).optional()
+      .describe("Required unless billing a delivery note. Omit for all unbilled lines of that note."),
+  });
+
+  async function invoiceDraft(ctx: ToolContext, a: z.infer<typeof invoiceInput>) {
+    const warnings: string[] = [];
+    const invoiceDate = a.invoiceDate ?? today();
+    const c = await check(party(ctx, a.customerId), warnings);
+    if (c && !c.isActive) warnings.push("ai.error.INVALID_STATE");
+    if (c) warnings.push(...await issueWarnings(prisma, ctx.actor.companyId, {
+      customerId: c.id, date: invoiceDate, documentType: "INVOICE",
+      actualDeliveryDate: a.actualDeliveryDate, egsUnitId: a.egsUnitId,
+    }));
+    // Validate the whole set before offering a correction. Never show totals
+    // for the subset of lines that happened to be valid.
+    let requested: InvoiceLine[] | null | undefined;
+    if (a.lines) {
+      const checked: InvoiceLine[] = [];
+      for (const line of a.lines) {
+        const parsed = await check(salesLines(ctx, [line]), warnings);
+        if (parsed) checked.push(...parsed);
+      }
+      requested = checked.length === a.lines.length ? checked : null;
+    }
+    const source = c && requested !== null
+      ? await check(linkedInvoiceLines(prisma, ctx, c.id, a.goodsDeliveryNoteId, requested), warnings) : null;
+    const lines = source?.lines ?? [];
+    const hasItems = lines.some((l) => l.itemId) || a.lines?.some((l) => l.itemCode);
+    const selected = a.warehouseCode ?? source?.note?.warehouseId ?? undefined;
+    const w = hasItems ? await check(warehouse(ctx, selected), warnings) : null;
+    if (w && source?.note?.warehouseId && w.id !== source.note.warehouseId) warnings.push("ai.error.CHANGE_STALE");
+    const stock = w ? await stockReadiness(prisma, ctx, w.id, lines) : null;
+    if (stock) warnings.push(...stock.warnings);
+    const resolved = lines.length ? await check(resolveSalesLines(prisma, ctx.actor.companyId, lines), warnings) : null;
+    if (resolved && totalsOf(resolved).gross.isZero()) warnings.push("ai.error.ZERO_DOCUMENT");
+    const preview = card("ai.preview.createSalesInvoice", "sales_invoice", [
+      { labelKey: "ai.col.customer", value: c?.name ?? a.customerId },
+      { labelKey: "ai.col.date", value: invoiceDate },
+      ...field("ai.col.goodsDeliveryNoteId", source?.note?.number ?? a.goodsDeliveryNoteId),
+      ...field("ai.col.actualDeliveryDate", a.actualDeliveryDate),
+      ...field("ai.col.dueDate", a.dueDate),
+      ...field("ai.col.warehouse", w?.name ?? selected),
+      ...field("ai.col.egsUnitId", a.egsUnitId),
+      ...(stock?.fields ?? []),
+      ...(resolved ? salesFields(resolved) : []),
+      ...field("ai.col.notes", a.notes),
+    ], warnings);
+    const body = {
+      customerId: c?.id, invoiceDate,
+      ...(source?.note ? { goodsDeliveryNoteId: source.note.id } : {}),
+      ...(a.actualDeliveryDate ? { actualDeliveryDate: a.actualDeliveryDate } : {}),
+      ...(a.dueDate ? { dueDate: a.dueDate } : {}),
+      ...(a.egsUnitId ? { egsUnitId: a.egsUnitId } : {}),
+      ...(a.notes ? { notes: a.notes } : {}),
+      lines: lines.map((l) => ({ ...l, ...(l.itemId && w ? { warehouseId: w.id } : {}) })),
+    };
+    return { preview, body, warnings };
+  }
 
   const createSalesInvoice = action({
     name: "sales_createInvoice",
     description:
-      "Post a tax sales invoice to a customer. This posts to the ledger, moves stock for items, and is reported to ZATCA like an invoice entered on the page. " +
-      "Use parties_search / items_search first and clarify when several match. unitPrice EXCLUDES VAT. If an item is in several warehouses, ask which one. Never compute totals yourself.",
-    input: z.object({
-      customerId: z.string().trim().min(1).describe("Customer id from parties_search"),
-      invoiceDate: date.optional(),
-      dueDate: date.optional(),
-      notes: z.string().trim().max(1000).optional(),
-      warehouseCode: z.string().trim().max(40).optional().describe("Warehouse the items leave from; omit when the company has one warehouse"),
-      lines: z.array(salesLine).min(1).max(50),
-    }),
+      "Post a sales invoice to the ledger and issue stock. For a delivery ALWAYS supply its saved goodsDeliveryNoteId; omit lines to bill its remaining quantity exactly once. " +
+      "Use actualDeliveryDate for the confirmed supply date. Keep the selected warehouse. Only propose when required details are known. Never repeat an unchanged blocked invoice.",
+    input: invoiceInput,
     permission: { resource: "sales_invoice", action: "create" },
     risk: "high",
-    preview: async (ctx, a) => {
-      const warnings: string[] = [];
-      const c = await show(party(ctx, a.customerId), warnings, "ai.warn.customerNotFound");
-      const hasItems = a.lines.some((l) => l.itemCode);
-      const w = hasItems ? await show(warehouse(ctx, a.warehouseCode), warnings, "ai.warn.warehouseRequired") : null;
-      return card("ai.preview.createSalesInvoice", "sales_invoice", [
-        { labelKey: "ai.col.customer", value: c?.name ?? a.customerId },
-        { labelKey: "ai.col.date", value: a.invoiceDate ?? today() },
-        ...field("ai.col.dueDate", a.dueDate),
-        ...field("ai.col.warehouse", w?.name),
-        ...(await salesTotals(ctx, a.lines, warnings)),
-        ...field("ai.col.notes", a.notes),
-      ], warnings);
-    },
+    preview: async (ctx, a) => (await invoiceDraft(ctx, a)).preview,
     execute: async (ctx, a, key) => {
-      const lines = await salesLines(ctx, a.lines);
-      const w = lines.some((l) => l.itemId) ? await warehouse(ctx, a.warehouseCode) : null;
-      const dto = await toDto(CreateSalesInvoiceDto, {
-        customerId: (await party(ctx, a.customerId)).id,
-        invoiceDate: a.invoiceDate ?? today(),
-        ...(a.dueDate ? { dueDate: a.dueDate } : {}),
-        ...(a.notes ? { notes: a.notes } : {}),
-        lines: lines.map((l) => ({ ...l, ...(l.itemId && w ? { warehouseId: w.id } : {}) })),
-      });
-      const r = (await controller(SalesController).createInvoice(dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
-      return { data: { id: r.id, number: r.number }, link: { label: r.number, path: `/sales/invoices/${r.id}` } };
+      const { body, warnings } = await invoiceDraft(ctx, a);
+      requireReady(warnings);
+      const dto = await toDto(CreateSalesInvoiceDto, body);
+      const r = await controller(SalesController).createInvoice(dto, actorOf(ctx), ctx.correlationId, key, true);
+      return { data: { id: r.id, number: r.number, ...(body.goodsDeliveryNoteId ? { goodsDeliveryNoteId: body.goodsDeliveryNoteId } : {}) }, link: { label: r.number, path: `/sales/invoices/${r.id}` } };
     },
   });
 
@@ -459,47 +562,115 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     unitPrice: decimal.optional().describe("Defaults to the original line's price (excluding VAT)"),
   });
   type NoteLine = z.infer<typeof noteLine>;
-  async function salesNoteLines(ctx: ToolContext, invoiceId: string, lines: readonly NoteLine[]): Promise<Array<{ originalLineId: string; description: string; quantity: string; unitPrice: string; taxCodeId: string; warehouseId?: string; net: Prisma.Decimal }>> {
-    const original = await prisma.salesInvoiceLine.findMany({ where: { salesInvoiceId: invoiceId }, orderBy: { lineNumber: "asc" }, select: { id: true, description: true, unitPrice: true, taxCodeId: true, warehouseId: true, item: { select: { code: true } } } });
-    return lines.map((l) => {
-      const o = original.find((x) => (l.itemCode ? x.item?.code === l.itemCode : x.description === l.description)) ?? (original.length === 1 && !l.itemCode ? original[0] : undefined);
-      if (!o) throw actionError("LINE_NOT_ON_INVOICE", `${l.itemCode ?? l.description ?? "line"} is not on the original invoice`);
-      const unitPrice = l.unitPrice ?? o.unitPrice.toFixed(2);
-      return { originalLineId: o.id, description: o.description, quantity: l.quantity, unitPrice, taxCodeId: o.taxCodeId, ...(o.warehouseId ? { warehouseId: o.warehouseId } : {}), net: D(l.quantity).mul(unitPrice) };
-    });
-  }
   const noteInput = z.object({
     invoice: docRefOf("Original sales invoice"),
-    date: date.optional(),
+    date: calendarDate.optional(),
     notes: z.string().trim().max(1000).optional().describe("Reason shown on the note"),
-    lines: z.array(noteLine).min(1).max(50),
+    lines: z.array(noteLine.extend({ originalLineId: docRef.optional() })).min(1).max(50),
   });
-  async function salesNoteCard(ctx: ToolContext, a: z.infer<typeof noteInput>, titleKey: string): Promise<ChangePreview> {
+  const returnInput = noteInput.extend({
+    returnConfirmed: z.boolean().optional().describe("Only true if the user explicitly confirmed physical return of the goods. Otherwise leave for the user to confirm."),
+  });
+  async function noteDraft(ctx: ToolContext, a: z.infer<typeof returnInput>, credit: boolean) {
     const warnings: string[] = [];
-    const inv = await show(doc(ctx, "salesInvoice", a.invoice), warnings, "ai.warn.documentNotFound");
-    const lines = inv ? await show(salesNoteLines(ctx, inv.id, a.lines), warnings, "ai.warn.linesInvalid") : null;
-    const net = lines?.reduce((sum, l) => sum.add(l.net), D("0"));
-    return card(titleKey, "sales_invoice", [
+    const documentType = credit ? "CREDIT_NOTE" : "DEBIT_NOTE";
+    const companyId = ctx.actor.companyId;
+    const date = a.date ?? today();
+    const inv = await check(prisma.salesInvoice.findFirst({
+      where: { companyId, documentType: "INVOICE", OR: [{ number: a.invoice }, { id: a.invoice }] },
+      select: {
+        id: true, number: true, customerId: true, invoiceDate: true, totalGross: true, egsUnitId: true,
+        voidRecord: { select: { id: true } },
+        creditNotes: { where: { documentType }, select: { totalGross: true } },
+        lines: { select: {
+          id: true, description: true, unitPrice: true, taxCodeId: true, warehouseId: true,
+          item: { select: { code: true } }, quantity: true, netAmount: true, taxAmount: true,
+          returnLines: { select: { quantity: true } }, warehouse: { select: { isActive: true } },
+        } },
+      },
+    }), warnings);
+    if (!inv && !warnings.length) warnings.push("ai.error.DOCUMENT_NOT_FOUND");
+    if (inv?.voidRecord) warnings.push("ai.error.VOIDED_INVOICE");
+    if (inv && credit && date < inv.invoiceDate.toISOString().slice(0, 10)) warnings.push("ai.error.INVALID_RETURN");
+    if (inv) warnings.push(...await issueWarnings(prisma, companyId, {
+      customerId: inv.customerId, documentType, date, egsUnitId: inv.egsUnitId,
+    }));
+
+    let stockReturn = false;
+    let net = D("0");
+    let tax = D("0");
+    const seen = new Set<string>();
+    const lines = [];
+    for (const l of inv ? a.lines : []) {
+      const matches = inv!.lines.filter((x) =>
+        (!l.originalLineId || l.originalLineId === x.id) && (!l.itemCode || l.itemCode === x.item?.code) &&
+        (!l.description || l.itemCode || l.description === x.description));
+      const source = matches[0];
+      if (!source || matches.length !== 1) {
+        warnings.push("ai.error.LINE_NOT_ON_INVOICE");
+        continue;
+      }
+      const quantity = D(l.quantity);
+      if (!quantity.gt(0)) warnings.push("ai.error.INVALID_INPUT");
+      if (credit) {
+        if (source.item) {
+          stockReturn = true;
+          if (!source.warehouse?.isActive) warnings.push("ai.error.WAREHOUSE_NOT_FOUND");
+        }
+        if (seen.has(source.id) || (l.unitPrice && !source.unitPrice.eq(l.unitPrice)))
+          warnings.push("ai.error.INVALID_RETURN");
+        seen.add(source.id);
+        const returned = source.returnLines.reduce((sum, line) => sum.plus(line.quantity), D("0"));
+        if (quantity.plus(returned).gt(source.quantity)) warnings.push("ai.error.OVER_RETURN");
+        net = net.plus(returnShare(source.netAmount, source.quantity, returned, quantity));
+        tax = tax.plus(returnShare(source.taxAmount, source.quantity, returned, quantity));
+      }
+      const unitPrice = credit ? source.unitPrice.toString() : l.unitPrice ?? source.unitPrice.toString();
+      lines.push({
+        description: source.description, quantity: l.quantity, unitPrice, taxCodeId: source.taxCodeId,
+        ...(credit ? { originalLineId: source.id } : {}),
+        ...(credit && source.warehouseId ? { warehouseId: source.warehouseId } : {}),
+      });
+    }
+    if (stockReturn && !a.returnConfirmed) warnings.push("ai.error.RETURN_CONFIRMATION_REQUIRED");
+    if (!credit && lines.length) {
+      const resolved = await check(resolveSalesLines(prisma, companyId, lines), warnings);
+      if (resolved) ({ net, tax } = totalsOf(resolved));
+    }
+    const gross = net.plus(tax);
+    if (inv && lines.length) {
+      const already = inv.creditNotes.reduce((sum, note) => sum.plus(note.totalGross), D("0"));
+      if (gross.isZero() && !warnings.length) warnings.push("ai.error.ZERO_DOCUMENT");
+      if (already.plus(gross).gt(inv.totalGross)) warnings.push(credit ? "ai.error.CREDIT_EXCEEDS_INVOICE" : "ai.error.DEBIT_EXCEEDS_INVOICE");
+    }
+    const preview = card(credit ? "ai.preview.createCreditNote" : "ai.preview.createDebitNote", "sales_invoice", [
       { labelKey: "ai.col.document", value: inv?.number ?? a.invoice },
-      { labelKey: "ai.col.date", value: a.date ?? today() },
-      ...(lines?.map((l) => ({ labelKey: "ai.col.line", value: `${l.description} — ${l.quantity} × ${l.unitPrice}` })) ?? []),
-      ...field("ai.col.netBeforeTax", net?.toFixed(2)),
+      { labelKey: "ai.col.date", value: date },
+      ...(stockReturn ? [{ labelKey: "ai.col.returnConfirmed", value: a.returnConfirmed ? "ai.value.yes" : "ai.value.no" }] : []),
+      ...lines.map((l) => ({ labelKey: "ai.col.line", value: `${l.description} — ${l.quantity} × ${l.unitPrice}` })),
+      ...(lines.length === a.lines.length ? [
+        { labelKey: "ai.col.netBeforeTax", value: net.toFixed(2) },
+        { labelKey: "ai.col.tax", value: tax.toFixed(2) },
+        { labelKey: "ai.col.total", value: gross.toFixed(2) },
+      ] : []),
       ...field("ai.col.notes", a.notes),
     ], warnings);
+    return { warnings, preview, lines, inv, date };
   }
-  const noteBody = (l: Awaited<ReturnType<typeof salesNoteLines>>[number]): Omit<typeof l, "net"> => without(l, "net");
 
   const createCreditNote = action({
     name: "sales_createCreditNote",
-    description: "Post a credit note against a posted sales invoice (returned goods, a discount, or a cancelled invoice). This is how a posted invoice is corrected or cancelled. It posts to the ledger and is reported to ZATCA.",
-    input: noteInput,
+    description: "Post a return against a saved original invoice. Restores stock for inventory lines. Only confirm if the user confirms the goods actually came back. Use original prices and tax. For financial adjustments without a physical return, use the regular credit note screen.",
+    input: returnInput,
     permission: { resource: "credit_note", action: "create" },
     risk: "high",
-    preview: (ctx, a) => salesNoteCard(ctx, a, "ai.preview.createCreditNote"),
+    preview: async (ctx, a) => (await noteDraft(ctx, a, true)).preview,
     execute: async (ctx, a, key) => {
-      const inv = await doc(ctx, "salesInvoice", a.invoice);
-      const dto = await toDto(CreateCreditNoteDto, { creditDate: a.date ?? today(), ...(a.notes ? { notes: a.notes } : {}), lines: (await salesNoteLines(ctx, inv.id, a.lines)).map(noteBody) });
-      const r = (await controller(SalesController).createCreditNote(inv.id, dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
+      const { warnings, inv, date, lines } = await noteDraft(ctx, a, true);
+      requireReady(warnings);
+      if (!inv) throw actionError("DOCUMENT_NOT_FOUND", "Original invoice not found");
+      const dto = await toDto(CreateCreditNoteDto, { creditDate: date, ...(a.notes ? { notes: a.notes } : {}), lines });
+      const r = await controller(SalesController).createCreditNote(inv.id, dto, actorOf(ctx), ctx.correlationId, key);
       return { data: { id: r.id, number: r.number, invoice: inv.number }, link: { label: r.number, path: `/sales/invoices/${r.id}` } };
     },
   });
@@ -510,13 +681,13 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     input: noteInput,
     permission: { resource: "debit_note", action: "create" },
     risk: "high",
-    preview: (ctx, a) => salesNoteCard(ctx, a, "ai.preview.createDebitNote"),
+    preview: async (ctx, a) => (await noteDraft(ctx, a, false)).preview,
     execute: async (ctx, a, key) => {
-      const inv = await doc(ctx, "salesInvoice", a.invoice);
-      // A sales debit note is a new charge: its lines carry no link to the original line or warehouse.
-      const lines = (await salesNoteLines(ctx, inv.id, a.lines)).map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, taxCodeId: l.taxCodeId }));
-      const dto = await toDto(CreateDebitNoteDto, { debitDate: a.date ?? today(), ...(a.notes ? { notes: a.notes } : {}), lines });
-      const r = (await controller(SalesController).createDebitNote(inv.id, dto, actorOf(ctx), ctx.correlationId, key)) as unknown as { id: string; number: string };
+      const { warnings, inv, date, lines } = await noteDraft(ctx, a, false);
+      requireReady(warnings);
+      if (!inv) throw actionError("DOCUMENT_NOT_FOUND", "Original invoice not found");
+      const dto = await toDto(CreateDebitNoteDto, { debitDate: date, ...(a.notes ? { notes: a.notes } : {}), lines });
+      const r = await controller(SalesController).createDebitNote(inv.id, dto, actorOf(ctx), ctx.correlationId, key);
       return { data: { id: r.id, number: r.number, invoice: inv.number }, link: { label: r.number, path: `/sales/invoices/${r.id}` } };
     },
   });
@@ -883,13 +1054,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     nameAr: z.string().trim().max(200).optional(),
     phone: z.string().trim().max(40).optional(),
     email: z.string().trim().email().max(200).optional(),
-    vatNumber: z.string().trim().max(20).optional(),
-    commercialRegistration: z.string().trim().max(50).optional(),
-    streetName: z.string().trim().max(200).optional(),
-    buildingNumber: z.string().trim().max(20).optional(),
-    district: z.string().trim().max(100).optional(),
-    city: z.string().trim().max(100).optional(),
-    postalCode: z.string().trim().max(20).optional(),
+    ...partyIdentity,
     isActive: z.boolean().optional(),
   });
   const updateParty = action({

@@ -168,7 +168,7 @@ export function buildPurchasingTools(s: AiPurchasingServices): ErpTool[] {
       const companyId = ctx.actor.companyId;
       const actor = { id: ctx.actor.userId, companyId };
       // Same approval run twice (retry, double click) → same key → the ledger refuses a second entry.
-      const idempotencyKey = `ai-${createHash("sha256").update(`${ctx.conversationId ?? ""}|${JSON.stringify(a)}`).digest("hex").slice(0, 40)}`;
+      const idempotencyKey = `ai-${createHash("sha256").update(`${ctx.executionKey ?? ctx.conversationId}|${JSON.stringify(a)}`).digest("hex").slice(0, 40)}`;
       let invoice;
       try {
         invoice = await s.invoices.create(await toInput(ctx, a), actor, ctx.correlationId, idempotencyKey);

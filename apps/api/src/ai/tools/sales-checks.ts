@@ -1,0 +1,173 @@
+import type { ToolContext } from "@erp/ai";
+import {
+  assertNotFutureDate, averageUnitCost, billedDeliveryLines, findOpenFiscalPeriod,
+  remainingDeliveryQuantities, resolveEgsUnitId, SalesError, type SalesInvoiceIssueContext,
+} from "@erp/core";
+import { Prisma, type PrismaClient } from "@erp/db";
+import { SalesInvoiceIssueGuard } from "../../compliance/sales-invoice-issue.guard.js";
+
+const guard = new SalesInvoiceIssueGuard();
+const zero = new Prisma.Decimal(0);
+type CheckInput = {
+  customerId: string;
+  date: string;
+  actualDeliveryDate?: string | undefined;
+  egsUnitId?: string | null | undefined;
+  documentType: SalesInvoiceIssueContext["documentType"];
+};
+
+/** Read-only preview checks. A failed lookup must not hide other problems,
+ * leak an internal error or make a draft look safe to approve. */
+export async function issueWarnings(db: PrismaClient, companyId: string, input: CheckInput): Promise<string[]> {
+  const warnings: string[] = [];
+  const capture = (error: unknown): void => {
+    warnings.push(error instanceof SalesError ? `ai.error.${error.code}` : "ai.error.CHECK_UNAVAILABLE");
+  };
+  const date = new Date(input.date);
+  try {
+    await assertNotFutureDate(db, companyId, date);
+  } catch (error) { capture(error); }
+  try {
+    if (!await findOpenFiscalPeriod(db, companyId, date)) warnings.push("ai.error.NO_OPEN_PERIOD");
+  } catch (error) { capture(error); }
+
+  // Notes inherit the original issuing unit, including an explicit null.
+  let unit = input.egsUnitId;
+  if (input.documentType === "INVOICE") {
+    try {
+      unit = await resolveEgsUnitId(db, companyId, input.egsUnitId ?? undefined);
+    } catch (error) {
+      unit = undefined;
+      capture(error);
+    }
+  }
+  try {
+    const problems = await guard.problems(db, {
+      companyId, customerId: input.customerId, documentType: input.documentType,
+      egsUnitId: unit,
+      actualDeliveryDate: input.actualDeliveryDate ? new Date(input.actualDeliveryDate) : undefined,
+    });
+    warnings.push(...problems.map((code) => `ai.error.${code}`));
+  } catch (error) { capture(error); }
+  return warnings;
+}
+
+type StockLine = {
+  itemId?: string | null | undefined;
+  quantity: string;
+  salesOrderLineId?: string | undefined;
+  unitPrice?: string | undefined;
+};
+
+export async function stockReadiness(db: PrismaClient, ctx: ToolContext, warehouseId: string, lines: readonly StockLine[]) {
+  const warnings = new Set<string>();
+  const fields: { labelKey: string; value: string }[] = [];
+  const totals = new Map<string, Prisma.Decimal>();
+  for (const { itemId, quantity } of lines)
+    if (itemId) totals.set(itemId, (totals.get(itemId) ?? zero).plus(quantity));
+  if (totals.size === 0) return { warnings: [], fields };
+  try {
+    const stock = await db.itemWarehouseStock.findMany({
+      where: { companyId: ctx.actor.companyId, warehouseId, itemId: { in: [...totals.keys()] } },
+      select: { itemId: true, quantity: true, value: true, lastUnitCost: true, item: { select: { code: true } } },
+    });
+    const canRead = await ctx.can("stock", "read");
+    for (const [itemId, requested] of totals) {
+      const row = stock.find((r) => r.itemId === itemId);
+      const available = row?.quantity ?? zero;
+      if (requested.gt(available)) {
+        warnings.add("ai.error.INSUFFICIENT_STOCK");
+        if (canRead) fields.push({ labelKey: "ai.col.availableStock", value: `${row ? row.item.code + " · " : ""}${requested.toString()} / ${available.toString()}` });
+      }
+      const cost = row && row.quantity.gt(0) ? averageUnitCost(row) : row?.lastUnitCost;
+      if (cost && lines.some((l) => l.itemId === itemId && !l.salesOrderLineId && l.unitPrice && cost.gt(l.unitPrice)))
+        warnings.add("ai.error.BELOW_COST");
+    }
+  } catch {
+    warnings.add("ai.error.CHECK_UNAVAILABLE");
+  }
+  return { warnings: [...warnings], fields };
+}
+
+export type InvoiceLine = {
+  itemId?: string;
+  description?: string;
+  quantity: string;
+  unitPrice: string;
+  taxCodeId: string;
+  salesOrderLineId?: string;
+};
+
+const sourceLineSelect = {
+  id: true, itemId: true, description: true, unitPrice: true, taxCodeId: true, quantity: true, invoicedQuantity: true,
+  salesOrder: { select: { companyId: true, customerId: true, status: true } },
+} as const;
+
+/** Resolve a saved handover without guessing from the latest order or invoice.
+ * A line is inferred only when exactly one matching source is possible. */
+export async function linkedInvoiceLines(
+  db: PrismaClient,
+  ctx: ToolContext,
+  customerId: string,
+  noteRef: string | undefined,
+  requested: InvoiceLine[] | undefined,
+) {
+  const companyId = ctx.actor.companyId;
+  const ids = [...new Set(requested?.flatMap((l) => l.salesOrderLineId ? [l.salesOrderLineId] : []))];
+  if (!noteRef && !ids.length) {
+    if (!requested?.length) throw new SalesError("EMPTY_DOCUMENT", "Provide lines or a saved delivery note");
+    return { lines: requested, note: null };
+  }
+  if (noteRef && !await ctx.can("sales_delivery_note", "read"))
+    throw new SalesError("ORDER_LINE_NOT_FOUND", "Cannot read the source delivery note");
+  const note = noteRef ? await db.goodsDeliveryNote.findFirst({
+    where: { companyId, OR: [{ id: noteRef }, { number: noteRef }] },
+    select: {
+      id: true, number: true, customerId: true, warehouseId: true,
+      salesInvoices: billedDeliveryLines,
+      lines: {
+        orderBy: { lineNumber: "asc" },
+        select: { quantity: true, salesOrderLineId: true, salesOrderLine: { select: sourceLineSelect } },
+      },
+    },
+  }) : null;
+  if (noteRef && !note) throw new SalesError("ORDER_LINE_NOT_FOUND", "Delivery note not found");
+  if (note && note.customerId !== customerId) throw new SalesError("CUSTOMER_MISMATCH", "Delivery belongs to a different customer");
+  const available = note ? remainingDeliveryQuantities(note) : null;
+  const sources = note
+    ? [...new Map(note.lines.map((l) => [l.salesOrderLineId, l.salesOrderLine])).values()]
+    : await db.salesOrderLine.findMany({ where: { id: { in: ids }, salesOrder: { companyId } }, select: sourceLineSelect });
+  const remaining = new Map<string, Prisma.Decimal>();
+  for (const source of sources) {
+    if (source.salesOrder.companyId !== companyId || source.salesOrder.customerId !== customerId)
+      throw new SalesError("CUSTOMER_MISMATCH", "Order belongs to a different customer");
+    if (["CANCELLED", "INVOICED"].includes(source.salesOrder.status))
+      throw new SalesError("INVALID_STATE", "Order is no longer open for invoicing");
+    const open = source.quantity.minus(source.invoicedQuantity);
+    remaining.set(source.id, Prisma.Decimal.min(open, available?.get(source.id) ?? open));
+  }
+  const lines = requested ?? sources.flatMap((source): InvoiceLine[] => {
+    const left = remaining.get(source.id)!;
+    if (!left.gt(0)) return [];
+    return [{
+      salesOrderLineId: source.id, ...(source.itemId ? { itemId: source.itemId } : {}),
+      description: source.description, unitPrice: source.unitPrice.toString(),
+      taxCodeId: source.taxCodeId, quantity: left.toString(),
+    }];
+  });
+  if (!lines.length) throw new SalesError("OVER_INVOICED", "No remaining quantity on this delivery");
+  const resolved = lines.map((line) => {
+    if (!note && !line.salesOrderLineId) return line;
+    const matches = sources.filter((row) =>
+      (!line.salesOrderLineId || row.id === line.salesOrderLineId) &&
+      row.itemId === (line.itemId ?? null) && (row.itemId || line.description === row.description) &&
+      row.taxCodeId === line.taxCodeId && row.unitPrice.equals(line.unitPrice));
+    const match = matches[0];
+    if (!match || matches.length !== 1) throw new SalesError("ORDER_LINE_MISMATCH", "Choose one matching order line");
+    const left = remaining.get(match.id)!.minus(line.quantity);
+    if (left.lt(0)) throw new SalesError("OVER_INVOICED", "Quantity exceeds the remaining balance");
+    remaining.set(match.id, left);
+    return { ...line, salesOrderLineId: match.id };
+  });
+  return { lines: resolved, note };
+}

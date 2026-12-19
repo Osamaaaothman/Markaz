@@ -59,7 +59,7 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
     description:
       "Stock on hand per item and warehouse: quantity, value and reorder point. Optional text filter on item code/name, " +
       "and belowReorderOnly=true to list only items at or below their reorder point (the low-stock / reorder list). " +
-      "Returns the total stock value of the listed rows.",
+      "Returns the total stock value of the listed rows. For an invoice use warehouseId as warehouseCode. The item's code is NOT a warehouse code.",
     input: z.object({ query: z.string().trim().max(100).optional(), belowReorderOnly: z.boolean().default(false) }),
     permission: { resource: "stock", action: "read" },
     run: async (ctx, input) => {
@@ -77,7 +77,7 @@ export function buildReportTools(s: ReportToolServices): ErpTool[] {
         belowReorder: r.belowReorderPoint ? "yes" : "no",
       }));
       return {
-        data: { rows: data, rowCount: data.length, totalRows: all.length, totalValue: money(totalValue) },
+        data: { rows: data.map((r, i) => ({ ...r, warehouseId: rows[i]!.warehouseId })), rowCount: data.length, totalRows: all.length, totalValue: money(totalValue) },
         display: {
           kind: "table",
           titleKey: input.belowReorderOnly ? "ai.blocks.lowStock" : "ai.blocks.stock",

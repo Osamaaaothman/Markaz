@@ -207,13 +207,13 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
 
   const warehouses = defineReadTool({
     name: "inventory_warehouses",
-    description: "Warehouses with their code and whether they are active.",
+    description: "List warehouses and their actual codes. For dispatch use the active entry's exact code, never guess one. If multiple names match, ask the user which code.",
     input: z.object({}),
     permission: { resource: "warehouse", action: "read" },
     run: async (ctx) => {
-      const list = await db.warehouse.findMany({ where: { companyId: ctx.actor.companyId }, orderBy: { code: "asc" }, select: { code: true, name: true, nameAr: true, isActive: true } });
+      const list = await db.warehouse.findMany({ where: { companyId: ctx.actor.companyId }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, nameAr: true, isActive: true } });
       const rows = list.map((w) => ({ code: w.code, name: nameOf(ctx, w), active: w.isActive ? "yes" : "no" }));
-      return { data: rows, display: table("ai.blocks.warehouses", [col("code"), col("name"), col("active")], rows, "/inventory/warehouses") };
+      return { data: list.map((w, i) => ({ ...rows[i], id: w.id, nameAr: w.nameAr, nameEn: w.name })), display: table("ai.blocks.warehouses", [col("code"), col("name"), col("active")], rows, "/inventory/warehouses") };
     },
   });
 

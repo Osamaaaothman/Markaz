@@ -14,6 +14,7 @@ import { SalesInvoicePdfService } from "../../sales/sales-invoice-pdf.service.js
 import { AI_TOOLS } from "../ai.tokens.js";
 import { AiChatError, AiChatService } from "../ai-chat.service.js";
 import type { RequestAccessToken } from "./access-tokens.js";
+import { normalizeMcpRequest } from "./normalize-mcp-request.js";
 
 const WORKFLOW_INSTRUCTIONS = [
   "When the user requests a whole workflow, continue calling the permitted tools until it is complete or a specific approval, required input, or business error blocks it. Do not offer to do the next step already requested.",
@@ -25,8 +26,8 @@ const WORKFLOW_INSTRUCTIONS = [
 // Context Protocol — Streamable HTTP, stateless (a new server per request).
 //
 // Read tools for everyone. Write tools only for a personal token of scope "review" (every change becomes
-// a card the user approves in the app) or "write" (full access: every change runs at once; the MCP
-// client is the one that asks its user before each call). A login token never gets write tools here. Authentication is the normal API bearer token or a personal access token
+// a card the user approves in the app) or "write" (only low-risk changes may run directly).
+// A login token never gets write tools here. Authentication is the normal API bearer token or a personal access token
 // (Settings → MCP access tokens), and every tool is filtered and re-checked against the caller's own
 // permissions.
 @Controller("v1/ai/mcp")
@@ -59,9 +60,11 @@ export class AiMcpController {
       can: (resource, action) => this.permissions.can(actor.id, action, resource, actor.companyId),
     };
     const reads = await permittedTools(this.tools.filter((t) => t.kind === "read"), ctx);
+    const registeredInputs = new Map<string, z.ZodType>();
     const server = new McpServer({ name: "erp-lite", version: "1.0.0" }, { instructions: WORKFLOW_INSTRUCTIONS });
     for (const tool of reads) {
       if (tool.kind !== "read") continue;
+      registeredInputs.set(tool.name, tool.input);
       server.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, async (args: unknown) => {
         const parsed = tool.input.safeParse(args);
         if (!parsed.success) return { isError: true, content: [{ type: "text" as const, text: "INVALID_ARGUMENTS" }] };
@@ -96,15 +99,18 @@ export class AiMcpController {
         }
       });
       const writes = await permittedTools(this.tools.filter((t) => t.kind === "write"), ctx);
-      const note = scope === "review"
-        ? " Nothing is saved by this call: it becomes a card the user approves in the app's assistant."
-        : " The change is saved at once.";
       for (const tool of writes) {
+        registeredInputs.set(tool.name, tool.input);
+        const note = scope === "review" || (tool.kind === "write" && tool.risk === "high")
+          ? " A review card requires approval in Markaz. Check its status before continuing."
+          : " May execute directly. Check status for pending reviews and warnings.";
         // Hints for the client's own approval prompt: nothing here is read-only, high-risk tools post or pay.
         const annotations = { readOnlyHint: false, destructiveHint: tool.kind === "write" && tool.risk === "high", openWorldHint: false };
         server.registerTool(tool.name, { description: tool.description + note + ' A later call may use "$ref:<id>.id" to point at an earlier result.', inputSchema: tool.input, annotations }, async (args: unknown) => {
           try {
-            const r = await this.chat.externalWrite(actor, { id: token.id, name: token.name, scope }, tool.name, (args ?? {}) as Record<string, unknown>);
+            // An HTTP batch has many independent operations; a shared key would conflate them.
+            const key = Array.isArray(req.body) ? undefined : req.get("Idempotency-Key");
+            const r = await this.chat.externalWrite(actor, { id: token.id, name: token.name, scope }, tool.name, (args ?? {}) as Record<string, unknown>, key);
             return { content: [{ type: "text" as const, text: JSON.stringify(r.status === "EXECUTED"
               ? { status: "EXECUTED", id: r.id, result: wrapUntrusted(r.data), link: r.link?.path ?? null, warnings: r.warnings }
               : { status: "PROPOSED", id: r.id, note: "Waiting for approval in Markaz. After approval, use markaz_action_status with this ID. Continue the original request from the result.", warnings: r.warnings }) }] };
@@ -120,7 +126,7 @@ export class AiMcpController {
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true }); // no sessionIdGenerator = stateless
     res.on("close", () => { void transport.close(); void server.close(); });
     await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
+    await transport.handleRequest(req, res, normalizeMcpRequest(req.body, registeredInputs));
   }
 
   // Stateless server: no session stream to open or close. Both routes accept the MCP token so a client
