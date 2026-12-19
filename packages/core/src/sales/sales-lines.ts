@@ -1,4 +1,5 @@
 import { Prisma } from "@erp/db";
+import { baseQuantity, resolveUnit, type UnitSnapshot } from "../inventory/item-units.js";
 import type { TransactionClient } from "../contracts.js";
 import { expenseLineMath } from "../purchasing/supplier-invoice.util.js";
 
@@ -20,6 +21,8 @@ export class SalesError extends Error {
       | "ORDER_LINE_NOT_FOUND"
       | "ORDER_LINE_MISMATCH"
       | "OVER_INVOICED"
+      | "DELIVERY_OVER_INVOICED"
+      | "DELIVERY_WAREHOUSE_MISMATCH"
       | "OVER_CONVERTED"
       | "CUSTOMER_MISMATCH"
       | "ACCOUNT_NOT_FOUND"
@@ -31,6 +34,7 @@ export class SalesError extends Error {
       | "ZERO_DOCUMENT"
       | "EGS_UNIT_NOT_FOUND"
       | "EGS_UNIT_REQUIRED"
+      | "PACK_CODE_REQUIRED"
       | "BELOW_COST"
       | "FUTURE_DATE"
       | "ALREADY_VOIDED"
@@ -63,13 +67,14 @@ export async function assertSellingPrices(
     const stock = line.itemId ? byItem.get(line.itemId) : undefined;
     const referenceCost = stock?.quantity?.greaterThan(0) && stock.value ? stock.value.div(stock.quantity)
       : historical.find((row) => row.itemId === line.itemId)?.lastUnitCost;
-    if (referenceCost && line.unitPrice.lessThan(referenceCost)) {
+    if (referenceCost && line.unitPrice.lessThan(referenceCost.times(line.unitFactor))) {
       throw new SalesError("BELOW_COST", "Selling price is below the current weighted-average cost", line.lineNumber);
     }
   }
 }
 
 export interface SalesLineInput {
+  readonly unitName?: string | null | undefined;
   readonly itemId?: string | undefined;
   // Required for a service line; an item line defaults to the item's name.
   readonly description?: string | undefined;
@@ -78,7 +83,7 @@ export interface SalesLineInput {
   readonly taxCodeId: string;
 }
 
-export interface ResolvedSalesLine {
+export interface ResolvedSalesLine extends UnitSnapshot {
   readonly itemId: string | null;
   readonly description: string;
   readonly quantity: Prisma.Decimal;
@@ -102,30 +107,6 @@ export function totalsOf(lines: readonly { net: Prisma.Decimal; tax: Prisma.Deci
   return { net, tax, gross: net.plus(tax) };
 }
 
-// A delivery may split an order line into several handovers. A partial invoice
-// consumes only that note's quantity, and a voided invoice releases it again.
-export function remainingDeliveryQuantities(note: {
-  lines: readonly { salesOrderLineId: string; quantity: Prisma.Decimal }[];
-  salesInvoices: readonly { lines: readonly { salesOrderLineId: string | null; quantity: Prisma.Decimal }[] }[];
-}): Map<string, Prisma.Decimal> {
-  const available = new Map<string, Prisma.Decimal>();
-  for (const line of note.lines) {
-    available.set(line.salesOrderLineId, (available.get(line.salesOrderLineId) ?? new Prisma.Decimal(0)).plus(line.quantity));
-  }
-  for (const invoice of note.salesInvoices) {
-    for (const { salesOrderLineId, quantity } of invoice.lines) {
-      const remaining = salesOrderLineId ? available.get(salesOrderLineId) : undefined;
-      if (salesOrderLineId && remaining) available.set(salesOrderLineId, remaining.minus(quantity));
-    }
-  }
-  return available;
-}
-
-export const billedDeliveryLines = {
-  where: { documentType: "INVOICE", voidRecord: { is: null } },
-  select: { lines: { select: { salesOrderLineId: true, quantity: true } } },
-} as const;
-
 export const blankToNull = (v: string | null | undefined): string | null => (v?.trim() ? v.trim() : null);
 export const dateOnly = (d: Date): string => d.toISOString().slice(0, 10);
 
@@ -148,6 +129,7 @@ export async function resolveSalesLines(
   tx: TransactionClient,
   companyId: string,
   lines: readonly SalesLineInput[],
+  sources?: readonly (UnitSnapshot | undefined)[],
 ): Promise<ResolvedSalesLine[]> {
   if (lines.length === 0) throw new SalesError("EMPTY_DOCUMENT", "A document needs at least one line");
 
@@ -158,7 +140,7 @@ export async function resolveSalesLines(
   const taxCodes = await tx.taxCode.findMany({ where: { id: { in: taxIds }, companyId, isActive: true } });
   const taxById = new Map(taxCodes.map((t) => [t.id, t]));
 
-  return lines.map((line, index) => {
+  return Promise.all(lines.map(async (line, index) => {
     const lineNumber = index + 1;
     const item = line.itemId ? itemById.get(line.itemId) : undefined;
     if (line.itemId && !item) throw new SalesError("ITEM_NOT_FOUND", "An item on the document was not found", lineNumber);
@@ -167,10 +149,16 @@ export async function resolveSalesLines(
     const description = blankToNull(line.description) ?? item?.name;
     if (!description) throw new SalesError("DESCRIPTION_REQUIRED", "A line with no item needs a description", lineNumber);
 
+    const source = sources?.[index];
+    if (source && line.unitName && line.unitName !== source.unitName)
+      throw new SalesError("ORDER_LINE_MISMATCH", "The unit must match the source document", lineNumber);
+    const unit = await resolveUnit(tx, companyId, item?.id, line.unitName, source);
     const quantity = new Prisma.Decimal(line.quantity);
+    baseQuantity(quantity,unit);
     const unitPrice = new Prisma.Decimal(line.unitPrice);
     const math = expenseLineMath(quantity, unitPrice, taxCode.rate);
     return {
+      ...unit,
       itemId: item?.id ?? null,
       description,
       quantity,
@@ -181,7 +169,7 @@ export async function resolveSalesLines(
       tax: math.tax,
       lineNumber,
     };
-  });
+  }));
 }
 
 export async function lockCustomer(tx: TransactionClient, companyId: string, customerId: string): Promise<void> {

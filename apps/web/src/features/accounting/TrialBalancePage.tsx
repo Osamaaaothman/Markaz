@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { AccountDrillLink } from "./AccountDrillLink";
 import { useReportRange } from "./use-report-range";
 import { useTranslation } from "react-i18next";
@@ -102,7 +103,7 @@ export function TrialBalancePage(): React.JSX.Element {
         <p className="erp-page__empty">{t("accounting.trialBalance.empty")}</p>
       ) : (
         <>
-          <DataTable key={labelKey} value={[...data.lines]} className="erp-table erp-table--tb" stripedRows showGridlines size="small" headerColumnGroup={headerGroup}>
+          <DataTable {...linkedRecords} key={labelKey} value={[...data.lines]} className="erp-table erp-table--tb" stripedRows showGridlines size="small" headerColumnGroup={headerGroup}>
             <Column
               body={(line: TrialBalanceLine) => (
                 <span className="erp-table__account">

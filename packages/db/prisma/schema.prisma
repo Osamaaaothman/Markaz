@@ -39,6 +39,7 @@ model DocumentDraft {
 // §4 note: "per tenant" here means per company/branch within one customer's own
 // deployment, not a cross-customer SaaS tenant).
 model Company {
+  itemGroups ItemGroup[]
   aiProviderConfig       AiProviderConfig?
   aiConversations        AiConversation[]
   aiAccessTokens         AiAccessToken[]
@@ -767,7 +768,39 @@ model Warehouse {
   @@map("warehouses")
 }
 
+model ItemGroup {
+  id String @id
+  companyId String @map("company_id")
+  parentId String? @map("parent_id")
+  name String
+  company Company @relation(fields: [companyId], references: [id])
+  parent ItemGroup? @relation("Subgroups", fields: [companyId, parentId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  children ItemGroup[] @relation("Subgroups")
+  items Item[]
+  @@unique([companyId, id])
+  @@map("item_groups")
+}
+
+model ItemUnit {
+  id String @id
+  itemId String @map("item_id")
+  name String
+  unitCode String? @map("unit_code")
+  factor Decimal @db.Decimal(19,4)
+  price Decimal? @db.Decimal(19,4)
+  position Int
+  item Item @relation(fields: [itemId], references: [id])
+  barcode ItemBarcode?
+  @@unique([itemId, name])
+  @@unique([itemId, position])
+  @@map("item_units")
+}
+
 model Item {
+  groupId String? @map("group_id")
+  group ItemGroup? @relation(fields: [companyId,groupId], references: [companyId,id], onDelete: Restrict, onUpdate: NoAction, map: "items_group_fk")
+  units ItemUnit[]
+  @@index([companyId,groupId])
   id           String   @id
   companyId    String   @map("company_id")
   ref          String
@@ -923,6 +956,9 @@ model GoodsReceipt {
 }
 
 model GoodsReceiptLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id                  String  @id
   goodsReceiptId      String  @map("goods_receipt_id")
   itemId              String  @map("item_id")
@@ -969,6 +1005,9 @@ model StockIssue {
 }
 
 model StockIssueLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id           String  @id
   stockIssueId String  @map("stock_issue_id")
   itemId       String  @map("item_id")
@@ -1077,6 +1116,9 @@ model PurchaseRequest {
 }
 
 model PurchaseRequestLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id                String  @id
   purchaseRequestId String  @map("purchase_request_id")
   itemId            String  @map("item_id")
@@ -1148,6 +1190,9 @@ model PurchaseOrder {
 // receivedQuantity is the only mutable column here: it moves, under a row lock, in the same
 // transaction as the goods receipt that causes it. The database backstops 0 <= received <= ordered.
 model PurchaseOrderLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id               String   @id
   purchaseOrderId  String   @map("purchase_order_id")
   itemId           String   @map("item_id")
@@ -1209,6 +1254,7 @@ model TaxCode {
   salesInvoiceLines  SalesInvoiceLine[]
   purchaseOrderLines PurchaseOrderLine[]
   cashExpenseLines   CashExpenseLine[]
+  bankFeePayments    Payment[]
 
   @@unique([companyId, code])
   @@map("tax_codes")
@@ -1261,6 +1307,9 @@ model SupplierInvoice {
 }
 
 model SupplierInvoiceLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   // Null for original invoices and legacy financial adjustments.
   originalLineId String?               @map("original_line_id")
   originalLine   SupplierInvoiceLine?  @relation("SupplierInvoiceLineReturns", fields: [originalLineId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1332,6 +1381,9 @@ model GoodsReturn {
 }
 
 model GoodsReturnLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id                  String  @id
   goodsReturnId       String  @map("goods_return_id")
   itemId              String  @map("item_id")
@@ -1394,6 +1446,9 @@ model Quotation {
 }
 
 model QuotationLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id          String  @id
   quotationId String  @map("quotation_id")
   // Null for a service or free-text line.
@@ -1456,6 +1511,9 @@ model SalesOrder {
 // 0 <= invoiced <= ordered and 0 <= delivered <= ordered. Delivery is a paperwork record only
 // (docs/01-OPEN-DECISIONS.md E1 still holds: stock leaves at invoice, not at delivery note).
 model SalesOrderLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id                String  @id
   salesOrderId      String  @map("sales_order_id")
   itemId            String? @map("item_id")
@@ -1505,6 +1563,7 @@ model GoodsDeliveryNote {
   lines      GoodsDeliveryNoteLine[]
   warehouse  Warehouse?              @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   salesInvoices SalesInvoice[]
+  invoiceLines SalesInvoiceLine[]
 
   @@unique([companyId, submissionKey])
   @@unique([companyId, number])
@@ -1513,6 +1572,9 @@ model GoodsDeliveryNote {
 }
 
 model GoodsDeliveryNoteLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   id                  String  @id
   goodsDeliveryNoteId String  @map("goods_delivery_note_id")
   salesOrderLineId    String  @map("sales_order_line_id")
@@ -1607,10 +1669,14 @@ model SalesInvoice {
   @@index([companyId, customerId])
   @@index([companyId, documentType])
   @@index([originalInvoiceId])
+  @@index([goodsDeliveryNoteId])
   @@map("sales_invoices")
 }
 
 model SalesInvoiceLine {
+  unitName String? @map("unit_name")
+  unitCode String? @map("unit_code")
+  unitFactor Decimal @default(1) @map("unit_factor") @db.Decimal(19,4)
   // Null for original invoices and legacy financial adjustments.
   originalLineId String?            @map("original_line_id")
   originalLine   SalesInvoiceLine?  @relation("SalesInvoiceLineReturns", fields: [originalLineId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1619,6 +1685,9 @@ model SalesInvoiceLine {
   id               String  @id
   salesInvoiceId   String  @map("sales_invoice_id")
   salesOrderLineId String? @map("sales_order_line_id")
+  // Null for direct sales and legacy invoices linked only at header level.
+  goodsDeliveryNoteId String? @map("goods_delivery_note_id")
+  goodsDeliveryNote GoodsDeliveryNote? @relation(fields: [goodsDeliveryNoteId], references: [id], onDelete: Restrict)
   // Stock item sold from a warehouse; both null for a service line.
   itemId           String? @map("item_id")
   warehouseId      String? @map("warehouse_id")
@@ -1645,6 +1714,7 @@ model SalesInvoiceLine {
 
   @@index([salesInvoiceId])
   @@index([originalLineId])
+  @@index([goodsDeliveryNoteId, salesOrderLineId], map: "sales_invoice_lines_note_order_line_idx")
   @@map("sales_invoice_lines")
 }
 
@@ -1667,6 +1737,9 @@ model Payment {
   // Bank transfer charge and its VAT, paid out of the same bank account on top of amount.
   bankFee             Decimal   @default(0) @map("bank_fee") @db.Decimal(19, 4)
   bankFeeTax          Decimal   @default(0) @map("bank_fee_tax") @db.Decimal(19, 4)
+  bankFeeTaxCodeId    String?   @map("bank_fee_tax_code_id")
+  bankFeeTaxRate      Decimal?  @map("bank_fee_tax_rate") @db.Decimal(7, 4)
+  bankFeeTaxCode      TaxCode?  @relation(fields: [bankFeeTaxCodeId], references: [id], onDelete: Restrict)
   currency            String
   // The bank or cash account the money moved through.
   cashAccountId       String    @map("cash_account_id")
@@ -3167,6 +3240,8 @@ model ItemSalesProfile {
 }
 
 model ItemBarcode {
+  itemUnitId String? @unique @map("item_unit_id")
+  itemUnit ItemUnit? @relation(fields: [itemUnitId], references: [id], onDelete: Cascade)
   id String @id
   companyId String @map("company_id")
   itemId String @map("item_id")

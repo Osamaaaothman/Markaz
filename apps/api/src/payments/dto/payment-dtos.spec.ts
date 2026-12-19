@@ -24,6 +24,12 @@ describe("payment DTO", () => {
     expect(await fieldsWithErrors(CreatePaymentDto, { ...base, allocations: [] })).toEqual([]);
   });
 
+  it("accepts the tax code and confirmation, refusing a numeric fee, blank code or string boolean", async () => {
+    expect(await fieldsWithErrors(CreatePaymentDto, { ...base, bankFee: "10.00", bankFeeTaxCodeId: "vat", bankFeeTaxDeductible: true })).toEqual([]);
+    expect(await fieldsWithErrors(CreatePaymentDto, { ...base, bankFee: 10, bankFeeTaxCodeId: "", bankFeeTaxDeductible: "false" }))
+      .toEqual(["bankFee", "bankFeeTaxCodeId", "bankFeeTaxDeductible"]);
+  });
+
   it("rejects a zero or text amount, an unknown method and a bad allocation", async () => {
     expect(await fieldsWithErrors(CreatePaymentDto, { ...base, amount: "0" })).toEqual(["amount"]);
     expect(await fieldsWithErrors(CreatePaymentDto, { ...base, amount: "lots" })).toEqual(["amount"]);

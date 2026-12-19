@@ -18,7 +18,7 @@ export function AccountDrillLink({
   if (!accountId || accountId === "current-year-earnings" || !can("journal_entry:read")) return <>{children}</>;
   const params = new URLSearchParams({ account: accountId, ...(from ? { from } : {}), ...(to ? { to } : {}) });
   return (
-    <Link className="mk-drill" state={{ fromReport: true }} to={`/accounting/account-statement?${params.toString()}`}>
+    <Link data-record-link className="mk-drill" state={{ fromReport: true }} to={`/accounting/account-statement?${params.toString()}`}>
       {children}
     </Link>
   );

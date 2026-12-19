@@ -49,3 +49,11 @@ test("quotations aggregate stock across warehouses, including negative balances 
   ]);
   assert.equal(stockAvailability(lines, undefined, "company")[0].onHand, null);
 });
+
+test("cartons, boxes and pieces consume the same warehouse balance", () => {
+  const item = {itemId:"wire",warehouseId:"store"};
+  const lines = [{ ...item,quantity:"3",unitFactor:"100" },{...item,quantity:"5"}];
+  const balances = [{ ...item,quantity:"2000"}];
+  assert.equal(stockAvailability(lines,balances)[0].remaining,"1695.0000");
+  assert.equal(stockAvailability([...lines,{...item,quantity:"2",unitFactor:"1000"}],balances)[0].exceeded,true);
+});

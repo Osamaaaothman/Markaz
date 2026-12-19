@@ -66,6 +66,7 @@ const INVOICE_SELECT = {
       taxCodeId: true,
       itemId: true,
       taxCode: { select: { treatment: true, rate: true, exemptionReasonCode: true, exemptionReason: true } },
+      unitCode:true, unitName:true,
       item: { select: { unitCode: true } },
     },
   },
@@ -281,7 +282,7 @@ function toLine(line: InvoiceForZatca["lines"][number]): ZatcaInvoiceLineInput {
   return {
     id: String(line.lineNumber),
     quantity: line.quantity.toString(),
-    unitCode: line.item?.unitCode ?? "PCE",
+    unitCode: (line.unitName ? line.unitCode : line.item?.unitCode) ?? "PCE",
     lineExtensionAmount: line.netAmount.toFixed(2),
     taxAmount: line.taxAmount.toFixed(2),
     itemName: line.description,

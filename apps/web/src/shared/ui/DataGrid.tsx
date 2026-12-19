@@ -14,6 +14,7 @@ import { Checkbox } from "primereact/checkbox";
 import { FilterMatchMode } from "primereact/api";
 import {
   DataTable,
+  type DataTableExpandedRows,
   type DataTableFilterMeta,
   type DataTableRowClickEvent,
   type DataTableSelectionMultipleChangeEvent,
@@ -22,6 +23,8 @@ import {
 import { InputText } from "primereact/inputtext";
 import { OverlayPanel } from "primereact/overlaypanel";
 import { EmptyState, type EmptyStateAction } from "./EmptyState";
+import { recordRows } from "./record-row";
+import "./record-row.css";
 
 // A list the server hands out in cursor pages. The grid itself keeps fetching the next page until the list is
 // complete, so its page numbers always cover ALL the data (100 rows at 25 per page = 4 pages) and there is no
@@ -43,7 +46,8 @@ export interface DataGridProps {
   readonly showGridlines?: boolean;
   readonly size?: "small" | "normal" | "large";
   readonly selectionMode?: "single";
-  readonly onRowClick?: (event: DataTableRowClickEvent) => void;
+  readonly onRowClick?: ((event: DataTableRowClickEvent) => void) | undefined;
+  readonly rowExpansionTemplate?: (row: object) => React.ReactNode;
   readonly rowSelection?: {
     readonly ids: readonly string[];
     readonly onChange: (ids: string[]) => void;
@@ -177,6 +181,8 @@ export function DataGrid({
   toolbar,
   rowSelection,
   selectionMode,
+  onRowClick,
+  rowExpansionTemplate,
   searchable = true,
   pageSize = 25,
   className = "",
@@ -200,6 +206,7 @@ export function DataGrid({
   const [query, setQuery] = useState("");
   const [first, setFirst] = useState(0);
   const [rows, setRows] = useState(pageSize);
+  const [expanded, setExpanded] = useState<DataTableExpandedRows>({});
   const panel = useRef<OverlayPanel>(null);
   const root = useRef<HTMLDivElement>(null);
   // A table wider than its card used to be clipped, hiding its last column (usually the amounts). When the table
@@ -346,6 +353,13 @@ export function DataGrid({
       <DataTable
         key={`${[...hidden].sort().join("|")}:${i18n.language}`}
         {...rest}
+        {...recordRows(onRowClick)}
+        {...(rowExpansionTemplate ? {
+          dataKey: "id",
+          expandedRows: expanded,
+          onRowToggle: (event) => setExpanded(event.data as DataTableExpandedRows),
+          rowExpansionTemplate,
+        } : {})}
         {...(rowSelection
           ? {
               selectionMode: "checkbox" as const,
@@ -362,7 +376,7 @@ export function DataGrid({
               selectionPageOnly: true,
               selectionAriaLabel: rowSelection.labelField,
             }
-          : { selectionMode })}
+          : { selectionMode: onRowClick ? undefined : selectionMode })}
         value={filtered as unknown as DataTableValueArray}
         className={className.includes("erp-table") ? className : `erp-table ${className}`.trim()}
         filters={hasFilters ? filters : undefined}

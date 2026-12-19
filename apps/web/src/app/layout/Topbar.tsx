@@ -1,12 +1,13 @@
-import { useRef } from "react";
+import { Dialog } from "primereact/dialog";
+import { InputText } from "primereact/inputtext";
+import { ShellIcon } from "./ShellIcon";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Avatar } from "primereact/avatar";
 import { OverlayPanel } from "primereact/overlaypanel";
 import { Tag } from "primereact/tag";
 import { useThemeStore } from "../../shared/theme/theme-store";
-import { DirectionPicker } from "../../shared/theme/DirectionPicker";
-import { AssistantButton } from "../../features/ai/AssistantPanel";
 import { McpBell } from "../../features/ai/McpBell";
 import { useAuthStore } from "../../shared/auth/auth-store";
 import { useCurrentUser } from "../../shared/auth/use-current-user";
@@ -38,6 +39,8 @@ export function Topbar(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [filter, setFilter] = useState("");
   const profileRef = useRef<OverlayPanel>(null);
   const installed = usePwaInstallStore((state) => state.installed) || isStandalone();
   const mode = useThemeStore((state) => state.mode);
@@ -72,8 +75,18 @@ export function Topbar(): React.JSX.Element {
   };
   const email = currentUser?.email ?? "";
   const displayName = email.split("@")[0] ?? email;
-  const permissionGroups = groupPermissionsByResource(currentUser?.permissions ?? []);
   const listFormat = new Intl.ListFormat(i18n.language, { style: "narrow", type: "conjunction" });
+
+  const query = filter.trim().toLocaleLowerCase(i18n.language);
+  const permissions = permissionsOpen
+    ? groupPermissionsByResource(currentUser?.permissions ?? [])
+        .map(({ resource, actions }) => ({
+          resource,
+          label: t(`settings.usersRoles.resources.${resource}`, resource),
+          actions: listFormat.format(actions.map((a) => t(`settings.usersRoles.actions.${a}`, a))),
+        }))
+        .filter(({ label, actions }) => [label, actions].some((v) => v.toLocaleLowerCase(i18n.language).includes(query)))
+    : [];
 
   return (
     <header className="erp-topbar">
@@ -83,7 +96,7 @@ export function Topbar(): React.JSX.Element {
         onClick={openMobileSidebar}
         aria-label={t("shell.openMenu")}
       >
-        <i className="pi pi-bars" />
+        <ShellIcon name="menu" />
       </button>
 
       <Logo variant="full" size={36} name={t("app.name")} className="erp-topbar__brand" />
@@ -96,7 +109,7 @@ export function Topbar(): React.JSX.Element {
           aria-label={t("shell.back")}
           title={t("shell.back")}
         >
-          <i className={`pi ${isArabic ? "pi-arrow-right" : "pi-arrow-left"}`} aria-hidden="true" />
+          <ShellIcon name="back" />
         </button>
       ) : null}
 
@@ -104,29 +117,34 @@ export function Topbar(): React.JSX.Element {
         {nav?.groupKey ? (
           <>
             <span className="erp-breadcrumb__group">{t(nav.groupKey)}</span>
-            <i className="pi pi-chevron-right erp-breadcrumb__sep" aria-hidden="true" />
+            <span className="erp-breadcrumb__sep" aria-hidden="true">/</span>
           </>
         ) : null}
         <span className="erp-breadcrumb__page">{nav ? t(nav.labelKey) : t("app.name")}</span>
       </nav>
-
-      <div className="erp-topbar__spacer" />
-
-      <DirectionPicker />
-
-      <AssistantButton />
-
-      <McpBell />
 
       <button
         type="button"
         className="erp-topbar__search"
         onClick={openPalette}
         aria-label={t("shell.search")}
+        aria-keyshortcuts="Control+k Meta+k"
       >
-        <i className="pi pi-search" aria-hidden="true" />
-        <span>{t("shell.search")}</span>
-        <kbd>Ctrl K</kbd>
+        <ShellIcon name="search" />
+        <span>{t("shell.searchLabel")}</span>
+        <kbd dir="ltr">Ctrl K</kbd>
+      </button>
+
+      <McpBell />
+
+      <button
+        type="button"
+        className="erp-topbar__icon-button erp-topbar__theme"
+        onClick={toggleTheme}
+        aria-label={mode === "dark" ? t("theme.switchToLight") : t("theme.switchToDark")}
+        title={mode === "dark" ? t("theme.switchToLight") : t("theme.switchToDark")}
+      >
+        <ShellIcon name={mode === "dark" ? "sun" : "moon"} />
       </button>
 
       <button
@@ -137,16 +155,6 @@ export function Topbar(): React.JSX.Element {
         title={t("language.switch")}
       >
         {isArabic ? "EN" : "عربي"}
-      </button>
-
-      <button
-        type="button"
-        className="erp-topbar__icon-button erp-topbar__theme"
-        onClick={toggleTheme}
-        aria-label={mode === "dark" ? t("theme.switchToLight") : t("theme.switchToDark")}
-        title={mode === "dark" ? t("theme.switchToLight") : t("theme.switchToDark")}
-      >
-        <i className={mode === "dark" ? "pi pi-sun" : "pi pi-moon"} key={mode} />
       </button>
 
       <button
@@ -193,21 +201,20 @@ export function Topbar(): React.JSX.Element {
           )}
         </div>
 
-        <h3 className="erp-profile__title">{t("shell.profileCanDo")}</h3>
-        <ul className="erp-profile__perms">
-          {permissionGroups.map((group) => (
-            <li key={group.resource}>
-              <span>{t(`settings.usersRoles.resources.${group.resource}`, group.resource)}</span>
-              <small>
-                {listFormat.format(
-                  group.actions.map((a) => t(`settings.usersRoles.actions.${a}`, a)),
-                )}
-              </small>
-            </li>
-          ))}
-        </ul>
-
         <div className="erp-profile__actions">
+          <button
+            type="button"
+            className="erp-profile__action"
+            aria-haspopup="dialog"
+            onClick={() => {
+              profileRef.current?.hide();
+              setFilter("");
+              setPermissionsOpen(true);
+            }}
+          >
+            <ShellIcon name="shield" />
+            {t("shell.profileCanDo")}
+          </button>
           <button
             type="button"
             className="erp-profile__action"
@@ -217,15 +224,15 @@ export function Topbar(): React.JSX.Element {
               usePwaInstallStore.getState().openInstall();
             }}
           >
-            <i className={`pi ${installed ? "pi-check-circle" : "pi-download"}`} aria-hidden="true" />
+            <ShellIcon name={installed ? "check" : "download"} />
             {t(installed ? "pwa.install.installed" : "pwa.install.action")}
           </button>
           <button
             type="button"
             className="erp-profile__action"
-            onClick={() => void navigate("/settings/interface")}
+            onClick={() => { profileRef.current?.hide(); void navigate("/settings/interface"); }}
           >
-            <i className="pi pi-sliders-h" aria-hidden="true" />
+            <ShellIcon name="sliders" />
             {t("nav.interface")}
           </button>
           <button
@@ -233,11 +240,39 @@ export function Topbar(): React.JSX.Element {
             className="erp-profile__action erp-profile__action--danger"
             onClick={logout}
           >
-            <i className="pi pi-sign-out" aria-hidden="true" />
+            <ShellIcon name="logout" />
             {t("actions.logout")}
           </button>
         </div>
       </OverlayPanel>
+      <Dialog
+        visible={permissionsOpen}
+        header={t("shell.profileCanDo")}
+        className="erp-profile-permissions"
+        onHide={() => setPermissionsOpen(false)}
+        modal
+        dismissableMask
+        draggable={false}
+        resizable={false}
+      >
+        <InputText
+          autoFocus
+          type="search"
+          placeholder={t("shell.searchPermissions")}
+          aria-label={t("shell.searchPermissions")}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+        {permissions.length === 0 ? <p role="status">{t("shell.noResults")}</p> : null}
+        <ul className="erp-profile__perms">
+          {permissions.map(({ resource, label, actions }) => (
+            <li key={resource}>
+              <span>{label}</span>
+              <small>{actions}</small>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
     </header>
   );
 }

@@ -42,6 +42,7 @@ import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decor
 import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { IdempotencyKey, OptionalIdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
+import { ItemGroupDto } from "./dto/item-unit.dto.js";
 import { CreateItemDto } from "./dto/create-item.dto.js";
 import { CreateGoodsReceiptDto } from "./dto/create-goods-receipt.dto.js";
 import { CreateStockIssueDto } from "./dto/create-stock-issue.dto.js";
@@ -49,7 +50,7 @@ import { CreateWarehouseDto } from "./dto/create-warehouse.dto.js";
 import { ItemsQueryDto } from "./dto/items-query.dto.js";
 import { RecordStockCountDto } from "./dto/record-stock-count.dto.js";
 import { SetAccountMappingDto } from "./dto/set-account-mapping.dto.js";
-import { InventoryDocumentsQueryDto } from "./dto/inventory-documents-query.dto.js";
+import { InventoryDocumentsQueryDto, InventoryDocumentsExportQueryDto } from "./dto/inventory-documents-query.dto.js";
 import { StockCountsQueryDto } from "./dto/stock-counts-query.dto.js";
 import { StockLevelsExportQueryDto } from "./dto/stock-levels-export-query.dto.js";
 import { StockLevelsQueryDto } from "./dto/stock-levels-query.dto.js";
@@ -139,6 +140,24 @@ export class InventoryController {
 
   // ── Items ───────────────────────────────────────────────────────────────────
 
+  @Get("item-groups")
+  @RequirePermission("item","read")
+  itemGroups(@CurrentUser() actor:CurrentUserPayload) {
+    return this.items.groups(actor.companyId);
+  }
+
+  @Post("item-groups")
+  @RequirePermission("item","create")
+  addItemGroup(@Body() dto:ItemGroupDto, @CurrentUser() actor:CurrentUserPayload, @CorrelationId() correlationId:string) {
+    return this.mapItemErrors(this.items.saveGroup(null,dto,actor,correlationId));
+  }
+
+  @Patch("item-groups/:id")
+  @RequirePermission("item","update")
+  editItemGroup(@Param("id") id:string, @Body() dto:ItemGroupDto, @CurrentUser() actor:CurrentUserPayload, @CorrelationId() correlationId:string) {
+    return this.mapItemErrors(this.items.saveGroup(id,dto,actor,correlationId));
+  }
+
   @Get("items")
   @RequirePermission("item", "read")
   listItems(@CurrentUser() actor: CurrentUserPayload, @Query() query: ItemsQueryDto): Promise<ItemListPage> {
@@ -172,6 +191,11 @@ export class InventoryController {
           throw new ConflictException(error.message);
         case "ITEM_NOT_FOUND":
           throw new NotFoundException(error.message);
+        case "ITEM_GROUP":
+        case "ITEM_UNIT":
+        case "BASE_IN_USE":
+        case "BARCODE_IN_USE":
+          throw new BadRequestException({message:error.message, code:error.code});
         case "STOCK_ON_HAND":
           throw new ConflictException({ message: error.message, code: error.code });
       }
@@ -266,6 +290,19 @@ export class InventoryController {
     return this.goodsReceipts.list(actor.companyId, query);
   }
 
+  @Get("goods-receipts/export")
+  @RequirePermission("goods_receipt", "read")
+  async exportGoodsReceipts(
+    @CurrentUser() actor: CurrentUserPayload,
+    @Query() query: InventoryDocumentsExportQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    const file = await this.exports.exportDocuments(actor.companyId, "goods-receipts", query);
+    res.header("Content-Type", file.contentType);
+    res.header("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.send(file.content);
+  }
+
   @Get("goods-receipts/:id")
   @RequirePermission("goods_receipt", "read")
   async getGoodsReceipt(@Param("id") id: string, @CurrentUser() actor: CurrentUserPayload): Promise<GoodsReceiptDetail> {
@@ -321,6 +358,19 @@ export class InventoryController {
   @RequirePermission("stock_issue", "read")
   listStockIssues(@CurrentUser() actor: CurrentUserPayload, @Query() query: InventoryDocumentsQueryDto): Promise<StockIssueListPage> {
     return this.stockIssues.list(actor.companyId, query);
+  }
+
+  @Get("stock-issues/export")
+  @RequirePermission("stock_issue", "read")
+  async exportStockIssues(
+    @CurrentUser() actor: CurrentUserPayload,
+    @Query() query: InventoryDocumentsExportQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    const file = await this.exports.exportDocuments(actor.companyId, "stock-issues", query);
+    res.header("Content-Type", file.contentType);
+    res.header("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.send(file.content);
   }
 
   @Get("stock-issues/:id")
@@ -528,6 +578,8 @@ function toMovementQuery(query: StockMovementsQueryDto) {
     ...(query.limit !== undefined ? { limit: query.limit } : {}),
     ...(query.itemId !== undefined ? { itemId: query.itemId } : {}),
     ...(query.warehouseId !== undefined ? { warehouseId: query.warehouseId } : {}),
+    ...(query.customerId ? { customerId: query.customerId } : {}),
+    ...(query.supplierId ? { supplierId: query.supplierId } : {}),
     ...(query.movementType !== undefined ? { movementType: query.movementType } : {}),
     ...(query.from !== undefined ? { from: new Date(query.from) } : {}),
     ...(query.to !== undefined ? { to: new Date(query.to) } : {}),

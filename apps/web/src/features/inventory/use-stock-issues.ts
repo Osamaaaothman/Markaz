@@ -5,6 +5,7 @@ import { usePermissions } from "../../shared/auth/use-permissions";
 
 export interface StockIssueLineInput {
   readonly itemId: string;
+  readonly unitName?: string | undefined;
   readonly quantity: string;
 }
 
@@ -48,6 +49,7 @@ export interface StockIssueSummary {
   readonly warehouseName: string;
   readonly warehouseNameAr: string | null;
   readonly costCenterRef: string;
+  readonly lines: readonly StockIssueLineDetail[];
   readonly lineCount: number;
   readonly totalValue: string;
 }
@@ -68,7 +70,6 @@ export interface StockIssueDetail extends StockIssueSummary {
   readonly stockCostStatus?: "FINAL" | "PROVISIONAL" | "PENDING";
   readonly currency: string;
   readonly journalEntryId: string | null;
-  readonly lines: readonly StockIssueLineDetail[];
 }
 
 interface Page<T> {
@@ -76,12 +77,12 @@ interface Page<T> {
   readonly pageInfo: { readonly hasMore: boolean; readonly nextCursor: string | null };
 }
 
-export function useStockIssues() {
+export function useStockIssues(filters: Record<string, string> = {}) {
   const { can } = usePermissions();
   return useInfiniteQuery({
-    queryKey: ["stockIssues", "list"],
+    queryKey: ["stockIssues", "list", filters],
     queryFn: async ({ pageParam }) =>
-      (await apiClient.get<Page<StockIssueSummary>>("/v1/stock-issues", { params: { limit: "50", ...(pageParam ? { cursor: pageParam } : {}) } })).data,
+      (await apiClient.get<Page<StockIssueSummary>>("/v1/stock-issues", { params: { ...filters, limit: "50", ...(pageParam ? { cursor: pageParam } : {}) } })).data,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.pageInfo.nextCursor ?? undefined,
     staleTime: 10_000,

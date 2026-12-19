@@ -9,7 +9,8 @@ import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
-import { Money, tafqeetAmount } from "@erp/shared";
+import { Money, splitTax, tafqeetAmount } from "@erp/shared";
+import { Checkbox } from "primereact/checkbox";
 import { useCurrentUser } from "../../shared/auth/use-current-user";
 import { formatCalendarDate, toDateOnlyIsoString } from "../../shared/lib/format-date";
 import { localizedName } from "../../shared/lib/localized-name";
@@ -17,6 +18,7 @@ import { formatMoney } from "../../shared/lib/money";
 import { CreatedDialog, type CreatedInfo } from "../../shared/ui/CreatedDialog";
 import { PartyPicker } from "../accounting/PartyPicker";
 import { useChartOfAccounts } from "../accounting/use-chart-of-accounts";
+import { useTaxCodes } from "../purchasing/use-invoicing";
 import {
   PAYMENT_METHODS,
   useCreatePayment,
@@ -30,7 +32,7 @@ import {
 import { normalizePaymentAmount } from "./payment-amount";
 
 const DECIMAL = /^\d{1,15}(\.\d{1,4})?$/;
-const KNOWN_ERRORS = new Set(["OVER_ALLOCATED", "ALLOCATION_EXCEEDS_PAYMENT", "CASH_ACCOUNT_INVALID", "NO_OPEN_PERIOD", "INVOICE_NOT_FOUND", "DUPLICATE_ALLOCATION", "PARTY_KIND_INVALID", "COUNTER_ACCOUNT_INVALID", "ALLOCATION_NOT_ALLOWED", "BANK_FEE_INVALID", "ACCOUNT_NOT_MAPPED"]);
+const KNOWN_ERRORS = new Set(["OVER_ALLOCATED", "ALLOCATION_EXCEEDS_PAYMENT", "CASH_ACCOUNT_INVALID", "NO_OPEN_PERIOD", "INVOICE_NOT_FOUND", "DUPLICATE_ALLOCATION", "PARTY_KIND_INVALID", "COUNTER_ACCOUNT_INVALID", "ALLOCATION_NOT_ALLOWED", "BANK_FEE_INVALID", "BANK_FEE_TAX_INVALID", "PAYMENT_KEY_CONFLICT", "ACCOUNT_NOT_MAPPED"]);
 const trim = (v: string): string => (v.includes(".") ? v.replace(/\.?0+$/, "") : v);
 
 // Choose a party role or a ledger account for either direction. Customer receipts and supplier
@@ -54,9 +56,30 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
   const [reference, setReference] = useState("");
   const [allocations, setAllocations] = useState<Record<string, string>>({});
   const [bankFee, setBankFee] = useState("");
-  const [bankFeeTax, setBankFeeTax] = useState("");
+  const [feeTaxChoice, setFeeTaxChoice] = useState("");
+  const [feeDeductible, setFeeDeductible] = useState(false);
+  const { data: taxCodes = [], isFetching: loadingTax } = useTaxCodes(false);
+  const standards = taxCodes.filter((code) => code.treatment === "STANDARD");
+  const selectedTax = feeTaxChoice || (standards.length === 1 ? standards[0]!.id : "");
+  const feeCode = taxCodes.find((code) => code.id === selectedTax);
 
-  const draft = useDocumentDraft(direction === "RECEIPT" ? "customer_receipt" : "supplier_payment", { partyId, counterpartyKind, counterAccountId, date, amount, cashAccountId, method, reference, allocations, bankFee, bankFeeTax }, (saved) => { setBankFee(saved.bankFee ?? ""); setBankFeeTax(saved.bankFeeTax ?? ""); setPartyId(saved.partyId); setCounterpartyKind(saved.counterpartyKind ?? (direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER")); setCounterAccountId(saved.counterAccountId ?? ""); setDate(saved.date); setAmount(saved.amount); setCashAccountId(saved.cashAccountId); setMethod(saved.method); setReference(saved.reference); setAllocations(saved.allocations); }, Boolean(partyId || counterAccountId || amount || reference || cashAccountId));
+  const draft = useDocumentDraft(direction === "RECEIPT" ? "customer_receipt" : "supplier_payment",
+    { partyId, counterpartyKind, counterAccountId, date, amount, cashAccountId, method, reference, allocations, bankFee, feeTaxChoice },
+    (saved) => {
+      setBankFee(saved.bankFee ?? "");
+      setFeeTaxChoice(saved.feeTaxChoice ?? "");
+      // A restored draft never certifies recoverability or posts a legacy manual VAT amount.
+      setFeeDeductible(false);
+      setPartyId(saved.partyId);
+      setCounterpartyKind(saved.counterpartyKind ?? (direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER"));
+      setCounterAccountId(saved.counterAccountId ?? "");
+      setDate(saved.date);
+      setAmount(saved.amount);
+      setCashAccountId(saved.cashAccountId);
+      setMethod(saved.method);
+      setReference(saved.reference);
+      setAllocations(saved.allocations);
+    }, Boolean(partyId || counterAccountId || amount || reference || cashAccountId || bankFee));
   const create = useCreatePayment(direction, draft.id);
 
   const canAllocate = (counterpartyKind === "CUSTOMER" && direction === "RECEIPT") || (counterpartyKind === "SUPPLIER" && direction === "PAYMENT");
@@ -78,8 +101,12 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
   const remaining = amountValid ? Money.of(paymentAmount, currency).subtract(allocated) : null;
   const takesBankFee = direction === "PAYMENT" && method === "BANK_TRANSFER";
   const money = (v: string): Money => Money.of(DECIMAL.test(v) ? v : "0", currency);
-  const feeValid = !takesBankFee || ([bankFee, bankFeeTax].every((v) => v === "" || DECIMAL.test(v)) && money(bankFeeTax).compareTo(money(bankFee)) <= 0);
   const hasFee = takesBankFee && money(bankFee).isPositive();
+  const bankFeeTax = hasFee && feeCode ? splitTax(bankFee, feeCode.rate, "EXCLUSIVE", currency).tax : "0";
+  const needsConfirmation = hasFee && !!feeCode && /[1-9]/.test(feeCode.rate);
+  const feeAmountOk = bankFee === "" || (DECIMAL.test(bankFee) && money(bankFeeTax).compareTo(money(bankFee)) <= 0);
+  const feeReady = feeAmountOk && (!hasFee || !!feeCode || selectedTax === "NONE");
+  const feeValid = !takesBankFee || (feeReady && (!needsConfirmation || feeDeductible));
   const totalFromBank = money(paymentAmount).add(money(bankFee)).add(money(bankFeeTax)).toDecimalString(4);
   const needsCounterAccount = counterpartyKind === "ACCOUNT" || counterpartyKind === "EMPLOYEE";
   const valid = feeValid && (counterpartyKind === "ACCOUNT" || partyId !== "") && (!needsCounterAccount || counterAccounts.some((a) => a.id === counterAccountId)) && bankAccounts.some((a) => a.id === cashAccountId) && amountValid && (!canAllocate || (!invoicesLoading && !invoicesError)) && (open ?? []).every(allocationOk) && remaining !== null && !remaining.isNegative();
@@ -115,7 +142,8 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
         amount: paymentAmount,
         cashAccountId,
         method,
-        ...(hasFee ? { bankFee, ...(money(bankFeeTax).isPositive() ? { bankFeeTax } : {}) } : {}),
+        ...(hasFee ? { bankFee } : {}),
+        ...(hasFee && feeCode ? { bankFeeTaxCodeId: feeCode.id, bankFeeTaxDeductible: feeDeductible } : {}),
         ...(reference.trim() ? { reference: reference.trim() } : {}),
         allocations: Object.entries(canAllocate ? allocations : {})
           .filter(([id, v]) => open?.some((invoice) => invoice.id === id) && DECIMAL.test(v) && /[1-9]/.test(v))
@@ -133,6 +161,11 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
               rows: [
                 { label: t("payments.date"), value: toDateOnlyIsoString(date), ltr: true },
                 { label: t("created.amount"), value: formatMoney(paymentAmount, currency), ltr: true },
+                ...(hasFee ? [
+                  { label: t("payments.bankFee"), value: formatMoney(bankFee, currency), ltr: true },
+                  { label: t("payments.bankFeeTax"), value: formatMoney(bankFeeTax, currency), ltr: true },
+                  { label: t("payments.totalFromBank"), value: formatMoney(totalFromBank, currency), ltr: true },
+                ] : []),
                 { label: t("created.inWords"), value: tafqeetAmount(paymentAmount, currency, i18n.language) },
                 { label: t("created.method"), value: t(`payments.methods.${method}`) },
                 { label: t("payments.bankAccount"), value: account ? `${account.code} — ${localizedName(account, i18n.language)}` : "" },
@@ -190,7 +223,7 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
             {counterpartyKind === "EMPLOYEE" ? <small className="erp-field__hint">{t("payments.employeeAccountHint")}</small> : null}
           </div> : null}
         </div>
-        <div className="erp-form__row">
+        <div className="erp-form__row" style={{ alignItems: "start" }}>
           <div className="erp-field">
             <label htmlFor="payDate">{t("payments.date")}</label>
             <Calendar inputId="payDate" value={date} onChange={(e) => e.value && setDate(e.value)} dateFormat="yy-mm-dd" />
@@ -204,14 +237,14 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
         <div className="erp-form__row">
           <div className="erp-field">
             <label htmlFor="payMethod">{t("payments.method")}</label>
-            <Dropdown inputId="payMethod" value={method} onChange={(e) => edit(() => { setMethod(e.value as PaymentMethod); setCashAccountId(""); })} options={PAYMENT_METHODS.map((m) => ({ label: t(`payments.methods.${m}`), value: m }))} />
+            <Dropdown inputId="payMethod" value={method} onChange={(e) => edit(() => { setMethod(e.value as PaymentMethod); setCashAccountId(""); setFeeDeductible(false); })} options={PAYMENT_METHODS.map((m) => ({ label: t(`payments.methods.${m}`), value: m }))} />
           </div>
           <div className="erp-field">
             <label htmlFor="payBank">{t(method === "CASH" ? "payments.cashAccount" : "payments.bankOnly")}</label>
             <Dropdown
               inputId="payBank"
               value={cashAccountId || null}
-              onChange={(e) => edit(() => setCashAccountId((e.value as string | null) ?? ""))}
+              onChange={(e) => edit(() => { setCashAccountId((e.value as string | null) ?? ""); setFeeDeductible(false); })}
               options={bankAccounts.map((a) => ({ label: `${a.code} — ${localizedName(a, i18n.language)}`, value: a.id }))}
               filter
               placeholder={t(method === "CASH" ? "payments.pickCash" : "payments.pickBank")}
@@ -227,18 +260,43 @@ function PaymentForm({ direction }: { direction: PaymentDirection }): React.JSX.
         </div>
 
         {takesBankFee ? (
-          <div className="erp-form__row">
-            <div className="erp-field">
-              <label htmlFor="payBankFee">{t("payments.bankFee")}</label>
-              <InputText id="payBankFee" dir="ltr" inputMode="decimal" placeholder="0.00" value={bankFee} onChange={(e) => edit(() => setBankFee(normalizePaymentAmount(e.target.value)))} />
+          <>
+            <div className="erp-form__row">
+              <div className="erp-field">
+                <label htmlFor="payBankFee">{t("payments.bankFee")}</label>
+                <InputText id="payBankFee" dir="ltr" inputMode="decimal" placeholder="0.00" value={bankFee}
+                  className={feeAmountOk ? "" : "p-invalid"}
+                  onChange={(e) => edit(() => { setBankFee(normalizePaymentAmount(e.target.value)); setFeeDeductible(false); })} />
+                {!feeAmountOk ? <small className="erp-auth-card__error">{t("payments.errors.BANK_FEE_INVALID")}</small> : null}
+              </div>
+              <div className="erp-field">
+                <label htmlFor="payFeeTaxCode">{t("payments.feeTaxCode")}</label>
+                <Dropdown inputId="payFeeTaxCode" disabled={!hasFee} loading={loadingTax} value={selectedTax || null}
+                  placeholder={t("cashExpenses.pickTaxCode")}
+                  options={[
+                    ...taxCodes.map((code) => ({ label: `${code.code} · ${trim(code.rate)}%`, value: code.id })),
+                    { value: "NONE", label: t("payments.feeNoTax") },
+                  ]}
+                  onChange={(e) => edit(() => { setFeeTaxChoice(e.value as string); setFeeDeductible(false); })} />
+                {hasFee && !loadingTax && !taxCodes.length ? <small className="erp-field__hint">{t("payments.feeNoCodes")}</small> : null}
+              </div>
+              <div className="erp-field">
+                <label htmlFor="payBankFeeTax">{t("payments.bankFeeTax")}</label>
+                <InputText id="payBankFeeTax" dir="ltr" readOnly value={feeReady ? formatMoney(bankFeeTax, currency) : "—"} />
+              </div>
+              <div className="erp-field">
+                <label htmlFor="payTotalFromBank">{t("payments.totalFromBank")}</label>
+                <InputText id="payTotalFromBank" dir="ltr" readOnly aria-live="polite" style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+                  value={amountValid && feeReady ? formatMoney(totalFromBank, currency) : "—"} />
+              </div>
             </div>
-            <div className="erp-field">
-              <label htmlFor="payBankFeeTax">{t("payments.bankFeeTax")}</label>
-              <InputText id="payBankFeeTax" dir="ltr" inputMode="decimal" placeholder="0.00" value={bankFeeTax} onChange={(e) => edit(() => setBankFeeTax(normalizePaymentAmount(e.target.value)))} className={feeValid ? "" : "p-invalid"} />
-              {feeValid ? null : <small className="erp-auth-card__error">{t("payments.errors.BANK_FEE_INVALID")}</small>}
-              {hasFee && amountValid ? <small className="erp-field__hint">{t("payments.totalFromBank")}: {formatMoney(totalFromBank, currency)}</small> : null}
-            </div>
-          </div>
+            {needsConfirmation ? (
+              <div className="erp-row-actions">
+                <Checkbox inputId="payFeeDeductible" checked={feeDeductible} onChange={(e) => edit(() => { setFeeTaxChoice(selectedTax); setFeeDeductible(e.checked === true); })} />
+                <label htmlFor="payFeeDeductible">{t("payments.feeDeductible")}</label>
+              </div>
+            ) : null}
+          </>
         ) : null}
 
         {partyId && canAllocate ? (

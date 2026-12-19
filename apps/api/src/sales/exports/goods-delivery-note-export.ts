@@ -30,7 +30,7 @@ export async function goodsDeliveryNoteToPdfHtml(params: {
   const lineRows = note.lines
     .map((l) => {
       const itemLabel = params.language === "ar" && l.itemNameAr ? l.itemNameAr : (l.itemName ?? l.description);
-      return `<tr><td>${escapeHtml(itemLabel)}</td><td class="amount">${escapeHtml(Number(l.quantity).toString())}</td></tr>`;
+      return `<tr><td>${escapeHtml(itemLabel)}</td><td class="amount">${escapeHtml(l.quantity.replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1"))}${l.unitName ? ` <bdi>${escapeHtml(l.unitName)}</bdi>` : ""}</td></tr>`;
     })
     .join("");
 

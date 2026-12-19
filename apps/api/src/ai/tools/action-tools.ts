@@ -391,7 +391,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
         id: true, number: true, customerId: true, status: true,
         customer: { select: { isActive: true } },
         lines: { orderBy: { lineNumber: "asc" }, select: {
-          id: true, description: true, quantity: true, deliveredQuantity: true, invoicedQuantity: true,
+          id: true, description: true, quantity: true, deliveredQuantity: true, invoicedQuantity: true, unitFactor: true,
           itemId: true, item: { select: { code: true } },
         } },
       },
@@ -404,7 +404,7 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
       const used = (claims.get(r.id) ?? D("0")).plus(quantity);
       if (used.gt(r.left) || !D(quantity).gt(0)) throw actionError("OVER_DELIVERY", "Check the outstanding delivery quantity");
       claims.set(r.id, used);
-      return { salesOrderLineId: r.id, itemId: r.itemId, quantity, label: `${r.description} — ${quantity}` };
+      return { salesOrderLineId: r.id, itemId: r.itemId, quantity, unitFactor: r.unitFactor, label: `${r.description} — ${quantity}` };
     };
     const lines = a.lines ? a.lines.map((l) => {
       const matches = open.filter((x) => x.item?.code === l.itemCode && (!l.salesOrderLineId || x.id === l.salesOrderLineId));
@@ -507,9 +507,9 @@ export function buildActionTools(s: AiActionServices): ErpTool[] {
     const selected = a.warehouseCode ?? source?.note?.warehouseId ?? undefined;
     const w = hasItems ? await check(warehouse(ctx, selected), warnings) : null;
     if (w && source?.note?.warehouseId && w.id !== source.note.warehouseId) warnings.push("ai.error.CHANGE_STALE");
-    const stock = w ? await stockReadiness(prisma, ctx, w.id, lines) : null;
+    const stock = w ? await stockReadiness(prisma, ctx, w.id, source?.stockLines ?? lines) : null;
     if (stock) warnings.push(...stock.warnings);
-    const resolved = lines.length ? await check(resolveSalesLines(prisma, ctx.actor.companyId, lines), warnings) : null;
+    const resolved = lines.length ? await check(resolveSalesLines(prisma, ctx.actor.companyId, lines, source?.units), warnings) : null;
     if (resolved && totalsOf(resolved).gross.isZero()) warnings.push("ai.error.ZERO_DOCUMENT");
     const preview = card("ai.preview.createSalesInvoice", "sales_invoice", [
       { labelKey: "ai.col.customer", value: c?.name ?? a.customerId },

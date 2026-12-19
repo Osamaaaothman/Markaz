@@ -15,6 +15,7 @@ import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
 import { loadOutstanding } from "./outstanding.js";
 import { DocumentTrailService } from "../documents/document-trail.service.js";
 import { PaymentService } from "./payment.service.js";
+import { CashExpenseService } from "./cash-expense.service.js";
 
 // Real PostgreSQL (docs/10-TESTING-RULES.md §1); skipped without DATABASE_URL.
 const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
@@ -581,6 +582,71 @@ describeIfDb("Payments and allocation — real database", () => {
     expect(await balance(acc.bank!)).toBeCloseTo(before.bank, 4);
     expect(await balance(acc.fees)).toBeCloseTo(0, 4);
     expect(await balance(acc.vatIn!)).toBeCloseTo(before.vat, 4);
+  });
+
+  it("derives recoverable transfer VAT from an active company code and counts the signed fee once per posting date", async () => {
+    const fees = await prisma.account.create({
+      data: { id: newId(), ref: newId(), companyId, code: "5310", name: "Transfer fees", type: "EXPENSE", normalBalance: "DEBIT" },
+    });
+    await mappings.set("BANK_FEES_EXPENSE", fees.id, actor, cid());
+    const vat = (await taxCodes.list(companyId, false)).find((c) => c.code === "VAT15")!;
+    const day = new Date(Date.UTC(year, 0, 1));
+    const reversalDay = new Date(Date.UTC(year, 0, 2));
+    const vatReport = new CashExpenseService(prisma, engine, mappings, audit);
+    const base = {
+      direction: "PAYMENT" as const, partyId: supplierId, paymentDate: day, amount: "10000", cashAccountId: acc.bank!,
+      method: "BANK_TRANSFER" as const, allocations: [], bankFee: "10", bankFeeTaxCodeId: vat.id, bankFeeTaxDeductible: true,
+    };
+    const create = (overrides: Partial<typeof base> & { bankFeeTax?: string }) =>
+      payments.create({ ...base, ...overrides }, actor, cid(), newId());
+    await expect(create({ bankFeeTax: "1.4" })).rejects.toMatchObject({ code: "BANK_FEE_INVALID" });
+    await expect(create({ bankFeeTaxDeductible: false })).rejects.toMatchObject({ code: "BANK_FEE_TAX_INVALID" });
+    await expect(create({ bankFeeTaxCodeId: newId() })).rejects.toMatchObject({ code: "BANK_FEE_TAX_INVALID" });
+    await expect(create({ bankFee: "0" })).rejects.toMatchObject({ code: "BANK_FEE_TAX_INVALID" });
+
+    const key = newId();
+    const [posted, retry] = await Promise.all([
+      payments.create(base, actor, cid(), key),
+      payments.create(base, actor, cid(), key),
+    ]);
+    expect(retry).toEqual(posted);
+    expect(await prisma.payment.count({ where: { companyId, journalEntryId: posted.journalEntryId } })).toBe(1);
+    await expect(payments.create({ ...base, amount: "20000" }, actor, cid(), key)).rejects.toMatchObject({ code: "PAYMENT_KEY_CONFLICT" });
+    expect(posted.unallocated).toBe("10000.0000");
+    expect(await payments.get(posted.id, companyId)).toMatchObject({
+      bankFee: "10.0000", bankFeeTax: "1.5000", bankFeeTaxCodeId: vat.id, bankFeeTaxRate: "15.0000",
+    });
+    const journal = await prisma.journalEntry.findFirstOrThrow({
+      where: { id: posted.journalEntryId, companyId }, include: { lines: { orderBy: { lineNumber: "asc" } } },
+    });
+    expect(journal.lines.map((line) => [line.accountId, line.debit.toFixed(4), line.credit.toFixed(4)])).toEqual([
+      [acc.ap, "10000.0000", "0.0000"],
+      [fees.id, "10.0000", "0.0000"],
+      [acc.vatIn, "1.5000", "0.0000"],
+      [acc.bank, "0.0000", "10011.5000"],
+    ]);
+    expect((await vatReport.vatLines(companyId, day, day, false)).lines).toHaveLength(0);
+    expect((await vatReport.vatLines(newId(), day, day, true)).lines).toHaveLength(0);
+    const reverse = await payments.reverse({ paymentId: posted.id, reversalDate: reversalDay }, actor, cid(), newId());
+    const report = await vatReport.vatLines(companyId, day, day, true);
+    expect(report.lines.filter((line) => line.paymentId === posted.id)).toMatchObject([
+      { net: "10.0000", tax: "1.5000", taxRate: "15.0000", supplierName: null },
+    ]);
+    expect((await vatReport.vatLines(companyId, reversalDay, reversalDay, true)).lines.filter((line) => line.paymentId === reverse.id))
+      .toMatchObject([{ net: "-10.0000", tax: "-1.5000", taxRate: "15.0000" }]);
+    expect(await vatReport.vatLines(companyId, day, reversalDay, true)).toMatchObject({ totalTax: "0.0000", totalNet: "0.0000" });
+
+    const reduced = await taxCodes.create({ code: "FEE5", name: "Test rate", treatment: "STANDARD", rate: "5" }, actor, cid());
+    const custom = await create({ bankFee: "10.1", bankFeeTaxCodeId: reduced.id });
+    await taxCodes.update(reduced.id, { isActive: false }, actor, cid());
+    await expect(create({ bankFeeTaxCodeId: reduced.id })).rejects.toMatchObject({ code: "BANK_FEE_TAX_INVALID" });
+    expect(await payments.get(custom.id, companyId)).toMatchObject({ bankFeeTaxRate: "5.0000", bankFeeTax: "0.5100" });
+    await payments.reverse({ paymentId: custom.id, reversalDate: day }, actor, cid(), newId());
+    const untaxed = await create({ bankFeeTaxCodeId: vat0, bankFeeTaxDeductible: false });
+    expect(await payments.get(untaxed.id, companyId)).toMatchObject({ bankFeeTax: "0.0000" });
+    expect((await vatReport.vatLines(companyId, day, day, true)).lines.some((line) => line.paymentId === untaxed.id)).toBe(false);
+    await payments.reverse({ paymentId: untaxed.id, reversalDate: day }, actor, cid(), newId());
+    expect((await trialBalance.compute(companyId)).isBalanced).toBe(true);
   });
 
   it("does not bypass subledger controls through a free-choice voucher counter-account", async () => {

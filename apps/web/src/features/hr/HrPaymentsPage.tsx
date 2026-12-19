@@ -85,7 +85,7 @@ export function HrPaymentsPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={rows} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("hr.payments.empty")}>
+          <DataGrid onRowClick={(e) => void navigate("/hr/payments/" + (e.data as { id: string }).id)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={rows} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("hr.payments.empty")}>
             <Column header={t("purchasing.number")} style={{ width: "12rem" }} body={(r: HrPaymentSummary) => <button type="button" className="erp-button-link coa-code" onClick={() => void navigate(`/hr/payments/${r.id}`)}>{r.number}</button>} />
             <Column header={t("hr.payments.kind")} style={{ width: "11rem" }} body={(r: HrPaymentSummary) => <Tag value={t(`hr.payments.kinds.${r.kind}`)} severity={r.kind === "SALARY" ? "success" : r.kind === "GOSI" ? "info" : "warning"} />} />
             <Column header={t("payments.date")} style={{ width: "9rem" }} body={(r: HrPaymentSummary) => formatCalendarDate(r.paymentDate, i18n.language)} />

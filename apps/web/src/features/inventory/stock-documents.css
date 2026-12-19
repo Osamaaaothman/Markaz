@@ -1,0 +1,28 @@
+.stock-list-filters {
+  display: grid;
+  grid-template-columns: minmax(15rem, 2fr) minmax(10rem, 1fr) repeat(2, minmax(9rem, 1fr));
+  gap: 1rem;
+}
+.stock-list-filters .erp-field,
+.stock-list-filters .p-inputtext {
+  min-inline-size: 0;
+}
+.stock-lines {
+  border-collapse: collapse;
+  inline-size: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.stock-lines :is(th, td) {
+  text-align: start;
+  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--surface-border);
+}
+.stock-lines :is(th, td):nth-last-child(-n+3) {
+  text-align: end;
+}
+@media (max-width: 70rem) {
+  .stock-list-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 35rem) {
+  .stock-list-filters { grid-template-columns: minmax(0, 1fr); }
+}

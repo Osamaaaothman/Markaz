@@ -1,3 +1,5 @@
+import {GroupPicker,groupPaths} from "./GroupPicker";
+import {useGroups} from "./use-items";
 import { useSearchParams } from "react-router-dom";
 import { ImportButton } from "../../shared/ui/imports/ImportButton";
 import { useState } from "react";
@@ -24,11 +26,14 @@ export function ItemsPage(): React.JSX.Element {
   const recordId = params.get("view");
   const [query, setQuery] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [groupId,setGroupId]=useState<string|null>(null);
+  const paths=groupPaths(useGroups().data ?? []);
   const [dialogItem, setDialogItem] = useState<ItemSummary | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const debouncedQuery = useDebouncedValue(query);
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useItems({
+    ...(groupId && !recordId ? {groupId}:{}),
     q: recordId ? "" : debouncedQuery,
     ...(recordId ? {recordId} : {}),
     includeInactive: !!recordId || includeInactive,
@@ -53,8 +58,9 @@ export function ItemsPage(): React.JSX.Element {
 
       <div className="coa-toolbar">
         {recordId ? <button className="erp-button-link" type="button" onClick={()=>setParams({}, {replace:true})}>{t("shell.showAll")}</button> : <div className="coa-search">
-          <InputText value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("inventory.items.searchPlaceholder")} aria-label={t("inventory.items.searchPlaceholder")} />
+          <InputText value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("packs.search")} aria-label={t("packs.search")} />
         </div>}
+        {!recordId && <GroupPicker value={groupId} onChange={setGroupId} manage all/>}
         <label className="coa-levels" htmlFor="itemsInactive">
           <InputSwitch disabled={!!recordId} inputId="itemsInactive" checked={!!recordId || includeInactive} onChange={(e) => setIncludeInactive(Boolean(e.value))} />
           <span className="coa-levels__label">{t("inventory.items.showInactive")}</span>
@@ -72,10 +78,11 @@ export function ItemsPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} searchable={false} value={items} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
+          <DataGrid {...(can("item:update") ? {onRowClick:(event:{data:unknown})=>openDialog(event.data as ItemSummary)}:{})} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} searchable={false} value={items} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
             <Column header="" style={{ width: "4rem" }} body={(row: ItemSummary) => <ApiImage path={row.pictureId ? `/v1/items/${row.id}/picture` : null} version={row.pictureId} className="mk-thumb" fallback={<span className="mk-thumb mk-thumb--empty"><i className="pi pi-image" aria-hidden="true" /></span>} />} />
             <Column field="code" header={t("inventory.items.code")} style={{ width: "8rem" }} body={(row: ItemSummary) => <span className="coa-code">{row.code}</span>} />
             <Column header={t("inventory.items.displayName")} body={(row: ItemSummary) => <span className="coa-name">{localizedName(row, i18n.language)}</span>} />
+            <Column header={t("packs.group")} body={(row:ItemSummary)=><bdi>{paths.get(row.groupId??"") ?? "—"}</bdi>}/>
             <Column field="unit" header={t("inventory.items.unit")} style={{ width: "6rem" }} />
             <Column header={t("inventory.items.reorderPoint")} style={{ width: "8rem" }} align="right" body={(row: ItemSummary) => <span className="coa-amount">{row.reorderPoint}</span>} />
             <Column header={t("inventory.id")} style={{ width: "8rem" }} body={(row: ItemSummary) => <CopyId value={row.ref} uuid={row.id} />} />
@@ -95,7 +102,7 @@ export function ItemsPage(): React.JSX.Element {
         </>
       )}
 
-      <ItemFormDialog item={dialogItem} visible={dialogOpen} onHide={() => setDialogOpen(false)} />
+      <ItemFormDialog defaultGroup={groupId} item={dialogItem} visible={dialogOpen} onHide={() => setDialogOpen(false)} />
     </div>
   );
 }

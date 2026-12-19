@@ -1,7 +1,7 @@
 import type { ToolContext } from "@erp/ai";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { ambiguousPartyIdentity, partyIdentity } from "./party-input.js";
-import { issueWarnings, stockReadiness } from "./sales-checks.js";
+import { issueWarnings, linkedInvoiceLines, stockReadiness } from "./sales-checks.js";
 import { activeWarehouse } from "./warehouse-input.js";
 import { Workflow } from "../workflow.js";
 
@@ -134,6 +134,41 @@ describe("AI sales checks", () => {
       .toEqual({ ...next, actualDeliveryDate: "2026-12-18" });
     expect(() => workflow.prepare(tool, { ...next, actualDeliveryDate: "2026-12-18" }, [])).toThrow("DUPLICATE_STEP");
     expect(() => workflow.assertRetry("c1", next)).toThrow("CHANGE_STALE");
+  });
+
+  it("deducts line and legacy header allocations once, then checks the remaining packs in stock units", async () => {
+    const ctx = { actor: { companyId: "c" }, can: () => Promise.resolve(true) } as unknown as ToolContext;
+    const d = (n: number) => new Prisma.Decimal(n);
+    const source = {
+      id: "line", itemId: "i", description: "Cable", quantity: d(10), unitPrice: d(80), taxCodeId: "tax",
+      deliveredQuantity: d(8), invoicedQuantity: d(3), unitFactor: d(12), unitName: "Box", unitCode: "BOX",
+      salesOrder: { companyId: "c", customerId: "buyer", status: "PARTIALLY_INVOICED" },
+    };
+    const note = {
+      id: "dn", number: "DN-1", customerId: "buyer", warehouseId: "WH",
+      lines: [3, 2].map((n) => ({ quantity: d(n), salesOrderLineId: source.id, salesOrderLine: source })),
+    };
+    const findMany = jest.fn().mockResolvedValue([
+      { salesOrderLineId: source.id, quantity: d(1), goodsDeliveryNoteId: null, salesInvoice: { goodsDeliveryNoteId: "dn" } },
+      { salesOrderLineId: source.id, quantity: d(2), goodsDeliveryNoteId: "dn", salesInvoice: { goodsDeliveryNoteId: null } },
+    ]);
+    const db = {
+      goodsDeliveryNote: { findFirst: () => Promise.resolve(note) }, salesInvoiceLine: { findMany },
+      itemWarehouseStock: { findMany: () => Promise.resolve([{ itemId: "i", item: { code: "SKU" }, quantity: d(20), value: d(200) }]) },
+    } as unknown as PrismaClient;
+    const result = await linkedInvoiceLines(db, ctx, "buyer", "dn", undefined);
+    expect(result.lines).toMatchObject([{ salesOrderLineId: "line", quantity: "2" }]);
+    expect(result.lines[0]).not.toHaveProperty("unitFactor");
+    expect(findMany.mock.calls).toMatchObject([[{
+      where: { salesInvoice: { companyId: "c", documentType: "INVOICE", voidRecord: null } },
+    }]]);
+    expect(await stockReadiness(db, ctx, "WH", result.stockLines)).toEqual({
+      warnings: ["ai.error.INSUFFICIENT_STOCK"], fields: [{ labelKey: "ai.col.availableStock", value: "SKU · 24 / 20" }],
+    });
+    source.invoicedQuantity = d(7);
+    expect((await linkedInvoiceLines(db, ctx, "buyer", "dn", undefined)).lines[0]?.quantity).toBe("1");
+    source.invoicedQuantity = d(8);
+    await expect(linkedInvoiceLines(db, ctx, "buyer", "dn", undefined)).rejects.toMatchObject({ code: "OVER_INVOICED" });
   });
 
   it("sums repeated item quantities and only discloses balances with stock permission", async () => {

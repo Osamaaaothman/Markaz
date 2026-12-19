@@ -7,6 +7,7 @@ import { findOpenFiscalPeriod, fiscalYearKeyFor } from "../accounting/fiscal-per
 import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { returnShare } from "../inventory/return-amount.util.js";
 import { issueStock } from "../inventory/provisional-cost.repo.js";
+import { baseQuantity, snapshot, type UnitSnapshot } from "../inventory/item-units.js";
 import { loadOutstanding } from "../payments/outstanding.js";
 import { allocateDocumentNumber } from "../reference.js";
 import { registerAssetFromSupplierInvoice } from "../fixed-assets/index.js";
@@ -77,6 +78,8 @@ export interface SupplierInvoiceActor {
 }
 
 export interface InvoicePreviewLine {
+  readonly unitName: string | null;
+  readonly unitFactor: string;
   readonly lineNumber: number;
   readonly kind: "PO_LINE" | "EXPENSE" | "ASSET";
   readonly description: string;
@@ -111,6 +114,8 @@ export interface SupplierInvoiceResult {
 
 // One line of an invoice as it was posted: an order line (an item received and priced) or a direct expense.
 export interface SupplierInvoiceLineDetail {
+  readonly unitName: string | null;
+  readonly unitFactor: string;
   readonly id: string;
   readonly taxCodeId: string;
   readonly originalLineId: string | null;
@@ -195,6 +200,8 @@ export interface SupplierInvoiceListQuery {
 }
 
 export interface InvoiceableLine {
+  readonly unitName: string | null;
+  readonly unitFactor: string;
   readonly purchaseOrderLineId: string;
   readonly purchaseOrderId: string;
   readonly purchaseOrderNumber: string;
@@ -219,7 +226,7 @@ interface EvaluatedLine {
   readonly tax: Prisma.Decimal;
   readonly priceVariance: Prisma.Decimal;
   readonly po: PoLineMath | null;
-  readonly poLine: { id: string; purchaseOrderId: string; invoiceable: Prisma.Decimal; orderPrice: Prisma.Decimal; description: string } | null;
+  readonly poLine: (UnitSnapshot & { id: string; purchaseOrderId: string; invoiceable: Prisma.Decimal; orderPrice: Prisma.Decimal; description: string }) | null;
   readonly account: { id: string; description: string } | null;
   readonly assetCategory: { id: string } | null;
   readonly issue: "QTY_EXCEEDS_RECEIVED" | null;
@@ -262,7 +269,9 @@ export class SupplierInvoiceService {
         itemCode: l.item.code,
         itemName: l.item.name,
         itemNameAr: l.item.nameAr,
-        unit: l.item.unit,
+        unit: l.unitName ?? l.item.unit,
+        unitName: l.unitName,
+        unitFactor: l.unitFactor.toFixed(),
         orderPrice: l.unitPrice.toFixed(4),
         invoiceableQuantity: l.receivedQuantity.minus(l.invoicedQuantity).toFixed(4),
       }));
@@ -376,6 +385,7 @@ export class SupplierInvoiceService {
               kind: l.input.kind,
               fixedAssetCategoryId: l.assetCategory?.id ?? null,
               purchaseOrderLineId: l.poLine?.id ?? null,
+              ...(l.poLine ? snapshot(l.poLine) : {}),
               accountId: l.account?.id ?? null,
               description: blankToNull(l.input.description),
               quantity: l.quantity,
@@ -534,10 +544,12 @@ export class SupplierInvoiceService {
         const warehouse = warehouseId ? await tx.warehouse.findFirst({ where: { id: warehouseId, companyId: actor.companyId, isActive: true } }) : null;
         if (!warehouse) throw new SupplierInvoiceError("WAREHOUSE_NOT_FOUND", "Choose an active return warehouse");
         const itemId = source.purchaseOrderLine!.itemId;
-        const issued = await issueStock(tx, { companyId: actor.companyId, itemId, warehouseId: warehouse.id }, quantity,
+        // Invoice limits and amounts stay in the original purchase unit; stock is always in base units.
+        const issuedQuantity = baseQuantity(quantity, source);
+        const issued = await issueStock(tx, { companyId: actor.companyId, itemId, warehouseId: warehouse.id }, issuedQuantity,
           { type: "supplier_debit_note", id: noteId, lineNumber: stockReturns.length + 1 }, () => this.accountMappings.resolve(tx, actor.companyId, "PURCHASE_PRICE_VARIANCE"));
         stockValues.set(source.id, issued.value);
-        stockReturns.push({ itemId, warehouseId: warehouse.id, quantity, value: issued.value, unitCost: issued.unitCost });
+        stockReturns.push({ itemId, warehouseId: warehouse.id, quantity: issuedQuantity, value: issued.value, unitCost: issued.unitCost });
       }
       let variance = new Prisma.Decimal(0);
       const netByAccount = new Map<string, Prisma.Decimal>();
@@ -605,6 +617,7 @@ export class SupplierInvoiceService {
             create: evaluated.map((l) => ({
               id: newId(),
               originalLineId: sources[l.lineNumber - 1]?.source.id ?? null,
+              ...(linked ? snapshot(sources[l.lineNumber - 1]!.source) : {}),
               kind: sources[l.lineNumber - 1]?.source.kind ?? "EXPENSE",
               purchaseOrderLineId: sources[l.lineNumber - 1]?.source.purchaseOrderLineId ?? null,
               accountId: sources[l.lineNumber - 1]?.source.kind === "PO_LINE" ? null : l.account.id,
@@ -726,6 +739,8 @@ export class SupplierInvoiceService {
         accountNameAr: l.account?.nameAr ?? null,
         description: l.description,
         quantity: l.quantity.toFixed(4),
+        unitName: l.unitName,
+        unitFactor: l.unitFactor.toFixed(),
         unitPrice: l.unitPrice.toFixed(4),
         netAmount: l.netAmount.toFixed(4),
         taxCode: l.taxCode.code,
@@ -749,9 +764,12 @@ export class SupplierInvoiceService {
 
     const poLineIds = [...new Set(input.lines.flatMap((l) => (l.kind === "PO_LINE" && l.purchaseOrderLineId ? [l.purchaseOrderLineId] : [])))];
     if (lock && poLineIds.length > 0) {
-      await tx.$queryRaw`SELECT id FROM purchase_order_lines WHERE id = ANY(${poLineIds}::text[]) ORDER BY id FOR UPDATE`;
+      await tx.$queryRaw`SELECT l.id FROM purchase_order_lines l
+        JOIN purchase_orders p ON p.id = l.purchase_order_id
+        WHERE l.id = ANY(${poLineIds}::text[]) AND p.company_id = ${companyId}
+        ORDER BY l.id FOR UPDATE OF l`;
     }
-    const poLines = await tx.purchaseOrderLine.findMany({ where: { id: { in: poLineIds } }, include: { purchaseOrder: true, item: true } });
+    const poLines = await tx.purchaseOrderLine.findMany({ where: { id: { in: poLineIds }, purchaseOrder: { companyId } }, include: { purchaseOrder: true, item: true } });
     const poLineById = new Map(poLines.map((l) => [l.id, l]));
 
     const taxIds = [...new Set(input.lines.map((l) => l.taxCodeId))];
@@ -794,7 +812,7 @@ export class SupplierInvoiceService {
           tax: math.tax,
           priceVariance: math.priceVariance,
           po: math,
-          poLine: { id: poLine.id, purchaseOrderId: poLine.purchaseOrderId, invoiceable, orderPrice: poLine.unitPrice, description: `${poLine.item.code} ${poLine.item.name}` },
+          poLine: { ...snapshot(poLine), id: poLine.id, purchaseOrderId: poLine.purchaseOrderId, invoiceable, orderPrice: poLine.unitPrice, description: `${poLine.item.code} ${poLine.item.name}` },
           account: null,
           assetCategory: null,
           issue: quantity.greaterThan(invoiceable) ? "QTY_EXCEEDS_RECEIVED" : null,
@@ -856,6 +874,8 @@ export class SupplierInvoiceService {
         lineNumber: l.lineNumber,
         kind: l.input.kind,
         description: l.poLine?.description ?? l.account?.description ?? "",
+        unitName: l.poLine?.unitName ?? null,
+        unitFactor: l.poLine?.unitFactor.toFixed() ?? "1",
         quantity: l.quantity.toFixed(4),
         unitPrice: l.unitPrice.toFixed(4),
         orderPrice: l.poLine ? l.poLine.orderPrice.toFixed(4) : null,

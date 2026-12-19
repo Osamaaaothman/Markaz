@@ -54,6 +54,7 @@ export function AllowanceTypesPage(): React.JSX.Element {
     }
   };
   const failure = editing ? update.error : create.error;
+  const edit = (row: AllowanceTypeSummary): void => { update.reset(); setForm({ id: row.id, code: row.code, name: row.name, nameAr: row.nameAr ?? "", isHousing: row.isHousing, inGosiBase: row.inGosiBase, inEosbBase: row.inEosbBase }); };
   const yesNo = (value: boolean): React.JSX.Element => <Tag value={t(value ? "hr.allowanceTypes.yes" : "hr.allowanceTypes.no")} severity={value ? "success" : "secondary"} />;
 
   if (isPending) return <PageSkeleton />;
@@ -82,7 +83,7 @@ export function AllowanceTypesPage(): React.JSX.Element {
       </div>
       {addCommon.isSuccess ? <p className="erp-page__subtitle">{t("hr.allowanceTypes.addedCommon", { count: addCommon.data.added })}</p> : null}
 
-      <DataGrid value={[...data]} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("hr.allowanceTypes.empty")}>
+      <DataGrid onRowClick={can("allowance_type:update") ? (e) => edit(e.data as AllowanceTypeSummary) : undefined} value={[...data]} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("hr.allowanceTypes.empty")}>
         <Column header={t("hr.allowanceTypes.code")} style={{ width: "11rem" }} body={(row: AllowanceTypeSummary) => <span className="coa-code" dir="ltr">{row.code}</span>} />
         <Column header={t("hr.allowanceTypes.name")} body={(row: AllowanceTypeSummary) => <span>{localizedName(row, i18n.language)} {row.isHousing ? <Tag value={t("hr.allowanceTypes.housing")} severity="info" /> : null}</span>} />
         <Column header={t("hr.allowanceTypes.inGosiBase")} style={{ width: "10rem" }} body={(row: AllowanceTypeSummary) => yesNo(row.inGosiBase)} />
@@ -98,7 +99,7 @@ export function AllowanceTypesPage(): React.JSX.Element {
                 label={t("actions.edit")}
                 size="small"
                 text
-                onClick={() => { update.reset(); setForm({ id: row.id, code: row.code, name: row.name, nameAr: row.nameAr ?? "", isHousing: row.isHousing, inGosiBase: row.inGosiBase, inEosbBase: row.inEosbBase }); }}
+                onClick={() => edit(row)}
               />
               <PermissionButton
                 allowed={can("allowance_type:update")}

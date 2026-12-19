@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from "@erp/db";
-import { newId } from "@erp/shared";
+import { newId, splitTax } from "@erp/shared";
 import type { IAccountingEngine, IAuditLogger, JournalLineInput, TransactionClient } from "../contracts.js";
 import { companyCurrency } from "../accounting/company-currency.util.js";
 import { findOpenFiscalPeriod, fiscalYearKeyFor } from "../accounting/fiscal-period.util.js";
@@ -32,6 +32,8 @@ export class PaymentError extends Error {
       | "ALREADY_VOIDED"
       | "POS_PAYMENT_REVERSAL_BLOCKED"
       | "INSUFFICIENT_BALANCE"
+      | "PAYMENT_KEY_CONFLICT"
+      | "BANK_FEE_TAX_INVALID"
       | "BANK_FEE_INVALID",
     message: string,
   ) {
@@ -57,8 +59,11 @@ export interface CreatePaymentInput {
   readonly reference?: string | undefined;
   readonly notes?: string | undefined;
   readonly allocations: readonly PaymentAllocationInput[];
-  // Supplier payments by bank transfer only: the charge and the VAT on it, on top of amount.
+  // The fee never settles the party's invoices. A taxable fee requires confirmation.
   readonly bankFee?: string | undefined;
+  readonly bankFeeTaxCodeId?: string | undefined;
+  readonly bankFeeTaxDeductible?: boolean | undefined;
+  // Legacy clients sent the VAT amount. Treat it only as a check against the configured rate.
   readonly bankFeeTax?: string | undefined;
 }
 
@@ -110,6 +115,8 @@ export interface PaymentDetail extends PaymentSummary {
   readonly notes: string | null;
   readonly bankFee: string;
   readonly bankFeeTax: string;
+  readonly bankFeeTaxRate: string | null;
+  readonly bankFeeTaxCodeId: string | null;
   readonly journalEntryId: string;
   readonly allocations: readonly PaymentAllocationView[];
   // What was not set against any invoice: it stays on account for the party.
@@ -208,8 +215,37 @@ export class PaymentService {
   }
 
   async create(input: CreatePaymentInput, actor: PaymentActor, correlationId: string, idempotencyKey: string, external?: TransactionClient): Promise<PaymentResult> {
+    let replayed = false;
     const work = async (tx: TransactionClient): Promise<PaymentResult> => {
       const counterpartyKind = input.counterpartyKind ?? (input.direction === "RECEIPT" ? "CUSTOMER" : "SUPPLIER");
+      // The ledger replays a journal key, but that alone cannot prevent a second voucher
+      // (and another VAT report row) from being linked to the replayed entry.
+      if (input.direction === "PAYMENT" && input.method === "BANK_TRANSFER" && !external) {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.companyId + ":bank-payment:" + idempotencyKey}, 0))::text`;
+        const previous = await tx.journalEntry.findUnique({
+          where: { companyId_idempotencyKey: { companyId: actor.companyId, idempotencyKey } },
+          select: { id: true, sourceDocumentId: true },
+        });
+        if (previous) {
+          const paid = await tx.payment.findFirst({
+            where: {
+              id: previous.sourceDocumentId ?? "", companyId: actor.companyId, journalEntryId: previous.id,
+              direction: input.direction, method: input.method, actorId: actor.id, reversesPaymentId: null,
+              partyId: input.partyId ?? null, counterpartyKind, cashAccountId: input.cashAccountId,
+              amount: input.amount, bankFee: input.bankFee ?? "0", paymentDate: input.paymentDate,
+              ...(input.counterAccountId ? { counterAccountId: input.counterAccountId } : {}),
+            },
+            select: { id: true, number: true, amount: true, bankFeeTax: true, bankFeeTaxCodeId: true, allocations: { select: { amount: true } } },
+          });
+          if (!paid || (input.bankFeeTaxCodeId && paid.bankFeeTaxCodeId !== input.bankFeeTaxCodeId) ||
+              (input.bankFeeTax && !paid.bankFeeTax.eq(input.bankFeeTax))) {
+            throw new PaymentError("PAYMENT_KEY_CONFLICT", "Submission key belongs to a different voucher");
+          }
+          replayed = true;
+          const left = paid.allocations.reduce((sum, allocation) => sum.minus(allocation.amount), paid.amount);
+          return { id: paid.id, number: paid.number, journalEntryId: previous.id, unallocated: left.toFixed(4) };
+        }
+      }
       if (counterpartyKind === "ACCOUNT") {
         if (input.partyId) throw new PaymentError("PARTY_KIND_INVALID", "Choose an account without a party");
       } else {
@@ -246,12 +282,36 @@ export class PaymentService {
       if (controlId === cash.id) throw new PaymentError("COUNTER_ACCOUNT_INVALID", "The two accounts must be different");
 
       const bankFee = new Prisma.Decimal(input.bankFee ?? 0);
-      const bankFeeTax = new Prisma.Decimal(input.bankFeeTax ?? 0);
-      if (bankFee.isNegative() || bankFeeTax.isNegative() || bankFeeTax.greaterThan(bankFee)) {
+      const expectedTax = new Prisma.Decimal(input.bankFeeTax ?? 0);
+      if (bankFee.isNegative() || expectedTax.isNegative() || expectedTax.greaterThan(bankFee)) {
         throw new PaymentError("BANK_FEE_INVALID", "The VAT on a bank fee cannot exceed the fee");
       }
       if (!bankFee.isZero() && (input.direction !== "PAYMENT" || input.method !== "BANK_TRANSFER")) {
         throw new PaymentError("BANK_FEE_INVALID", "A bank fee applies only to a payment made by bank transfer");
+      }
+      const currency = await companyCurrency(tx, actor.companyId);
+      let bankFeeTax = new Prisma.Decimal(0);
+      let feeCode: { id: string; rate: Prisma.Decimal } | null = null;
+      if (input.bankFeeTaxCodeId || expectedTax.gt(0) || input.bankFeeTaxDeductible) {
+        const legacy = !input.bankFeeTaxCodeId && expectedTax.gt(0) && input.bankFeeTaxDeductible === undefined;
+        const codes = await tx.taxCode.findMany({
+          where: {
+            companyId: actor.companyId,
+            isActive: true,
+            ...(legacy ? { treatment: "STANDARD" } : { id: input.bankFeeTaxCodeId ?? "" }),
+          },
+          select: { id: true, rate: true },
+          take: 2,
+        });
+        feeCode = codes[0] ?? null;
+        if (bankFee.isZero() || codes.length !== 1 || !feeCode ||
+            (!legacy && feeCode.rate.gt(0) && input.bankFeeTaxDeductible !== true)) {
+          throw new PaymentError("BANK_FEE_TAX_INVALID", "Select an active fee tax code and confirm recoverable VAT");
+        }
+        bankFeeTax = new Prisma.Decimal(splitTax(bankFee.toFixed(4), feeCode.rate.toFixed(4), "EXCLUSIVE", currency).tax);
+        if ((input.bankFeeTax != null && !expectedTax.eq(bankFeeTax)) || bankFeeTax.gt(bankFee)) {
+          throw new PaymentError("BANK_FEE_INVALID", "Fee VAT must match the configured rate and cannot exceed the fee");
+        }
       }
 
       // ── allocations: each invoice is the party's, and owes at least what is allocated to it ──
@@ -271,25 +331,21 @@ export class PaymentService {
 
       const period = await findOpenFiscalPeriod(tx, actor.companyId, input.paymentDate);
       if (!period) throw new PaymentError("NO_OPEN_PERIOD", "No open fiscal period covers the payment date");
-      const currency = await companyCurrency(tx, actor.companyId);
-
       const journalLines: JournalLineInput[] =
         input.direction === "RECEIPT"
           ? [
               { accountId: cash.id, debit: amount.toFixed(4), description: "Receipt voucher" },
               { accountId: controlId, credit: amount.toFixed(4), description: "Receipt voucher" },
             ]
-          : [
-              { accountId: controlId, debit: amount.toFixed(4), description: "Payment voucher" },
-              { accountId: cash.id, credit: amount.toFixed(4), description: "Payment voucher" },
-            ];
-      // A separate bank line, as it appears on the bank statement.
+          : [{ accountId: controlId, debit: amount.toFixed(4), description: "Payment voucher" }];
       if (!bankFee.isZero()) {
         journalLines.push({ accountId: await this.accountMappings.resolve(tx, actor.companyId, "BANK_FEES_EXPENSE"), debit: bankFee.toFixed(4), description: "Bank transfer fee" });
         if (!bankFeeTax.isZero()) {
           journalLines.push({ accountId: await this.accountMappings.resolve(tx, actor.companyId, "VAT_INPUT"), debit: bankFeeTax.toFixed(4), description: "Input VAT on bank fee" });
         }
-        journalLines.push({ accountId: cash.id, credit: bankFee.plus(bankFeeTax).toFixed(4), description: "Bank transfer fee" });
+      }
+      if (input.direction === "PAYMENT") {
+        journalLines.push({ accountId: cash.id, credit: amount.plus(bankFee).plus(bankFeeTax).toFixed(4), description: "Payment voucher" });
       }
 
       const paymentId = newId();
@@ -330,6 +386,8 @@ export class PaymentService {
           amount,
           bankFee,
           bankFeeTax,
+          bankFeeTaxCodeId: feeCode?.id ?? null,
+          bankFeeTaxRate: feeCode?.rate ?? null,
           currency,
           cashAccountId: cash.id,
           method: input.method,
@@ -354,7 +412,7 @@ export class PaymentService {
     // With the caller's transaction, the caller calls auditPosted() after it commits.
     if (external) return work(external);
     const result = await this.prisma.$transaction(work);
-    await this.auditPosted(input.direction, result, actor, correlationId);
+    if (!replayed) await this.auditPosted(input.direction, result, actor, correlationId);
     return result;
   }
 
@@ -398,6 +456,8 @@ export class PaymentService {
       notes: p.notes,
       bankFee: p.bankFee.toFixed(4),
       bankFeeTax: p.bankFeeTax.toFixed(4),
+      bankFeeTaxRate: p.bankFeeTaxRate?.toFixed(4) ?? null,
+      bankFeeTaxCodeId: p.bankFeeTaxCodeId,
       journalEntryId: p.journalEntryId,
       allocations: p.allocations.flatMap((a) => {
         const invoice = a.salesInvoice ?? a.supplierInvoice;
@@ -477,6 +537,8 @@ export class PaymentService {
           amount,
           bankFee: original.bankFee,
           bankFeeTax: original.bankFeeTax,
+          bankFeeTaxRate: original.bankFeeTaxRate,
+          bankFeeTaxCodeId: original.bankFeeTaxCodeId,
           currency: original.currency,
           cashAccountId: original.cashAccountId,
           method: original.method,

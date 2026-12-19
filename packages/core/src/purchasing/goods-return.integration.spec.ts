@@ -260,6 +260,39 @@ describeIfDb("Purchase returns (M5) — real database", () => {
     expect(await returns.get(first.id, newId())).toBeNull();
     expect(await returns.get(newId(), companyId)).toBeNull();
   });
+  it("keeps invoice and debit units fixed when the item pack changes, moving only base stock", async () => {
+    const units = [{ name: "EA", ratio: "1" }, { name: "Box", ratio: "100" }, { name: "Carton", ratio: "10" }];
+    const item = await items.create({ code: `PACK${++itemCounter}`, name: "Pack item", unit: "EA", units }, actor, cid());
+    const order = await orders.create({ supplierId, warehouseId, orderDate: today, lines: [
+      { itemId: item.id, quantity: "2", unitPrice: "123.45", taxCodeId: vat15, unitName: "Carton" },
+    ] }, actor, cid());
+    const purchaseOrderLineId = (await orders.get(companyId, order.id)).lines[0]!.id;
+    await receiving.receive(order.id, { warehouseId, documentDate: today, lines: [{ purchaseOrderLineId, quantity: "2" }] }, actor, cid(), newId());
+    const source = (await invoices.listInvoiceable(companyId, supplierId)).find((line) => line.purchaseOrderLineId === purchaseOrderLineId);
+    expect(source).toMatchObject({ unit: "Carton", unitName: "Carton", unitFactor: "1000", invoiceableQuantity: "2.0000" });
+    await items.update(item.id, { units: [units[0]!, { name: "Carton", ratio: "500" }] }, actor, cid());
+    const input = { supplierId, supplierInvoiceNumber: newId(), invoiceDate: today, lines: [
+      { kind: "PO_LINE" as const, purchaseOrderLineId, quantity: "2", unitPrice: "123.45", taxCodeId: vat15 },
+    ] };
+    const invoice = await invoices.create(input, actor, cid(), newId());
+    const line = (await invoices.get(invoice.id, companyId))!.lines[0]!;
+    expect(line).toMatchObject({ quantity: "2.0000", unitPrice: "123.4500", unitName: "Carton", unitFactor: "1000", netAmount: "246.9000" });
+    const note = await invoices.createDebitNote({
+      originalInvoiceId: invoice.id, debitDate: today,
+      lines: [{ originalLineId: line.id, warehouseId, quantity: "0.5", description: "Half pack", unitPrice: "999", taxCodeId: vat15, accountId: "" }],
+    }, actor, cid(), newId());
+    expect((await invoices.get(note.id, companyId))!.lines[0]).toMatchObject({
+      unitName: "Carton", unitFactor: "1000", quantity: "0.5000", unitPrice: "123.4500", netAmount: "61.7250",
+    });
+    const movement = await prisma.stockMovement.findFirstOrThrow({ where: { companyId, itemId: item.id, sourceDocumentId: note.id } });
+    expect(movement.quantity.toFixed(4)).toBe("-500.0000");
+    const remaining = await prisma.itemWarehouseStock.findFirstOrThrow({ where: { companyId, itemId: item.id, warehouseId } });
+    expect(remaining.quantity.toFixed(4)).toBe("1500.0000");
+    expect(remaining.value.toFixed(4)).toBe("185.1750");
+    expect((await invoices.get(invoice.id, companyId))!.lines[0]!.returnableQuantity).toBe("1.5000");
+    expect((await trialBalance.compute(companyId)).isBalanced).toBe(true);
+  });
+
   it("returns invoiced goods with supplier/VAT reversal, stock reduction, quantity caps and replay", async () => {
     await mappings.set("PURCHASE_PRICE_VARIANCE", acc.ppv!, actor, cid());
     const { itemId: item, orderId, lineId } = await receivedOrder("3", "10", "3");
@@ -274,6 +307,18 @@ describeIfDb("Purchase returns (M5) — real database", () => {
     const key = newId();
     const note = await invoices.createDebitNote(input, actor, cid(), key);
     expect(note.totalGross).toBe("13.8000");
+    // One returned unit: invoice net 12, stock cost 10, the remaining 2 reverses price variance.
+    const journal = await prisma.journalEntry.findFirstOrThrow({
+      where: { companyId, sourceDocumentId: note.id, sourceDocumentType: "supplier_debit_note" },
+      include: { lines: true },
+    });
+    expect(journal.lines).toHaveLength(4);
+    expect(journal.lines.map((row) => [row.accountId, row.debit.toFixed(4), row.credit.toFixed(4)])).toEqual(expect.arrayContaining([
+      [acc.ap, "13.8000", "0.0000"],
+      [acc.inventory, "0.0000", "10.0000"],
+      [acc.ppv, "0.0000", "2.0000"],
+      [acc.vat, "0.0000", "1.8000"],
+    ]));
     expect(await invoices.createDebitNote(input, actor, cid(), key)).toEqual(note);
     expect(await prisma.stockMovement.count({ where: { sourceDocumentId: note.id } })).toBe(1);
     expect((await balance(acc.ap!)) - beforeAp).toBeCloseTo(13.8, 4);

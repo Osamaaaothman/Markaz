@@ -47,6 +47,7 @@ export * from "./purchasing/supplier-invoice.service.js";
 
 // M6 sales
 export * from "./sales/sales-lines.js";
+export { deliveryBalances } from "./sales/delivery-billing.js";
 export * from "./sales/quotation.service.js";
 export * from "./sales/sales-order.service.js";
 export * from "./sales/sales-invoice.service.js";

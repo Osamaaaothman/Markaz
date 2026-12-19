@@ -47,6 +47,43 @@ UPDATE permission to the runtime database role; amounts and journal entries rema
 
 ## API and rollout
 
+### Bank transfer fees
+
+For a payment by bank transfer, enter the fee before VAT. The form proposes the company's
+single active standard code when unambiguous. Otherwise choose the applicable active code or
+explicitly indicate that no VAT was charged. A positive rate requires the operator to confirm
+that the VAT is recoverable before posting. A saved draft cannot supply that confirmation.
+No automatic determination of eligibility or treatment of non-recoverable VAT is provided.
+Attach the bank's evidence to the payment. The payee's invoice does not document the bank fee.
+
+Send `bankFee` and, if taxed, `bankFeeTaxCodeId` and `bankFeeTaxDeductible: true` to
+`POST /v1/supplier-payments`. The server resolves an active code for this company and uses
+the same exclusive-tax split as the form, rounded to the currency minor unit. The selected
+code and rate are recorded on the voucher. A legacy positive `bankFeeTax` without a code
+is accepted only if a single active standard code exists and the computed amount agrees.
+Omitting both the code and VAT retains the existing untaxed fee behavior. A fee never
+increases the amount allocated to the supplier's invoices.
+
+| Account | Debit (SAR) | Credit (SAR) |
+| --- | ---: | ---: |
+| Payables | 10,000.00 | |
+| Bank fees expense | 10.00 | |
+| Input VAT at the selected 15% example rate | 1.50 | |
+| Bank | | 10,011.50 |
+
+The cash expense VAT report includes taxed payment fees when the viewer has
+`payment:read` as well as `cash_expense:read`. Each voucher contributes once regardless of
+allocations and attachments. Reversals contribute negative amounts on their own payment
+dates. Supplier fields are blank on fee rows. The document link opens the payment itself.
+The report lists recorded VAT and does not determine eligibility for a tax return.
+
+Apply `20261219030000_bank_fee_tax_snapshot` before using the updated services. Historical
+vouchers retain their recorded tax and original journal lines, including split bank credits.
+No tax code is inferred for them. Verify the new paths with `payments.integration.spec.ts`,
+`payment-dtos.spec.ts`, `payment-export.spec.ts` and `apps/web/e2e/payment-vouchers.cjs`.
+
+### Existing endpoints
+
 - Existing create endpoints and permissions remain: `POST /v1/customer-receipts` and
   `POST /v1/supplier-payments`.
 - Add `counterpartyKind` (`CUSTOMER`, `SUPPLIER`, `EMPLOYEE`, `ACCOUNT`). Account requires

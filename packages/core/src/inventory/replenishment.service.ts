@@ -30,7 +30,7 @@ export async function replenishmentRows(
     }),
     // Not reviewed yet (or accepted without per-line quantities): the whole requested quantity is on its way.
     db.purchaseRequestLine.groupBy({
-      by: ["itemId"],
+      by: ["itemId", "unitFactor"],
       where: {
         itemId: { in: ids },
         approvedQuantity: null,
@@ -40,7 +40,7 @@ export async function replenishmentRows(
     }),
     // Reviewed: only what was approved and is not on an order yet. The ordered part is counted as incoming.
     db.purchaseRequestLine.groupBy({
-      by: ["itemId"],
+      by: ["itemId", "unitFactor"],
       where: {
         itemId: { in: ids },
         approvedQuantity: { not: null },
@@ -49,7 +49,7 @@ export async function replenishmentRows(
       _sum: { approvedQuantity: true, orderedQuantity: true },
     }),
     db.purchaseOrderLine.groupBy({
-      by: ["itemId"],
+      by: ["itemId", "unitFactor"],
       where: {
         itemId: { in: ids },
         purchaseOrder: {
@@ -63,13 +63,39 @@ export async function replenishmentRows(
   ]);
   const data = page.map((item) => {
     const stock = stocks.find((x) => x.itemId === item.id)?.quantity ?? new Prisma.Decimal(0);
-    const unreviewed = waiting.find((x) => x.itemId === item.id)?._sum;
-    const reviewed = approved.find((x) => x.itemId === item.id)?._sum;
-    const requested = new Prisma.Decimal(unreviewed?.quantity ?? 0)
-      .plus(reviewed?.approvedQuantity ?? 0)
-      .minus(reviewed?.orderedQuantity ?? 0);
-    const order = orders.find((x) => x.itemId === item.id)?._sum;
-    const incoming = (order?.quantity ?? new Prisma.Decimal(0)).minus(order?.receivedQuantity ?? 0);
+    // Quantities on open documents are in their original packaging. Replenish in stock units.
+    const requested = waiting
+      .filter((x) => x.itemId === item.id)
+      .reduce(
+        (sum, row) => sum.plus(row.unitFactor.times(row._sum.quantity ?? 0)),
+        new Prisma.Decimal(0),
+      )
+      .plus(
+        approved
+          .filter((x) => x.itemId === item.id)
+          .reduce(
+            (sum, row) =>
+              sum.plus(
+                row.unitFactor.times(
+                  new Prisma.Decimal(row._sum.approvedQuantity ?? 0).minus(
+                    row._sum.orderedQuantity ?? 0,
+                  ),
+                ),
+              ),
+            new Prisma.Decimal(0),
+          ),
+      );
+    const incoming = orders
+      .filter((x) => x.itemId === item.id)
+      .reduce(
+        (sum, row) =>
+          sum.plus(
+            row.unitFactor.times(
+              new Prisma.Decimal(row._sum.quantity ?? 0).minus(row._sum.receivedQuantity ?? 0),
+            ),
+          ),
+        new Prisma.Decimal(0),
+      );
     const suggested = Prisma.Decimal.max(
       0,
       item.reorderPoint.minus(stock).minus(requested).minus(incoming),

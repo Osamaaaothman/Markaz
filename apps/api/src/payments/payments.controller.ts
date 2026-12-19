@@ -40,6 +40,7 @@ async function mapPaymentErrors<T>(work: Promise<T>): Promise<T> {
       case "NOT_FOUND":
         throw new NotFoundException(body);
       case "OVER_ALLOCATED":
+      case "PAYMENT_KEY_CONFLICT":
       case "ALREADY_VOIDED":
       case "INSUFFICIENT_BALANCE":
         throw new ConflictException(body);
@@ -202,6 +203,8 @@ function toInput(direction: PaymentDirection, dto: CreatePaymentDto) {
     ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
     allocations: dto.allocations,
     bankFee: dto.bankFee,
+    bankFeeTaxCodeId: dto.bankFeeTaxCodeId,
+    bankFeeTaxDeductible: dto.bankFeeTaxDeductible,
     bankFeeTax: dto.bankFeeTax,
   };
 }

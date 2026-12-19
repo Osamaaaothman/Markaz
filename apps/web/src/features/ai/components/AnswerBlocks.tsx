@@ -1,3 +1,4 @@
+import { openLinkedRecord, recordRowProps } from "../../../shared/ui/record-row";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { formatCalendarDate } from "../../../shared/lib/format-date";
@@ -79,10 +80,10 @@ export function AnswerBlocks({ blocks, currency, onChoose, onSwitchMode, onAskAn
                     <thead><tr>{b.columns.map((c) => <th key={c.key}>{t(c.labelKey)}</th>)}</tr></thead>
                     <tbody>
                       {b.rows.map((r, ri) => (
-                        <tr key={ri} style={{ animationDelay: `${ri * 35}ms` }}>
+                        <tr key={ri} {...(r["_link"] ? { ...recordRowProps, onClick: openLinkedRecord } : {})} style={{ animationDelay: `${ri * 35}ms` }}>
                           {b.columns.map((c, ci) => (
                             <td key={c.key} className={c.format === "money" || c.format === "number" ? "ai-table__num" : undefined}>
-                              {ci === 0 && r["_link"] ? <Link to={r["_link"]}>{cell(r[c.key], c.format, currency, lang)}</Link> : !c.format || c.format === "text" ? valueLabel(i18n, cell(r[c.key], c.format, currency, lang)) : cell(r[c.key], c.format, currency, lang)}
+                              {ci === 0 && r["_link"] ? <Link data-record-link to={r["_link"]}>{cell(r[c.key], c.format, currency, lang)}</Link> : !c.format || c.format === "text" ? valueLabel(i18n, cell(r[c.key], c.format, currency, lang)) : cell(r[c.key], c.format, currency, lang)}
                             </td>
                           ))}
                         </tr>

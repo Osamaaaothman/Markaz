@@ -1,3 +1,4 @@
+import { recordRows } from "../../shared/ui/record-row";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
@@ -76,7 +77,7 @@ export function DepreciationRunDetailPage(): React.JSX.Element {
         </div>
       </div>
 
-      <DataTable value={[...run.lines]} className="erp-table" size="small" stripedRows showGridlines selectionMode="single" onRowClick={(e) => void navigate(`/fixed-assets/${(e.data as DepreciationLine).assetId}`)}>
+      <DataTable value={[...run.lines]} className="erp-table" size="small" stripedRows showGridlines {...recordRows((e) => void navigate(`/fixed-assets/${(e.data as DepreciationLine).assetId}`))}>
         <Column header={t("fixedAssets.fields.number")} body={(l: DepreciationLine) => <span className="coa-code" dir="ltr">{l.assetNumber}</span>} />
         <Column header={t("fixedAssets.fields.name")} body={(l: DepreciationLine) => localizedName({ name: l.assetName, nameAr: l.assetNameAr }, i18n.language)} />
         <Column header={t("fixedAssets.fields.category")} body={(l: DepreciationLine) => localizedName({ name: l.categoryName, nameAr: l.categoryNameAr }, i18n.language)} />

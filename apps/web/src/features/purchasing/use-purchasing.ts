@@ -83,7 +83,7 @@ export function usePurchaseRequest(id: string | null) {
 export interface CreatePurchaseRequestPayload {
   readonly warehouseId: string;
   readonly notes?: string;
-  readonly lines: readonly { readonly itemId: string; readonly quantity: string; readonly notes?: string }[];
+  readonly lines: readonly { readonly itemId: string; readonly unitName?: string | undefined; readonly quantity: string; readonly notes?: string }[];
 }
 
 export function useCreatePurchaseRequest(submissionKey?: string) {
@@ -237,6 +237,7 @@ export interface CreatePurchaseOrderPayload {
   readonly purchaseRequestId?: string;
   readonly lines: readonly {
     readonly itemId: string;
+    readonly unitName?: string | undefined;
     readonly quantity: string;
     readonly unitPrice: string;
     readonly taxCodeId: string;

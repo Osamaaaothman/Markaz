@@ -36,3 +36,37 @@ There is no schema migration or new dependency.
 Validation covers server DTOs, real-PostgreSQL row selection/filtering/isolation,
 oversized-export rejection, escaped bilingual PDF HTML and recipient-ready email
 copy. Visual fixtures include single-row and 70-row Arabic/English reports.
+
+## Inventory lists and record navigation
+
+Stock movements accept optional `customerId` and `supplierId` UUIDs on both the
+list and export. The role is determined by the source transaction. When both
+filters are set the result includes either party in its selected role, narrowed
+by all other filters. Internal movements are excluded from a party filter.
+Opening a stock balance row selects the item and warehouse on the movement card.
+
+`GET /v1/goods-receipts` and `GET /v1/stock-issues` now include complete document
+lines. The detail, expanded list and reports use the same quantity, unit snapshot,
+unit cost and value. Older lines fall back to the item's base unit. Optional
+`search`, `warehouseId`, `from` and `to` narrow the documents. Search matches the
+document number, warehouse, item name/code, receipt supplier, order or reference,
+or issue cost centre. Date bounds are inclusive document dates (YYYY-MM-DD).
+An item match includes the whole document.
+
+Append `/export` to either endpoint with `format=xlsx|pdf` and optional `lang=ar|en`.
+Both endpoints require their original document read permission. The server applies
+the same filters, ignores client pagination and walks all matching pages up to
+20,000 lines. Larger exports fail explicitly with `INVENTORY_DOCUMENT_EXPORT_LIMIT`.
+Print uses the same PDF. Each Excel row repeats its document references. User
+strings and identifiers stay literal, and decimal values beyond Excel's reliable
+precision remain text.
+
+DataGrid record lists use explicit `onRowClick` destinations. Reports with links
+reuse a marked `data-record-link`, so totals and rows without accessible details
+stay inert. Enter and Space activate a focused row. Buttons, links, selection,
+expansion, inputs, text selection and modifier clicks retain their own behavior.
+Do not assign a row action to an editable line or to a destructive operation.
+
+Run `node apps/web/e2e/stock-lists.cjs` against Vite on 127.0.0.1:5179 for the
+Arabic and English browser fixtures. The fixture intercepts the API. Posting
+and company isolation use the real PostgreSQL stock-movement and sales suites.

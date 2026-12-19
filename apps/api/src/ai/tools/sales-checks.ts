@@ -1,7 +1,7 @@
 import type { ToolContext } from "@erp/ai";
 import {
-  assertNotFutureDate, averageUnitCost, billedDeliveryLines, findOpenFiscalPeriod,
-  remainingDeliveryQuantities, resolveEgsUnitId, SalesError, type SalesInvoiceIssueContext,
+  assertNotFutureDate, averageUnitCost, deliveryBalances, findOpenFiscalPeriod,
+  resolveEgsUnitId, SalesError, type SalesInvoiceIssueContext,
 } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { SalesInvoiceIssueGuard } from "../../compliance/sales-invoice-issue.guard.js";
@@ -55,6 +55,7 @@ export async function issueWarnings(db: PrismaClient, companyId: string, input: 
 type StockLine = {
   itemId?: string | null | undefined;
   quantity: string;
+  unitFactor?: Prisma.Decimal | undefined;
   salesOrderLineId?: string | undefined;
   unitPrice?: string | undefined;
 };
@@ -63,8 +64,8 @@ export async function stockReadiness(db: PrismaClient, ctx: ToolContext, warehou
   const warnings = new Set<string>();
   const fields: { labelKey: string; value: string }[] = [];
   const totals = new Map<string, Prisma.Decimal>();
-  for (const { itemId, quantity } of lines)
-    if (itemId) totals.set(itemId, (totals.get(itemId) ?? zero).plus(quantity));
+  for (const { itemId, quantity, unitFactor } of lines)
+    if (itemId) totals.set(itemId, (totals.get(itemId) ?? zero).plus(new Prisma.Decimal(quantity).times(unitFactor ?? 1)));
   if (totals.size === 0) return { warnings: [], fields };
   try {
     const stock = await db.itemWarehouseStock.findMany({
@@ -80,7 +81,7 @@ export async function stockReadiness(db: PrismaClient, ctx: ToolContext, warehou
         if (canRead) fields.push({ labelKey: "ai.col.availableStock", value: `${row ? row.item.code + " · " : ""}${requested.toString()} / ${available.toString()}` });
       }
       const cost = row && row.quantity.gt(0) ? averageUnitCost(row) : row?.lastUnitCost;
-      if (cost && lines.some((l) => l.itemId === itemId && !l.salesOrderLineId && l.unitPrice && cost.gt(l.unitPrice)))
+      if (cost && lines.some((l) => l.itemId === itemId && !l.salesOrderLineId && l.unitPrice && cost.times(l.unitFactor ?? 1).gt(l.unitPrice)))
         warnings.add("ai.error.BELOW_COST");
     }
   } catch {
@@ -100,6 +101,7 @@ export type InvoiceLine = {
 
 const sourceLineSelect = {
   id: true, itemId: true, description: true, unitPrice: true, taxCodeId: true, quantity: true, invoicedQuantity: true,
+  deliveredQuantity: true, unitFactor: true, unitName: true, unitCode: true,
   salesOrder: { select: { companyId: true, customerId: true, status: true } },
 } as const;
 
@@ -116,7 +118,7 @@ export async function linkedInvoiceLines(
   const ids = [...new Set(requested?.flatMap((l) => l.salesOrderLineId ? [l.salesOrderLineId] : []))];
   if (!noteRef && !ids.length) {
     if (!requested?.length) throw new SalesError("EMPTY_DOCUMENT", "Provide lines or a saved delivery note");
-    return { lines: requested, note: null };
+    return { lines: requested, note: null, units: undefined, stockLines: requested };
   }
   if (noteRef && !await ctx.can("sales_delivery_note", "read"))
     throw new SalesError("ORDER_LINE_NOT_FOUND", "Cannot read the source delivery note");
@@ -124,7 +126,6 @@ export async function linkedInvoiceLines(
     where: { companyId, OR: [{ id: noteRef }, { number: noteRef }] },
     select: {
       id: true, number: true, customerId: true, warehouseId: true,
-      salesInvoices: billedDeliveryLines,
       lines: {
         orderBy: { lineNumber: "asc" },
         select: { quantity: true, salesOrderLineId: true, salesOrderLine: { select: sourceLineSelect } },
@@ -133,7 +134,8 @@ export async function linkedInvoiceLines(
   }) : null;
   if (noteRef && !note) throw new SalesError("ORDER_LINE_NOT_FOUND", "Delivery note not found");
   if (note && note.customerId !== customerId) throw new SalesError("CUSTOMER_MISMATCH", "Delivery belongs to a different customer");
-  const available = note ? remainingDeliveryQuantities(note) : null;
+  const balances = note ? (await deliveryBalances(db, companyId, [note])).get(note.id) : undefined;
+  const available = new Map(balances?.map((line) => [line.salesOrderLineId, line.remainingQuantity]));
   const sources = note
     ? [...new Map(note.lines.map((l) => [l.salesOrderLineId, l.salesOrderLine])).values()]
     : await db.salesOrderLine.findMany({ where: { id: { in: ids }, salesOrder: { companyId } }, select: sourceLineSelect });
@@ -144,7 +146,10 @@ export async function linkedInvoiceLines(
     if (["CANCELLED", "INVOICED"].includes(source.salesOrder.status))
       throw new SalesError("INVALID_STATE", "Order is no longer open for invoicing");
     const open = source.quantity.minus(source.invoicedQuantity);
-    remaining.set(source.id, Prisma.Decimal.min(open, available?.get(source.id) ?? open));
+    // Direct order invoices also consume the delivered allowance, even without a note reference.
+    remaining.set(source.id, note
+      ? Prisma.Decimal.min(open, available.get(source.id) ?? 0, source.deliveredQuantity.minus(source.invoicedQuantity))
+      : open);
   }
   const lines = requested ?? sources.flatMap((source): InvoiceLine[] => {
     const left = remaining.get(source.id)!;
@@ -169,5 +174,9 @@ export async function linkedInvoiceLines(
     remaining.set(match.id, left);
     return { ...line, salesOrderLineId: match.id };
   });
-  return { lines: resolved, note };
+  // Snapshots come only from the order. Keep these internal fields out of the invoice DTO.
+  const byId = new Map(sources.map((source) => [source.id, source]));
+  const units = resolved.map((line) => line.salesOrderLineId ? byId.get(line.salesOrderLineId) : undefined);
+  const stockLines = resolved.map((line, i) => ({ ...line, unitFactor: units[i]?.unitFactor }));
+  return { lines: resolved, note, units, stockLines };
 }

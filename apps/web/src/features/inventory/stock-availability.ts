@@ -2,6 +2,7 @@ import { Money } from "@erp/shared";
 
 export interface StockLine {
   readonly itemId: string;
+  readonly unitFactor?:string;
   readonly warehouseId: string;
   readonly quantity: string;
 }
@@ -23,7 +24,7 @@ export function stockAvailability(
     const total = lines
       .filter((l) => l.itemId === line.itemId && (scope === "company" || l.warehouseId === line.warehouseId))
       .reduce(
-        (sum, l) => (quantityPattern.test(l.quantity) ? sum.add(Money.of(l.quantity, "SAR")) : sum),
+        (sum, l) => (quantityPattern.test(l.quantity) ? sum.add(Money.of(l.quantity, "SAR").multiply(l.unitFactor||"1")) : sum),
         Money.zero("SAR"),
       );
     const remaining = Money.of(onHand, "SAR").subtract(total);

@@ -1,0 +1,289 @@
+/* Lists and read-only reports. Leave editors, dialogs and the chart-of-accounts tree
+   on their own spacing. Table cell heights are minima, so labels can wrap. */
+html[data-design] .erp-shell__content {
+  --mk-list-row: 3.25rem;
+  --mk-list-head: 2.5rem;
+  --mk-list-action: 2rem;
+  --mk-list-inset: var(--mk-space-3);
+  --mk-list-label: color-mix(in srgb, var(--mk-text-muted) 76%, var(--mk-text));
+  --mk-list-tint: color-mix(in srgb, var(--mk-surface-2) 64%, var(--mk-surface));
+}
+
+html[data-design="precision"] .erp-shell__content {
+  --mk-list-row: 2.625rem;
+  --mk-list-head: 2.25rem;
+  --mk-list-action: 1.875rem;
+  --mk-list-inset: var(--mk-space-2);
+}
+
+html[data-design="canvas"] .erp-shell__content {
+  --mk-list-row: 3.875rem;
+  --mk-list-head: 2.75rem;
+  --mk-list-action: 2.25rem;
+  --mk-list-inset: var(--mk-space-4);
+}
+
+/* Keep the search, all supplied filters, export actions, column picker and count. */
+html[data-design] .erp-shell__content .mk-grid:where(:not(form *, .erp-form *, .p-dialog *, .erp-dashboard *)) {
+  min-inline-size: 0;
+  gap: var(--mk-space-2);
+
+  & > .mk-grid__toolbar {
+    gap: var(--mk-space-2);
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  & .mk-grid__search {
+    flex: 1 1 16rem;
+    min-inline-size: min(100%, 12rem);
+    max-inline-size: 32rem;
+    margin-inline-end: auto;
+  }
+
+  & .mk-grid__search > i {
+    inset-inline: var(--mk-space-2) auto;
+    color: var(--mk-text-muted);
+  }
+
+  & .mk-grid__search > .p-inputtext {
+    padding-inline: 2rem var(--mk-space-2);
+    background: transparent;
+    border-color: transparent;
+    color: var(--mk-text);
+  }
+
+  & .mk-grid__search > .p-inputtext::placeholder {
+    color: var(--mk-list-label);
+  }
+
+  & .mk-grid__search > .p-inputtext:enabled:hover {
+    background: var(--mk-surface-2);
+    border-color: var(--mk-border);
+  }
+
+  & .mk-grid__search > .p-inputtext:enabled:focus {
+    background: var(--mk-surface);
+    border-color: var(--mk-primary);
+  }
+
+  & .mk-grid__toolbar > .p-button-outlined:is(.p-button-secondary, [aria-haspopup="dialog"]) {
+    padding-inline: var(--mk-space-3);
+    background: transparent;
+    border-color: transparent;
+    border-radius: var(--mk-radius-sm);
+    color: var(--mk-list-label);
+    font-weight: var(--mk-weight-medium);
+    box-shadow: none;
+  }
+
+  & .mk-grid__toolbar > .p-button-outlined:is(.p-button-secondary, [aria-haspopup="dialog"]):enabled:hover {
+    background: var(--mk-surface-3);
+    border-color: transparent;
+    color: var(--mk-text);
+    transform: none;
+  }
+
+  & .mk-grid__toolbar .p-button:focus-visible {
+    outline: 2px solid var(--mk-primary);
+    outline-offset: -2px;
+  }
+
+  & .mk-grid__count {
+    color: var(--mk-list-label);
+    font-size: var(--mk-text-sm);
+  }
+
+  & .mk-grid__search ~ .mk-grid__count {
+    margin-inline-start: 0;
+  }
+}
+
+/* Table wrappers retain the existing sticky vs. side-scrolling behaviour. */
+html[data-design] .erp-shell__content .erp-table.p-datatable:where(:not(form *, .erp-form *, .p-dialog *, .erp-dashboard *)) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+
+  & .p-datatable-table {
+    border-spacing: 0;
+    padding-inline: 0;
+  }
+
+  & .p-datatable-thead > tr:only-child > th {
+    inset-block-start: var(--mk-topbar-h);
+    border: 0;
+    box-shadow: none;
+  }
+
+  & .p-sortable-column .p-column-header-content {
+    gap: var(--mk-space-1);
+  }
+
+  & .p-sortable-column .p-sortable-column-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+    margin: 0;
+    color: var(--mk-text-muted);
+  }
+
+  & .p-sortable-column.p-highlight,
+  & .p-sortable-column.p-highlight .p-sortable-column-icon {
+    color: var(--mk-primary);
+  }
+
+  & th.p-sortable-column:not(.p-highlight):hover {
+    background: var(--mk-surface-3);
+    color: var(--mk-text);
+  }
+
+  & .p-datatable-tbody > tr.mk-record-row:focus-visible {
+    outline: 2px solid var(--mk-primary);
+    outline-offset: -2px;
+  }
+
+  & .p-datatable-tbody > tr > td > .erp-button-link {
+    font-weight: var(--mk-weight-medium);
+  }
+
+  & .p-datatable-tbody > tr > td > .erp-button-link:not(:hover, :focus-visible) {
+    text-decoration: none;
+  }
+
+  & .p-datatable-tbody > tr > td > :is(.p-row-toggler, .p-button-icon-only.p-button-text) {
+    width: var(--mk-list-action);
+    height: var(--mk-list-action);
+    padding: 0;
+    border-radius: var(--mk-radius-sm);
+    box-shadow: none;
+  }
+
+  & .p-datatable-tbody > tr > td > .p-button-icon-only.p-button-text:focus-visible {
+    outline: 2px solid var(--mk-primary);
+    outline-offset: -2px;
+  }
+
+  & .p-datatable-tbody > tr > td > .p-button-icon-only.p-button-text .pi {
+    font-size: 0.875rem;
+  }
+}
+
+html[dir="rtl"] .erp-shell__content .mk-grid:where(:not(form *, .erp-form *, .p-dialog *, .erp-dashboard *))
+  .p-row-toggler[aria-expanded="false"] .p-row-toggler-icon {
+  transform: scaleX(-1);
+}
+
+/* Target the list rows directly so input tables nested in an expansion keep their own styles. */
+html[data-design] .erp-shell__content :is(.erp-table.p-datatable > .p-datatable-wrapper > table, table.pos-table, table.stock-lines):where(:not(form *, .erp-form *, .p-dialog *, .erp-dashboard *)) {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+
+  & > thead > tr > th {
+    height: var(--mk-list-head);
+    padding: var(--mk-space-1) var(--mk-list-inset);
+    background: var(--mk-list-tint);
+    color: var(--mk-list-label);
+    font-size: var(--mk-text-sm);
+    font-weight: var(--mk-weight-medium);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  & > thead > tr:only-child > th:first-child {
+    border-start-start-radius: var(--mk-radius-sm);
+    border-end-start-radius: var(--mk-radius-sm);
+  }
+
+  & > thead > tr:only-child > th:last-child {
+    border-start-end-radius: var(--mk-radius-sm);
+    border-end-end-radius: var(--mk-radius-sm);
+  }
+
+  & > tbody > tr:where(:not(.p-datatable-emptymessage, .p-datatable-row-expansion)) > td {
+    height: var(--mk-list-row);
+    padding: var(--mk-space-1) var(--mk-list-inset);
+    border: 0;
+    border-block-end: 1px solid var(--mk-border);
+    border-radius: 0;
+    background: var(--mk-surface);
+    color: var(--mk-text);
+    font-size: var(--mk-text-base);
+    line-height: 1.6;
+  }
+
+  & > tbody > tr.mk-record-row:not(.p-highlight):hover > td {
+    background: color-mix(in srgb, var(--mk-primary) 6%, var(--mk-surface));
+  }
+
+  & > tbody > tr.p-highlight > td {
+    background: color-mix(in srgb, var(--mk-primary) 14%, var(--mk-surface));
+  }
+}
+
+/* Keep the page size picker and all first/previous/next/last controls accessible. */
+html[data-design] .erp-shell__content .mk-grid:where(:not(form *, .erp-form *, .p-dialog *, .erp-dashboard *)) .p-paginator.p-component {
+  gap: var(--mk-space-1);
+  padding: var(--mk-space-3) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mk-list-label);
+
+  & .p-paginator-current {
+    order: -1;
+    margin-inline: 0;
+    padding: 0;
+    color: inherit;
+    font-size: var(--mk-text-sm);
+  }
+
+  & .p-dropdown {
+    min-height: var(--mk-list-action);
+    height: auto;
+    margin-inline: var(--mk-space-2) auto;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  & .p-dropdown:is(:hover, .p-focus) {
+    border-color: var(--mk-border-strong);
+  }
+
+  & .p-dropdown .p-dropdown-label {
+    padding: var(--mk-space-1) var(--mk-space-2);
+    font-size: var(--mk-text-sm);
+  }
+
+  & .p-dropdown .p-dropdown-trigger {
+    width: 1.75rem;
+  }
+
+  & .p-paginator-element {
+    min-width: var(--mk-list-action);
+    height: var(--mk-list-action);
+    border-radius: var(--mk-radius-sm);
+    color: var(--mk-list-label);
+    font-size: var(--mk-text-sm);
+    font-weight: var(--mk-weight-regular);
+  }
+
+  & .p-paginator-element.p-highlight {
+    background: color-mix(in srgb, var(--mk-primary) 12%, var(--mk-surface));
+    color: var(--mk-primary);
+    font-weight: var(--mk-weight-semibold);
+  }
+
+  & .p-paginator-element:focus-visible {
+    outline: 2px solid var(--mk-primary);
+    outline-offset: -2px;
+  }
+}
+
+@media (pointer: coarse) {
+  html[data-design] .erp-shell__content {
+    --mk-list-action: 2.75rem;
+  }
+}

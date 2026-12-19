@@ -31,7 +31,7 @@ export async function quotationToPdfHtml(params: {
   const lineRows = quotation.lines
     .map(
       (l) =>
-        `<tr><td>${escapeHtml(l.description)}</td><td class="amount">${escapeHtml(Number(l.quantity).toString())}</td><td class="amount">${money(l.unitPrice)}</td><td class="amount">${money(l.netAmount)}</td><td class="amount">${escapeHtml(Number(l.taxRate).toString())}%</td><td class="amount">${money(l.taxAmount)}</td></tr>`,
+        `<tr><td>${escapeHtml(l.description)}</td><td class="amount">${escapeHtml(l.quantity.replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1"))}${l.unitName ? ` <bdi>${escapeHtml(l.unitName)}</bdi>` : ""}</td><td class="amount">${money(l.unitPrice)}</td><td class="amount">${money(l.netAmount)}</td><td class="amount">${escapeHtml(Number(l.taxRate).toString())}%</td><td class="amount">${money(l.taxAmount)}</td></tr>`,
     )
     .join("");
 

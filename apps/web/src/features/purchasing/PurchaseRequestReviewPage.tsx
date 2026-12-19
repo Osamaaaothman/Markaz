@@ -66,7 +66,7 @@ export function PurchaseRequestReviewPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }}
+          <DataGrid onRowClick={(e) => setViewId((e.data as PurchaseRequestSummary).id)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }}
             value={requests}
             className="erp-table"
             stripedRows
