@@ -422,6 +422,24 @@ describeIfDb("Sales (M6, quotation to invoice) — real database", () => {
     expect(detail.goodsDeliveryNote).toEqual({ id: note.id, number: note.number });
     expect(detail.salesOrder?.id).toBe(order.id);
     expect(detail.journalEntryId).toBe(result.journalEntryId);
+    // The order still has one unit, but the referenced note has none. A replay
+    // with a new submission key must not invoice the same handover twice.
+    await expect(invoices.createInvoice(
+      { customerId, goodsDeliveryNoteId: note.id, invoiceDate: today, lines: [{ itemId, warehouseId, salesOrderLineId: lineId, quantity: "1", unitPrice: "100", taxCodeId: vat15 }] },
+      actor, cid(), newId(),
+    )).rejects.toMatchObject({ code: "OVER_INVOICED" });
+    expect(await prisma.salesInvoice.count({ where: { companyId, goodsDeliveryNoteId: note.id } })).toBe(1);
+  });
+
+  it("rolls back a stock shortage at posting when the assistant requires available inventory", async () => {
+    const before = await prisma.itemWarehouseStock.findFirstOrThrow({ where: { companyId, itemId, warehouseId } });
+    const count = await prisma.salesInvoice.count({ where: { companyId } });
+    await expect(invoices.createInvoice(
+      { customerId, invoiceDate: today, requireStockOnHand: true, lines: [{ itemId, warehouseId, quantity: "9999", unitPrice: "100", taxCodeId: vat15 }] },
+      actor, cid(), newId(),
+    )).rejects.toMatchObject({ code: "INSUFFICIENT_STOCK" });
+    expect(await prisma.salesInvoice.count({ where: { companyId } })).toBe(count);
+    expect((await prisma.itemWarehouseStock.findUniqueOrThrow({ where: { id: before.id } })).quantity.equals(before.quantity)).toBe(true);
   });
 
 });

@@ -1,6 +1,7 @@
 export * from "./contracts.js";
 export * from "./reference.js";
 export * from "./inventory/weighted-average.util.js";
+export * from "./inventory/return-amount.util.js";
 export * from "./inventory/stock-row.repo.js";
 export * from "./inventory/warehouse.service.js";
 export * from "./inventory/item.service.js";

@@ -510,11 +510,15 @@ export class SalesController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
     @IdempotencyKey() idempotencyKey: string,
+    // The assistant opts into a stricter posting check. Interactive invoices
+    // keep the existing explicit shortage workflow. Never taken from the body.
+    requireStockOnHand = false,
   ): Promise<SalesInvoiceResult> {
     return mapSalesErrors(
       this.invoices.createInvoice(
         {
           customerId: dto.customerId,
+          ...(requireStockOnHand ? { requireStockOnHand } : {}),
           invoiceDate: new Date(dto.invoiceDate),
           ...(dto.goodsDeliveryNoteId !== undefined ? { goodsDeliveryNoteId: dto.goodsDeliveryNoteId } : {}),
           ...(dto.actualDeliveryDate !== undefined ? { actualDeliveryDate: new Date(dto.actualDeliveryDate) } : {}),

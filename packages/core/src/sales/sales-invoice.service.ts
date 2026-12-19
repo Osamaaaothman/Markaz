@@ -32,6 +32,8 @@ import {
   dateOnly,
   lockCustomer,
   resolveEgsUnitId,
+  billedDeliveryLines,
+  remainingDeliveryQuantities,
   resolveSalesLines,
   totalsOf,
   type SalesLineInput,
@@ -62,6 +64,8 @@ export interface SalesInvoiceLineInput extends SalesLineInput {
 
 export interface CreateSalesInvoiceInput {
   readonly customerId: string;
+  // Automated approval must not silently turn a stock shortage into a provisional posting.
+  readonly requireStockOnHand?: boolean;
   readonly goodsDeliveryNoteId?: string | undefined;
   readonly invoiceDate: Date;
   readonly actualDeliveryDate?: Date | undefined;
@@ -366,14 +370,25 @@ export class SalesInvoiceService {
         }
       });
 
-      // A delivery note named as the source must belong to the same order the lines come from.
+      // Recheck the note's own balance under the order line locks, not just the
+      // whole order balance (two different requests can name the same delivery).
       if (input.goodsDeliveryNoteId) {
         const note = await tx.goodsDeliveryNote.findFirst({
           where: { id: input.goodsDeliveryNoteId, companyId: actor.companyId },
-          select: { salesOrderId: true },
+          select: {
+            salesOrderId: true,
+            lines: { select: { salesOrderLineId: true, quantity: true } },
+            salesInvoices: billedDeliveryLines,
+          },
         });
-        if (!note || !orderLines.some((l) => l.salesOrderId === note.salesOrderId))
+        if (!note || !claimed.size || orderLines.some((l) => l.salesOrderId !== note.salesOrderId))
           throw new SalesError("ORDER_LINE_MISMATCH", "The delivery note does not belong to this order");
+        const available = remainingDeliveryQuantities(note);
+        for (const [id, quantity] of claimed) {
+          const left = available.get(id);
+          if (!left) throw new SalesError("ORDER_LINE_MISMATCH", "Order line is not on this delivery note");
+          if (quantity.gt(left)) throw new SalesError("OVER_INVOICED", "This quantity is no longer available on the delivery note");
+        }
       }
 
       // ── stock lines: take the goods out at weighted-average cost ──
@@ -402,6 +417,8 @@ export class SalesInvoiceService {
             line.lineNumber,
           );
         const stock = await lockStockRow(tx, actor.companyId, line.itemId, warehouse.id);
+        if (input.requireStockOnHand && stock.state.quantity.lessThan(line.quantity))
+          throw new SalesError("INSUFFICIENT_STOCK", "Stock changed. Review the warehouse and quantity", line.lineNumber);
         const referenceCost = stock.state.quantity.greaterThan(0)
           ? averageUnitCost(stock.state)
           : stock.lastUnitCost;

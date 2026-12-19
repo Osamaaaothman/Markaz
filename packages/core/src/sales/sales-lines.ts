@@ -102,6 +102,30 @@ export function totalsOf(lines: readonly { net: Prisma.Decimal; tax: Prisma.Deci
   return { net, tax, gross: net.plus(tax) };
 }
 
+// A delivery may split an order line into several handovers. A partial invoice
+// consumes only that note's quantity, and a voided invoice releases it again.
+export function remainingDeliveryQuantities(note: {
+  lines: readonly { salesOrderLineId: string; quantity: Prisma.Decimal }[];
+  salesInvoices: readonly { lines: readonly { salesOrderLineId: string | null; quantity: Prisma.Decimal }[] }[];
+}): Map<string, Prisma.Decimal> {
+  const available = new Map<string, Prisma.Decimal>();
+  for (const line of note.lines) {
+    available.set(line.salesOrderLineId, (available.get(line.salesOrderLineId) ?? new Prisma.Decimal(0)).plus(line.quantity));
+  }
+  for (const invoice of note.salesInvoices) {
+    for (const { salesOrderLineId, quantity } of invoice.lines) {
+      const remaining = salesOrderLineId ? available.get(salesOrderLineId) : undefined;
+      if (salesOrderLineId && remaining) available.set(salesOrderLineId, remaining.minus(quantity));
+    }
+  }
+  return available;
+}
+
+export const billedDeliveryLines = {
+  where: { documentType: "INVOICE", voidRecord: { is: null } },
+  select: { lines: { select: { salesOrderLineId: true, quantity: true } } },
+} as const;
+
 export const blankToNull = (v: string | null | undefined): string | null => (v?.trim() ? v.trim() : null);
 export const dateOnly = (d: Date): string => d.toISOString().slice(0, 10);
 
