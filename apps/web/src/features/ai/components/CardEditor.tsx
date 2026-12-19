@@ -11,7 +11,9 @@ import { useAllEmployees } from "../../hr/use-hr";
 import { useAllItems } from "../../inventory/use-items";
 import { useAllWarehouses } from "../../inventory/use-warehouses";
 import { useTaxCodes } from "../../purchasing/use-invoicing";
-import { fetchItemForm, reviseItem, type ChangeItem, type ChangePreview, type FormSchema } from "../ai-api";
+import { fetchItemForm, reviseItem, type ChangeItem, type RevisedItem, type FormSchema } from "../ai-api";
+import { useAiStore } from "../ai-store";
+import { issueMessage } from "../issue-message";
 import { valueLabel } from "../value-label";
 import "./card-editor.css";
 
@@ -54,7 +56,8 @@ function clean(value: unknown): unknown {
 interface EditorProps {
   conversationId: string;
   change: ChangeItem;
-  onSaved: (args: Args, preview: ChangePreview, dependsOn?: string[]) => void;
+  onSaved: (result: RevisedItem) => Promise<void>;
+  focusField?: string | undefined;
   onClose: () => void;
   onSavingChange?: (saving: boolean) => void;
 }
@@ -99,15 +102,26 @@ export function CardEditor(props: EditorProps): React.JSX.Element {
   return <EditForm key={props.conversationId + ":" + props.change.key} {...props} />;
 }
 
-function EditForm({ conversationId, change, onSaved, onClose, onSavingChange }: EditorProps): React.JSX.Element {
+function EditForm({ conversationId, change, focusField, onSaved, onClose, onSavingChange }: EditorProps): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const formRef = useRef<HTMLFormElement>(null);
   const submitting = useRef(false);
   const [schema, setSchema] = useState<FormSchema | null>(null);
   const [values, setValues] = useState<Args>(change.args);
   const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [revision, setRevision] = useState(change.revision);
+  const draftKey = conversationId + ":" + change.key;
+  const [restored, setRestored] = useState(false);
+  const discardDraft = (): void => {
+    useAiStore.setState((s) => {
+      const edits = { ...s.edits };
+      delete edits[draftKey];
+      return { edits };
+    });
+  };
   const [error, setError] = useState<EditError | null>(null);
-  const needsWarehouse = change.preview.warningKeys?.includes("ai.warn.warehouseRequired") === true;
+  const needsWarehouse = change.preview.warningKeys?.some((k) => k === "ai.warn.warehouseRequired" || k === "ai.error.WAREHOUSE_REQUIRED") === true;
   const allRemaining = change.tool === "purchasing_receiveOrder" || change.tool === "sales_createDeliveryNote";
 
   useEffect(() => {
@@ -115,16 +129,27 @@ function EditForm({ conversationId, change, onSaved, onClose, onSavingChange }: 
     fetchItemForm(conversationId, change.key)
       .then((form) => {
         if (!live) return;
+        const draft = useAiStore.getState().edits[draftKey];
+        const version = form.revision ?? change.revision;
+        setRevision(version);
         setSchema(editSchema(form.schema, needsWarehouse));
-        setValues(form.args);
+        if (draft && draft.revision === version) {
+          setValues(draft.values);
+          setRestored(true);
+        } else {
+          setValues(form.args);
+          if (draft) setError({ code: "CHANGE_STALE" });
+        }
       })
-      .catch(() => { if (live) setError({ code: "TOOL_FAILED" }); });
+      .catch((e: unknown) => { if (live) setError({ code: isAxiosError<{code?: string}>(e) ? e.response?.data.code ?? "NETWORK" : "NETWORK" }); });
     return () => { live = false; };
-  }, [conversationId, change.key, needsWarehouse]);
+  }, [conversationId, change.key, change.revision, needsWarehouse, draftKey, retry]);
 
   useEffect(() => {
-    if (schema) formRef.current?.querySelector<HTMLElement>(".ai-edit__fields :is(input:not([disabled]), button)")?.focus();
-  }, [schema]);
+    if (!schema) return;
+    const preferred = focusField ? formRef.current?.querySelector<HTMLElement>(`[data-field="${focusField}"] :is(input:not([disabled]), button)`) : null;
+    (preferred ?? formRef.current?.querySelector<HTMLElement>(".ai-edit__fields :is(input:not([disabled]), button)"))?.focus();
+  }, [schema, focusField]);
 
   useEffect(() => {
     if (!error) return;
@@ -144,12 +169,13 @@ function EditForm({ conversationId, change, onSaved, onClose, onSavingChange }: 
     onSavingChange?.(true);
     setError(null);
     try {
-      const res = await reviseItem(conversationId, change.key, clean(values) as Args, i18n.language);
-      if (formRef.current) onSaved(res.args, res.preview, res.dependsOn);
+      const res = await reviseItem(conversationId, change.key, clean(values) as Args, i18n.language, revision);
+      discardDraft();
+      await onSaved(res);
     } catch (e) {
       const data = isAxiosError<{ code?: string; detail?: string }>(e) ? e.response?.data : undefined;
       const paths = data?.code === "INVALID_ARGUMENTS" && typeof data.detail === "string" ? data.detail.split(/,\s*/) : [];
-      setError({ code: data?.code ?? "TOOL_FAILED", paths });
+      setError({ code: data?.code ?? "REVIEW_INTERRUPTED", paths });
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -162,9 +188,17 @@ function EditForm({ conversationId, change, onSaved, onClose, onSavingChange }: 
       aria-busy={saving || (!schema && !error)} noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
       {schema ? (
         <fieldset className="ai-edit__fields" disabled={saving}>
+          {restored ? <p className="ai-edit__hint" role="status">{t("ai.recovery.restoredEdit")}</p> : null}
+          {change.tool === "sales_createInvoice" && Boolean(values.goodsDeliveryNoteId) && (!Array.isArray(values.lines) || values.lines.length === 0)
+            ? <p className="ai-edit__hint">{t("ai.plan.deliveryLines")}</p> : null}
           <Fields schema={schema} value={values} error={error} allRemaining={allRemaining}
             needsWarehouse={needsWarehouse && (isBlank(values.warehouseCode) || values.warehouseCode === change.args.warehouseCode)}
-            onChange={(next) => { if (!submitting.current) { setValues(next); setError(null); } }} />
+            onChange={(next) => {
+              if (submitting.current) return;
+              setValues(next);
+              setError(null);
+              useAiStore.setState((s) => ({ edits: { ...s.edits, [draftKey]: { revision, values: next } } }));
+            }} />
         </fieldset>
       ) : !error ? (
         <p className="ai-edit__loading" role="status"><i className="pi pi-spin pi-spinner" aria-hidden="true" /> {t("status.loading")}</p>
@@ -172,11 +206,14 @@ function EditForm({ conversationId, change, onSaved, onClose, onSavingChange }: 
       {error ? (
         <p className="ai-edit__error" role="alert" tabIndex={-1}>
           <i className="pi pi-exclamation-circle" aria-hidden="true" />
-          {t("ai.error." + error.code, { defaultValue: t("ai.error.TOOL_FAILED") })}
+          {issueMessage(t, error.code)}
         </p>
       ) : schema ? <p className="ai-edit__hint">{t("ai.change.editHint")}</p> : null}
       <div className="ai-edit__actions">
-        <button type="button" className="ai-btn ai-btn--ghost" disabled={saving} onClick={onClose}>{t("ai.change.cancelEdit")}</button>
+        <button type="button" className="ai-btn ai-btn--ghost" disabled={saving} onClick={() => { discardDraft(); onClose(); }}>{t("ai.change.cancelEdit")}</button>
+        {error && (!schema || error.code === "CHANGE_STALE") ? (
+          <button type="button" className="ai-btn ai-btn--ghost" onClick={() => { setError(null); setRetry((n) => n + 1); }}>{t("ai.recovery.refresh")}</button>
+        ) : null}
         <button type="submit" className="ai-btn ai-btn--primary" disabled={saving || !schema}>
           <i className={saving ? "pi pi-spin pi-spinner" : "pi pi-check"} aria-hidden="true" /> {t("ai.change.saveEdit")}
         </button>
@@ -248,7 +285,7 @@ function Field({ name, path, schema, value, required, attention, allRemaining, e
     const item = shapeOf(shape.items);
     if (typeOf(item) !== "object") return null;
     const canAdd = shape.maxItems === undefined || rows.length < shape.maxItems;
-    const canRemove = rows.length > (shape.minItems ?? 0);
+    const canRemove = !required || rows.length > (shape.minItems ?? 0);
     return (
       <fieldset className={"ai-edit__lines" + invalidClass}>
         <legend>{label}</legend>
@@ -261,7 +298,7 @@ function Field({ name, path, schema, value, required, attention, allRemaining, e
                 onChange={(next) => onChange(rows.map((r, ri) => (ri === i ? next : r)))} />
             </div>
             {canRemove ? (
-              <button type="button" className="ai-btn ai-btn--ghost ai-btn--danger" aria-label={t("ai.change.removeLine") + " " + (i + 1)} onClick={() => onChange(rows.filter((_, ri) => ri !== i))}>
+              <button type="button" className="ai-btn ai-btn--ghost ai-btn--danger" aria-label={t("ai.change.removeLine") + " " + (i + 1)} onClick={() => onChange(!required && rows.length === 1 ? undefined : rows.filter((_, ri) => ri !== i))}>
                 <i className="pi pi-trash" aria-hidden="true" />
               </button>
             ) : null}
@@ -291,7 +328,7 @@ function Field({ name, path, schema, value, required, attention, allRemaining, e
   const validationKey = isBlank(value) ? "validation.required" : isDecimal(shape) ? "imports.errors.INVALID_DECIMAL" : "ai.error.INVALID_INPUT";
   const aria = { "aria-invalid": invalid, "aria-required": required, "aria-describedby": invalid ? id + "-hint" : undefined };
   const wrap = (control: React.ReactNode): React.JSX.Element => (
-    <div className={"ai-edit__field" + invalidClass + (attention ? " ai-edit__attention" : "")}>
+    <div data-field={name} className={"ai-edit__field" + invalidClass + (attention ? " ai-edit__attention" : "")}>
       <label htmlFor={id}>
         {attention && !invalid ? <i className="pi pi-exclamation-triangle" aria-hidden="true" /> : null}
         {label}{required ? <span aria-hidden="true"> *</span> : null}

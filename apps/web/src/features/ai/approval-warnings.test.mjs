@@ -2,6 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blockingWarnings } from "./approval-warnings.ts";
 
+test("invoice preflight blockers prevent approval without locking the separate delivery", () => {
+  const warningKeys = ["ai.error.COMPLIANCE_SUPPLY_DATE_REQUIRED", "ai.error.INSUFFICIENT_STOCK", "ai.error.CHECK_UNAVAILABLE"];
+  assert.deepEqual(blockingWarnings({ warningKeys }, []), warningKeys);
+  assert.deepEqual(blockingWarnings({ invoiceWarningKeys: warningKeys }, []), []);
+});
+
 test("a missing warehouse blocks even when the receipt also references an order", () => {
   const warningKeys = ["ai.warn.linesInvalid", "ai.error.DOCUMENT_NOT_FOUND", "ai.warn.warehouseRequired", "ai.error.WAREHOUSE_REQUIRED"];
   assert.deepEqual(blockingWarnings({ warningKeys }, ["order"]), ["ai.warn.warehouseRequired"]);

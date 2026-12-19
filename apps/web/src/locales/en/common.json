@@ -3878,7 +3878,8 @@
       "assets_capitalize": "Capitalizing an asset",
       "assets_depreciationRun": "Preparing depreciation",
       "load_tools": "Opening the right tools",
-      "withdraw_proposal": "Withdrawing a card to replace it"
+      "withdraw_proposal": "Withdrawing a card to replace it",
+      "plan_workflow": "Planning the requested steps"
     },
     "blocks": {
       "overview": "Company overview",
@@ -4031,7 +4032,12 @@
       "city": "City",
       "postalCode": "Postal code",
       "isActive": "Active",
-      "group": "Group account"
+      "group": "Group account",
+      "actualDeliveryDate": "Actual supply date",
+      "goodsDeliveryNoteId": "Delivery note",
+      "availableStock": "Requested / available",
+      "egsUnitId": "Issuing unit",
+      "returnConfirmed": "Physical return confirmed"
     },
     "arg": {
       "documentTotals": "Printed totals",
@@ -4121,11 +4127,19 @@
       "commercialRegistration": "Commercial registration",
       "from": "From",
       "to": "To",
-      "query": "Search"
+      "query": "Search",
+      "actualDeliveryDate": "Actual supply date",
+      "goodsDeliveryNoteId": "Delivery note number or ID",
+      "egsUnitId": "Issuing unit ID",
+      "returnConfirmed": "I confirm the goods were physically returned",
+      "salesOrderLineId": "Sales order line ID",
+      "originalLineId": "Original invoice line ID"
     },
     "value": {
       "saudi": "Saudi",
-      "nonSaudi": "Non-Saudi"
+      "nonSaudi": "Non-Saudi",
+      "yes": "Yes",
+      "no": "No"
     },
     "preview": {
       "createCustomer": "New customer",
@@ -4195,7 +4209,7 @@
       "purchase": "Purchase to payment",
       "sale": "Sale to collection",
       "actions": "Action details",
-      "progress": "{{done}} of {{total}} complete",
+      "progress": "{{done}} of {{total}} saved",
       "attention": "Needs attention",
       "review": "Review",
       "queued": "Queued",
@@ -4245,7 +4259,14 @@
       "saveEdit": "Save changes",
       "cancelEdit": "Cancel",
       "addLine": "Add line",
-      "removeLine": "Remove line"
+      "removeLine": "Remove line",
+      "issueInvoice": "Issue invoice",
+      "issueCredit": "Issue credit note",
+      "recordDelivery": "Record delivery",
+      "awaitingDelivery": "Awaiting delivery note",
+      "deliveryImpact": "Records delivery only. Issuing an invoice requires separate approval.",
+      "salesInvoiceImpact": "Posts the invoice and issues any stock items from the selected warehouse.",
+      "creditImpact": "Posts the credit note against the original invoice. Confirm any physical return first."
     },
     "error": {
       "PROVIDER_ERROR": "The AI provider returned an error. Try again in a moment.",
@@ -4327,7 +4348,32 @@
       "MODEL_NO_FILES": "The selected AI model cannot read images or files. Choose a model that does in Settings → AI.",
       "ORDER_NEEDS_APPROVAL": "The purchase order is not approved yet. Approve it first, then record the receipt.",
       "ORDER_NOT_RECEIVABLE": "Goods cannot be received on this order in its current state (cancelled or fully received).",
-      "CHANGE_NOT_FOUND": "This card is no longer waiting for a decision."
+      "CHANGE_NOT_FOUND": "This card is no longer waiting for a decision.",
+      "CHANGE_STALE": "This step changed. Refresh and review the latest version before approving.",
+      "RECOVERY_REQUIRED": "The outcome is unconfirmed. Check the saved records before attempting another change.",
+      "CHECK_UNAVAILABLE": "Could not verify all requirements. Recheck them before approving.",
+      "DUPLICATE_STEP": "This step was already attempted. Review the existing record or correct the previous step.",
+      "PLAN_INCOMPLETE": "The plan is incomplete. Review the remaining steps and resume.",
+      "REVIEW_INTERRUPTED": "Could not confirm this change. Refresh the conversation to check its status before continuing.",
+      "EGS_UNIT_REQUIRED": "Select the issuing unit for this invoice.",
+      "EGS_UNIT_NOT_FOUND": "The issuing unit was not found. Verify its ID.",
+      "ORDER_LINE_MISMATCH": "Check the order line against the item on the delivery note.",
+      "ORDER_LINE_NOT_FOUND": "Choose a valid line from the sales order.",
+      "CUSTOMER_MISMATCH": "The customer differs from the source document. Check the customer and reference.",
+      "OVER_INVOICED": "Reduce the quantity to the amount still awaiting invoicing.",
+      "INVALID_STATE": "The current document status does not allow this step. Check the source document.",
+      "OVER_DELIVERY": "The delivery quantity exceeds the remaining order quantity.",
+      "FUTURE_DATE": "Select a date that is not in the future.",
+      "VOIDED_INVOICE": "The original invoice was voided. Choose a valid invoice.",
+      "INVALID_RETURN": "Verify the original invoice and the returned quantities.",
+      "OVER_RETURN": "The return exceeds the quantity still eligible for return.",
+      "CREDIT_EXCEEDS_INVOICE": "Reduce the credit to the amount available on the original invoice.",
+      "DEBIT_EXCEEDS_INVOICE": "Check the debit amount against the original invoice.",
+      "INSUFFICIENT_STOCK": "The selected warehouse has insufficient stock. Check the quantity and warehouse.",
+      "RETURN_CONFIRMATION_REQUIRED": "Confirm physical receipt of the returned goods before posting.",
+      "BELOW_COST": "The price is below cost. Review the selling price.",
+      "EMPTY_DOCUMENT": "Add at least one line.",
+      "ZERO_DOCUMENT": "The document total must be greater than zero."
     },
     "history": {
       "title": "Conversations",
@@ -4336,10 +4382,15 @@
       "waiting": "Changes waiting for your review",
       "pin": "Pin",
       "unpin": "Unpin",
-      "delete": "Delete",
-      "confirmDelete": "Delete this conversation? Records it created are not affected.",
       "hide": "Hide conversations",
-      "show": "Show conversations"
+      "show": "Show conversations",
+      "activeTab": "Active",
+      "archiveTab": "Archive",
+      "emptyArchive": "No archived conversations",
+      "archived": "Restore this conversation to continue.",
+      "archive": "Archive",
+      "restore": "Restore",
+      "more": "Show older conversations"
     },
     "suggest": {
       "newEmployee": "Create a new employee",
@@ -4663,7 +4714,7 @@
       "scopeHints": {
         "read": "Reports, balances and searches. It can never change anything.",
         "review": "It can prepare any change, but nothing is saved until you approve its card in the assistant.",
-        "write": "Full access: every change, payments and posting included, is saved at once. Your AI client asks you before each call, not this app."
+        "write": "Low-risk changes can run immediately. Payments, posting and other high-risk changes require approval in Markaz."
       },
       "howTo": "Add it to your AI app using one of these:",
       "serverUrl": "MCP server address",
@@ -4699,6 +4750,38 @@
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
+    },
+    "plan": {
+      "title": "Work plan",
+      "tools": {
+        "parties_createCustomer": "Customer",
+        "parties_createSupplier": "Supplier",
+        "parties_update": "Update customer or supplier",
+        "sales_createQuotation": "Quotation",
+        "sales_convertQuotation": "Sales order from quotation",
+        "sales_createOrder": "Sales order",
+        "sales_createDeliveryNote": "Delivery note",
+        "sales_createInvoice": "Sales invoice",
+        "sales_createCreditNote": "Sales credit note",
+        "sales_createDebitNote": "Sales debit note"
+      },
+      "skips": "The following dependent steps will also stop.",
+      "needsReview": "Review these details before continuing",
+      "future": "This step is planned. Its details will appear when the required records are ready.",
+      "recheck": "Recheck requirements",
+      "manualInvoice": "Open the invoice form for this delivery",
+      "deliveryLines": "This invoice includes all remaining quantities on the selected delivery note.",
+      "history": "Previous attempts ({{count}})"
+    },
+    "recovery": {
+      "resume": "Resume from the last saved step",
+      "interrupted": "The response stopped. You can continue from the saved records.",
+      "refresh": "Refresh saved status",
+      "unsent": "Message receipt unconfirmed",
+      "retry": "Retry the same request",
+      "toDraft": "Restore draft",
+      "restoredEdit": "Your unsaved edits are back. Review them before saving.",
+      "draft": "You have an unsent draft in this tab."
     }
   },
   "controlAccounts": {

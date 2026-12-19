@@ -23,6 +23,7 @@ export function AssistantPanel(): React.JSX.Element | null {
   const [history, setHistory] = useState(false);
   const allowed = perms.can("ai_assistant:use");
   const visible = useAssistantVisible();
+  useEffect(() => { if (!open) setHistory(false); }, [open]);
 
   // Ctrl+J only while the assistant is shown; the panel itself still opens from the Claude/MCP bell
   // so cards sent by an external app can be approved even when the assistant is switched off.
@@ -64,7 +65,7 @@ export function AssistantPanel(): React.JSX.Element | null {
             <button type="button" className={`ai-icon-btn${history ? " ai-icon-btn--on" : ""}`} onClick={() => setHistory(!history)} aria-label={t("ai.history.title")} title={t("ai.history.title")}>
               <i className="pi pi-history" aria-hidden="true" />
             </button>
-            <button type="button" className="ai-icon-btn" onClick={() => { close(); void navigate("/assistant"); }} aria-label={t("ai.panel.expand")} title={t("ai.panel.expand")}>
+            <button type="button" className="ai-icon-btn" onClick={() => { void navigate("/assistant"); }} aria-label={t("ai.panel.expand")} title={t("ai.panel.expand")}>
               <i className="pi pi-window-maximize" aria-hidden="true" />
             </button>
             <button type="button" className="ai-icon-btn" onClick={close} aria-label={t("ai.panel.close")} title={t("ai.panel.close")}>

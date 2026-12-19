@@ -1,6 +1,6 @@
-import { useSearchParams } from "react-router-dom";
 import { ImportButton } from "../../shared/ui/imports/ImportButton";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Column } from "primereact/column";
 import { DataGrid } from "../../shared/ui/DataGrid";
@@ -32,15 +32,17 @@ const TABS: { kind: PartyKind | null; labelKey: string; icon: string }[] = [
 function PartiesTab({
   kind,
   defaultKind,
+  initialQuery,
 }: {
   kind: PartyKind | null;
   defaultKind: PartyKind;
+  initialQuery: string;
 }): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { can } = usePermissions();
   const [params, setParams] = useSearchParams();
   const recordId = params.get("view");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [created, setCreated] = useState<CreatedInfo | null>(null);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [dialogParty, setDialogParty] = useState<PartySummary | null>(null);
@@ -179,6 +181,8 @@ export function PartiesPage(): React.JSX.Element {
   const kind = params.get("kind");
   const index = kind === "CUSTOMER_SUPPLIER" ? 0 : TABS.findIndex(tab => tab.kind === kind);
   const { t } = useTranslation();
+  const ref = params.get("q") ?? "";
+  const initialQuery = /^PRT-\d+$/.test(ref) ? ref : "";
 
   return (
     <div className="erp-page">
@@ -189,10 +193,10 @@ export function PartiesPage(): React.JSX.Element {
         </div>
       </div>
 
-      <TabView className="erp-tabs" activeIndex={!kind ? 0 : index < 0 ? TABS.length-1 : index} onTabChange={e=>setParams({kind:TABS[e.index]?.kind ?? "OTHER"},{replace:true})}>
+      <TabView key={initialQuery} className="erp-tabs" activeIndex={!kind ? 0 : index < 0 ? TABS.length-1 : index} onTabChange={e=>setParams({kind:TABS[e.index]?.kind ?? "OTHER"},{replace:true})}>
         {TABS.map((tab) => (
           <TabPanel key={tab.kind ?? "others"} header={t(tab.labelKey)} leftIcon={`${tab.icon} me-2`}>
-            <PartiesTab kind={tab.kind} defaultKind={tab.kind ?? "COMPANY"} />
+            <PartiesTab kind={tab.kind} defaultKind={tab.kind ?? "COMPANY"} initialQuery={tab.kind === kind ? initialQuery : ""} />
           </TabPanel>
         ))}
       </TabView>

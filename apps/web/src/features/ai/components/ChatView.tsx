@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { usePermissions } from "../../../shared/auth/use-permissions";
 import { useCurrentUser } from "../../../shared/auth/use-current-user";
 import { copyToClipboard } from "../../../shared/lib/copy-to-clipboard";
-import { useAiMe, type AssistantMode, type ChatMessage, type TimelineStep } from "../ai-api";
+import { useAiMe, type AssistantMode, type ChatMessage, type TimelineStep, type WorkflowPlan } from "../ai-api";
 import { useAiStore } from "../ai-store";
 import { useOrbState } from "../orb-state";
 import { useAssistantChat } from "../use-assistant-chat";
@@ -12,6 +12,9 @@ import { AnswerBlocks } from "./AnswerBlocks";
 import { AssistantOrb } from "./AssistantOrb";
 import { ChangeCards } from "./ChangeCards";
 import { groupChanges } from "../change-groups";
+import { activePlan, splitWorkflows } from "../workflow";
+import { issueMessage } from "../issue-message";
+import { Recovery } from "./Recovery";
 import { Composer } from "./Composer";
 import { RichText } from "./RichText";
 
@@ -63,21 +66,27 @@ function Steps({ steps, live }: { steps: TimelineStep[]; live: boolean }): React
   if (steps.length === 0) return null;
   const total = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
   if (!live && !open) {
-    const failed = steps.filter((s) => s.ok === false).length;
+    // Draft checks are live on the plan. Old tool diagnostics stay in the log after correction.
+    const failed = steps.filter((s) => !s.proposed && (s.ok === false || s.errorCode));
+    const proposed = steps.some((s) => s.proposed);
     return (
+      <>
       <button type="button" className="ai-steps-summary" onClick={() => setOpen(true)}>
-        <i className={failed ? "pi pi-exclamation-circle" : "pi pi-check-circle"} aria-hidden="true" />
+        <i className={failed.length ? "pi pi-exclamation-circle" : proposed ? "pi pi-file-edit" : "pi pi-list"} aria-hidden="true" />
         {t("ai.timeline.steps", { count: steps.length })} · <span dir="ltr">{total < 1000 ? `${total}ms` : `${(total / 1000).toFixed(1)}s`}</span>
         <i className="pi pi-chevron-down" aria-hidden="true" />
       </button>
+      {[...new Set(failed.map((s) => s.errorCode))].map((code) => code ? <small key={code} className="ai-steps__issue">{issueMessage(t, code, "ai.error.CHECK_UNAVAILABLE")}</small> : null)}
+      </>
     );
   }
   return (
     <div className="ai-steps">
       {steps.map((s, i) => (
-        <span key={s.callId ?? i} className={`ai-step ${s.running ? "is-running" : s.ok ? "is-ok" : "is-failed"}`} style={{ animationDelay: `${i * 50}ms` }}>
-          <span className="ai-step__dot">{s.running ? <i className="pi pi-spin pi-spinner" aria-hidden="true" /> : <i className={s.ok ? "pi pi-check" : "pi pi-times"} aria-hidden="true" />}</span>
+        <span key={s.callId ?? i} className={`ai-step ${s.running ? "is-running" : !s.ok ? "is-failed" : s.proposed ? "is-draft" : "is-ok"}`} style={{ animationDelay: `${i * 50}ms` }}>
+          <span className="ai-step__dot">{s.running ? <i className="pi pi-spin pi-spinner" aria-hidden="true" /> : <i className={!s.ok ? "pi pi-times" : s.proposed ? "pi pi-file-edit" : "pi pi-check"} aria-hidden="true" />}</span>
           {t(`ai.tool.${s.tool}`, { defaultValue: s.tool })}
+          {s.errorCode ? <small className="ai-steps__issue">{issueMessage(t, s.errorCode, "ai.error.CHECK_UNAVAILABLE")}</small> : null}
           {s.ms !== undefined ? <small dir="ltr">{s.ms}ms</small> : null}
         </span>
       ))}
@@ -86,7 +95,7 @@ function Steps({ steps, live }: { steps: TimelineStep[]; live: boolean }): React
   );
 }
 
-function MessageActions({ m, canRetry, onRetry }: { m: ChatMessage; canRetry: boolean; onRetry: () => void }): React.JSX.Element | null {
+function MessageActions({ m, canRetry, onRetry }: { m: ChatMessage; canRetry: boolean; onRetry: (() => void) | undefined }): React.JSX.Element | null {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   if (m.streaming) return null;
@@ -104,7 +113,7 @@ function MessageActions({ m, canRetry, onRetry }: { m: ChatMessage; canRetry: bo
           <span>{copied ? t("ai.actions.copied") : t("ai.actions.copy")}</span>
         </button>
       ) : null}
-      {canRetry ? (
+      {canRetry && onRetry ? (
         <button type="button" className="ai-action" onClick={onRetry} title={t("ai.actions.retry")} aria-label={t("ai.actions.retry")}>
           <i className="pi pi-refresh" aria-hidden="true" /> <span>{t("ai.actions.retry")}</span>
         </button>
@@ -113,7 +122,7 @@ function MessageActions({ m, canRetry, onRetry }: { m: ChatMessage; canRetry: bo
   );
 }
 
-function Message({ m, last, currency, busy, canDecide, onChoose, onSwitchMode, onAskAnyway, onDecide, onRetry }: { m: ChatMessage; last: boolean; currency: string; busy: boolean; canDecide: boolean; onChoose: (s: string) => void; onSwitchMode: (text?: string) => void; onAskAnyway: (text?: string) => void; onDecide: Parameters<typeof ChangeCards>[0]["onDecide"]; onRetry: () => void }): React.JSX.Element | null {
+function Message({ m, last, currency, busy, canDecide, onChoose, onSwitchMode, onAskAnyway, onDecide, onRetry, onRecheck }: { m: ChatMessage; last: boolean; currency: string; busy: boolean; canDecide: boolean; onChoose: (s: string) => void; onSwitchMode: (text?: string) => void; onAskAnyway: (text?: string) => void; onDecide: Parameters<typeof ChangeCards>[0]["onDecide"]; onRetry: (() => void) | undefined; onRecheck: () => void }): React.JSX.Element | null {
   const { t } = useTranslation();
   const orb = useOrbState();
   if (m.role === "user") {
@@ -151,15 +160,16 @@ function Message({ m, last, currency, busy, canDecide, onChoose, onSwitchMode, o
         <Steps steps={m.timeline} live={Boolean(m.streaming)} />
         <AnswerBlocks blocks={m.blocks} currency={currency} onChoose={onChoose} onSwitchMode={last ? onSwitchMode : undefined} onAskAnyway={last ? onAskAnyway : undefined} disabled={busy} />
         {m.text ? <div className={`ai-answer${m.streaming ? " ai-answer--streaming" : ""}`}><RichText text={m.text} /></div> : null}
-        {m.changes.length ? <ChangeCards changes={m.changes} busy={busy} canDecide={canDecide} onDecide={onDecide} /> : null}
+        {m.changes.length ? <ChangeCards changes={m.changes} busy={busy} canDecide={canDecide} onDecide={onDecide}
+          onRecheck={onRecheck} /> : null}
         {m.streaming && (!m.text || m.timeline.some((x) => x.running)) ? <LiveStatus steps={m.timeline} /> : null}
         {m.errorCode && m.errorCode !== "ABORTED" ? (
           <div className="ai-error">
             <i className="pi pi-exclamation-triangle" aria-hidden="true" />
-            <span>{t(`ai.error.${m.errorCode}`, { defaultValue: t("ai.error.PROVIDER_ERROR") })}</span>
+            <span>{issueMessage(t, m.errorCode, "ai.error.PROVIDER_ERROR")}</span>
           </div>
         ) : null}
-        <MessageActions m={m} canRetry={last && !busy} onRetry={onRetry} />
+        <MessageActions m={m} canRetry={last && !busy && !m.errorCode && !m.changes.length} onRetry={onRetry} />
       </div>
     </div>
   );
@@ -221,17 +231,15 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
   const perms = usePermissions();
   const { data: user } = useCurrentUser();
   const me = useAiMe(perms.can("ai_assistant:use"));
-  const { messages, busy, mode, setMode, status } = useAiStore();
-  const groups = useMemo(() => groupChanges(messages), [messages]);
+  const { messages, busy, mode, setMode, status, plans, syncError, archived, conversationId, resumable } = useAiStore();
+  const { others, byPlan, closed, current } = useMemo(() => splitWorkflows(messages, plans), [messages, plans]);
+  const groups = useMemo(() => groupChanges(others), [others]);
+  const active = [...plans].reverse().find(activePlan);
+  const activeRef = useRef<HTMLDivElement>(null);
+  const locked = busy || Boolean(syncError) || archived;
   const chat = useAssistantChat();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
-  // After a refresh the last conversation id is remembered: load it (and keep waiting if the server
-  // is still answering it).
-  useEffect(() => {
-    const s = useAiStore.getState();
-    if (s.conversationId && s.messages.length === 0 && !s.busy) void chat.openConversation(s.conversationId).catch(() => s.setConversation(null, [], "IDLE"));
-  }, []);
   const currency = user?.companyDefaultCurrency ?? "SAR";
 
   const allowed = useMemo<Record<AssistantMode, boolean>>(
@@ -252,9 +260,9 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
     if (messages.length !== lastCount.current) stickRef.current = true;
     lastCount.current = messages.length;
     if (stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  }, [messages, plans, resumable]);
 
-  if (me.data && !me.data.configured) {
+  if (me.data && !me.data.configured && !messages.length) {
     return (
       <div className="ai-welcome">
         <div className="ai-welcome__stage"><AssistantOrb size={92} state="waiting" /></div>
@@ -270,14 +278,31 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
   const runningTool = streaming?.streaming ? [...streaming.timeline].reverse().find((x) => x.running) : undefined;
   const liveLabel = !busy ? null : runningTool ? t(`ai.tool.${runningTool.tool}`, { defaultValue: t("ai.timeline.working") }) : streaming?.text ? t("ai.orb.speaking") : t("ai.timeline.thinking");
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
-  const suggestions = messages.length > 0 && status === "IDLE" && !busy ? suggestionKeys(pathname, mode).map((k) => t(k)).slice(0, 3) : [];
+  const suggestions = messages.length > 0 && status === "IDLE" && !locked && !active && !resumable ? suggestionKeys(pathname, mode).map((k) => t(k)).slice(0, 3) : [];
   const pickCard = (prompt: string, m: AssistantMode): void => {
     if (m !== "ask" && mode === "ask") setMode(m);
     chat.send(prompt);
   };
+  const recheck = (): void => { if (conversationId) void chat.openConversation(conversationId, true); };
+  const renderPlan = (plan: WorkflowPlan): React.JSX.Element => (
+    <div key={plan.id} ref={active === plan ? activeRef : undefined}>
+      <ChangeCards plan={plan} changes={byPlan.get(plan.id) ?? []} busy={locked} canDecide={allowed.review && !archived}
+        onDecide={chat.decide} onRecheck={recheck} />
+    </div>
+  );
 
   return (
     <div className={`ai-chat ai-chat--${variant} ai-chat--mode-${mode}`}>
+      {active ? (
+        <button type="button" className="ai-plan-jump" onClick={() => activeRef.current?.scrollIntoView({ block: "start" })}>
+          <i className="pi pi-list" aria-hidden="true" />
+          <span>{t("ai.plan.title")}</span>
+          <span>{t("ai.change.progress", { done: active.steps.filter((r) => r.status === "EXECUTED").length, total: active.steps.length })}</span>
+          {active.steps.some((r) => !["EXECUTED", "SKIPPED", "REJECTED"].includes(r.status) && (r.warningKeys.length || r.errorCode)) ? (
+            <span className="ai-steps__issue"><i className="pi pi-exclamation-triangle" aria-hidden="true" /> {t("ai.change.attention")}</span>
+          ) : null}
+        </button>
+      ) : null}
       <div
         className="ai-scroll"
         ref={scrollRef}
@@ -288,17 +313,22 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
           setAtBottom(bottom);
         }}
       >
-        {messages.length === 0 ? (
+        {messages.length === 0 && !plans.length && !syncError && !archived && !busy ? (
           <Welcome variant={variant} allowed={allowed} onPick={pickCard} />
         ) : (
           <div className="ai-thread">
-            {messages.map((m) => (
-              <Message key={m.id} m={m.changes.length ? { ...m, changes: groups.get(m.id) ?? [] } : m} last={m.id === lastAssistantId}
-                currency={currency} busy={busy} canDecide={allowed.review} onChoose={chat.send}
-                onSwitchMode={(text) => chat.switchAndSend(text ?? lastUser?.text ?? "")}
-                onAskAnyway={(text) => chat.send(text ?? lastUser?.text ?? "", { force: true })}
-                onDecide={chat.decide} onRetry={() => { if (lastUser?.text) chat.send(lastUser.text); }} />
+            {others.map((m) => (
+              <Fragment key={m.id}>
+                <Message m={m.changes.length ? { ...m, changes: groups.get(m.id) ?? [] } : m} last={m.id === lastAssistantId}
+                  currency={currency} busy={locked} canDecide={allowed.review && !archived} onChoose={chat.send}
+                  onRecheck={recheck}
+                  onSwitchMode={(text) => chat.switchAndSend(text ?? lastUser?.text ?? "")}
+                  onAskAnyway={(text) => chat.send(text ?? lastUser?.text ?? "", { force: true })}
+                  onDecide={chat.decide} onRetry={mode === "ask" && !resumable && !plans.length && !lastUser?.blocks.length ? () => { if (lastUser?.text) chat.send(lastUser.text); } : undefined} />
+                {closed.get(m.id)?.map(renderPlan)}
+              </Fragment>
             ))}
+            {current.map(renderPlan)}
           </div>
         )}
       </div>
@@ -309,7 +339,8 @@ export function ChatView({ variant }: { variant: "panel" | "page" }): React.JSX.
         </button>
       ) : null}
 
-      <Composer busy={busy} mode={mode} allowed={allowed} suggestions={suggestions} liveLabel={liveLabel} onSend={chat.send} onStop={chat.stop} onMode={setMode} onNewChat={chat.newChat} />
+      <div className="ai-recoveries"><Recovery chat={chat} /></div>
+      {!archived && !syncError ? <Composer key={conversationId ?? "new"} busy={busy} mode={mode} allowed={allowed} suggestions={suggestions} liveLabel={liveLabel} onSend={chat.send} onStop={chat.stop} onMode={setMode} onNewChat={chat.newChat} /> : null}
     </div>
   );
 }
