@@ -1,5 +1,6 @@
 import { snapshot, baseQuantity } from "../inventory/item-units.js";
 import { validateDeliveryBilling } from "./delivery-billing.js";
+import { auditCreditOverride, dueDateFromTerms, enforceCredit, type CreditOverride } from "./credit-control.js";
 import { invoiceAuditSnapshot } from "../audit/invoice-audit-snapshot.js";
 import { loadOutstanding } from "../payments/outstanding.js";
 import { invoiceSettlementStatus, type InvoiceSettlementStatus } from "./invoice-settlement.js";
@@ -64,6 +65,7 @@ export interface SalesInvoiceLineInput extends SalesLineInput {
 }
 
 export interface CreateSalesInvoiceInput {
+  readonly creditOverrideReason?: string | undefined;
   readonly customerId: string;
   readonly goodsDeliveryNoteId?: string | undefined;
   readonly invoiceDate: Date;
@@ -298,6 +300,7 @@ export class SalesInvoiceService {
     // Runs after the invoice is written, in its transaction; throwing rolls the invoice back.
     afterPost?: (tx: TransactionClient, invoice: { readonly id: string; readonly number: string; readonly net: Prisma.Decimal }) => Promise<void>,
   ): Promise<SalesInvoiceResult> {
+    let override: CreditOverride | null = null;
     const work = async (tx: TransactionClient): Promise<SalesInvoiceResult> => {
       await assertNotFutureDate(tx, actor.companyId, input.invoiceDate);
       await lockCustomer(tx, actor.companyId, input.customerId);
@@ -439,6 +442,7 @@ export class SalesInvoiceService {
       const totals = totalsOf(lines);
       if (totals.gross.isZero())
         throw new SalesError("ZERO_DOCUMENT", "An invoice with nothing to pay cannot be posted");
+      override = await enforceCredit(this.prisma, tx, { companyId: actor.companyId, customerId: input.customerId, gross: totals.gross, date: input.invoiceDate, actorId: actor.id, overrideReason: input.creditOverrideReason });
 
       const period = await findOpenFiscalPeriod(tx, actor.companyId, input.invoiceDate);
       if (!period)
@@ -523,7 +527,7 @@ export class SalesInvoiceService {
           goodsDeliveryNoteId: deliveryNoteId,
           invoiceDate: withCurrentTime(input.invoiceDate),
           actualDeliveryDate: input.actualDeliveryDate ?? null,
-          dueDate: input.dueDate ?? input.invoiceDate,
+          dueDate: input.dueDate ?? (await dueDateFromTerms(tx, actor.companyId, input.customerId, input.invoiceDate)) ?? input.invoiceDate,
           currency,
           totalNet: totals.net,
           totalTax: totals.tax,
@@ -629,6 +633,7 @@ export class SalesInvoiceService {
     if (external) return work(external);
     const result = await this.prisma.$transaction(work);
     await this.auditPosted("sales_invoice.posted", result, actor, correlationId);
+    await auditCreditOverride(this.audit, override, { type: "SalesInvoice", id: result.id }, actor.id, correlationId);
     return result;
   }
 

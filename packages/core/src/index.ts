@@ -97,3 +97,6 @@ export * from "./addons/index.js";
 // Point of sale (ADR-0006)
 export * from "./pos/index.js";
 export * from "./search/global-search.service.js";
+export * from "./banking/statement-parsers.js";
+export * from "./banking/bank-reconciliation.service.js";
+export * from "./sales/credit-control.js";

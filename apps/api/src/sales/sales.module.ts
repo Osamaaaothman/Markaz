@@ -7,6 +7,7 @@ import {
   AccountMappingService,
   FixedAssetDisposalService,
   SalesError,
+  CreditControlService,
   GoodsDeliveryNoteService,
   PrismaAccountingEngine,
   PrismaNumberingService,
@@ -21,6 +22,7 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { SALES_ENGINE, SALES_NUMBERING } from "./sales.tokens.js";
 import { SalesInvoicePdfService } from "./sales-invoice-pdf.service.js";
 import { SalesController } from "./sales.controller.js";
+import { CreditControlController } from "./credit-control.controller.js";
 import { AttachmentsModule } from "../attachments/attachments.module.js";
 import type { EmailTransport } from "../notifications/email-transport.js";
 import { EMAIL_TRANSPORT, MailModule } from "../notifications/mail.module.js";
@@ -29,7 +31,7 @@ import { EMAIL_TRANSPORT, MailModule } from "../notifications/mail.module.js";
 // a module-local accounting engine.
 @Module({
   imports: [AttachmentsModule, MailModule, ComplianceModule],
-  controllers: [SalesController],
+  controllers: [SalesController, CreditControlController],
   providers: [
     { provide: SalesInvoiceEmailService, useFactory: (prisma: PrismaService, transport: EmailTransport) => new SalesInvoiceEmailService(prisma, transport), inject: [PrismaService, EMAIL_TRANSPORT] },
     { provide: QuotationEmailService, useFactory: (prisma: PrismaService, transport: EmailTransport) => new QuotationEmailService(prisma, transport), inject: [PrismaService, EMAIL_TRANSPORT] },
@@ -71,6 +73,7 @@ import { EMAIL_TRANSPORT, MailModule } from "../notifications/mail.module.js";
       },
       inject: [PrismaService, SALES_ENGINE, AUDIT_LOGGER, SalesInvoiceIssueGuard],
     },
+    { provide: CreditControlService, useFactory: (prisma: PrismaService, audit: IAuditLogger) => new CreditControlService(prisma, audit), inject: [PrismaService, AUDIT_LOGGER] },
     SalesInvoicePdfService,
   ],
   // The chat bots read invoices and hand out the same invoice PDF (apps/api/src/bots).
