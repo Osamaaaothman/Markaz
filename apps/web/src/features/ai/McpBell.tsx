@@ -1,7 +1,6 @@
 import { OverlayPanel } from "primereact/overlaypanel";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ShellIcon } from "../../app/layout/ShellIcon";
 import { usePermissions } from "../../shared/auth/use-permissions";
 import { useCurrentUser } from "../../shared/auth/use-current-user";
 import { formatDateTime } from "../../shared/lib/format-date";
@@ -9,18 +8,14 @@ import { useMcpActivity, type McpActivityItem } from "./ai-api";
 import { useAiStore } from "./ai-store";
 import { playChime, readChimePreference, readLastSeen, writeChimePreference, writeLastSeen } from "./mcp-chime";
 import { McpCardDialog } from "./McpCardDialog";
-import "./mcp-bell.css";
 
-const STATUS_ICON: Record<McpActivityItem["status"], string> = {
+const STATUS_ICON: Record<string, string> = {
   PROPOSED: "pi pi-hourglass",
   EXECUTED: "pi pi-check",
   REJECTED: "pi pi-times",
   SKIPPED: "pi pi-forward",
   FAILED: "pi pi-exclamation-triangle",
 };
-
-type Filter = "ALL" | McpActivityItem["status"];
-const filters = ["ALL", ...Object.keys(STATUS_ICON)] as Filter[];
 
 // "2 minutes ago" in the interface language; older than a day shows the date and time.
 function relativeTime(iso: string, locale: string): string {
@@ -41,12 +36,7 @@ export function McpBell(): React.JSX.Element | null {
   const { data: user } = useCurrentUser();
   const enabled = perms.can("ai_assistant:use");
   const activity = useMcpActivity(enabled);
-  const panelId = useId();
   const panelRef = useRef<OverlayPanel>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState<Filter>("ALL");
   const openPanel = useAiStore((s) => s.openPanel);
   const [card, setCard] = useState<{ conversationId: string; key: string } | null>(null);
   const [lastSeen, setLastSeen] = useState<string | null>(null);
@@ -75,9 +65,7 @@ export function McpBell(): React.JSX.Element | null {
     if (newest !== null) newestKnown.current = newest;
   }, [items, activity.isSuccess]);
 
-  if (!enabled) return null;
-  const visible = filter === "ALL" ? items : items.filter((item) => item.status === filter);
-  // Counts, new-item indicators and sound always use the unfiltered feed.
+  if (!enabled || items.length === 0) return null;
   const isUnseen = (item: McpActivityItem, after: string | null): boolean => after === null || item.createdAt > after;
   const unseen = items.filter((i) => isUnseen(i, lastSeen)).length;
   const waiting = items.filter((i) => i.status === "PROPOSED").length;
@@ -98,43 +86,21 @@ export function McpBell(): React.JSX.Element | null {
   return (
     <>
       <button
-        ref={triggerRef}
         type="button"
         className={`erp-topbar__icon-button ai-mcp-bell${ringing ? " is-ringing" : ""}`}
         onClick={(e) => { panelRef.current?.toggle(e); markSeen(); }}
         aria-label={t("ai.mcpBell.open", { count: unseen })}
-        aria-haspopup="dialog"
-        aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined}
-        title={t("ai.mcpBell.heading")}
+        title={t("ai.mcpBell.title")}
       >
-        <ShellIcon name="bell" />
+        <i className="pi pi-bell" aria-hidden="true" />
         {unseen > 0 ? <span className="ai-mcp-bell__badge">{unseen > 9 ? "9+" : unseen}</span> : null}
       </button>
-      <OverlayPanel
-        ref={panelRef}
-        id={panelId}
-        className="ai-mcp-panel"
-        pt={{ root: { role: "dialog", "aria-label": t("ai.mcpBell.heading") } }}
-        onShow={() => {
-          setExpanded(true);
-          closeRef.current?.focus({ preventScroll: true });
-        }}
-        onHide={() => {
-          setExpanded(false);
-          setFilter("ALL");
-          // Keep focus on outside clicks and on dialogs opened from a notification.
-          if (panelRef.current?.getElement()?.contains(document.activeElement) || document.activeElement === document.body) {
-            triggerRef.current?.focus({ preventScroll: true });
-          }
-        }}
-      >
+      <OverlayPanel ref={panelRef} className="ai-mcp-panel">
         <header className="ai-mcp-panel__head">
+          <span className="ai-mcp-panel__logo" aria-hidden="true"><i className="pi pi-sparkles" /></span>
           <div className="ai-mcp-panel__heading">
-            <strong title={t("ai.mcpBell.title")}>{t("ai.mcpBell.heading")}</strong>
-            <small>
-              {!items.length ? t("ai.mcpBell.title") : waiting > 0 ? t("ai.mcpBell.waiting", { count: waiting }) : t("ai.mcpBell.allDone")}
-            </small>
+            <strong>{t("ai.mcpBell.title")}</strong>
+            <small>{waiting > 0 ? t("ai.mcpBell.waiting", { count: waiting }) : t("ai.mcpBell.allDone")}</small>
           </div>
           <button
             type="button"
@@ -146,40 +112,9 @@ export function McpBell(): React.JSX.Element | null {
           >
             <i className={chime ? "pi pi-volume-up" : "pi pi-volume-off"} aria-hidden="true" />
           </button>
-          <button ref={closeRef} type="button" className="ai-mcp-panel__close" onClick={() => panelRef.current?.hide()} aria-label={t("actions.close")}>
-            <i className="pi pi-times" aria-hidden="true" />
-          </button>
         </header>
-        {items.length > 0 ? (
-          <div className="ai-mcp-panel__filters" role="group" aria-label={t("ai.mcpBell.filter")}>
-            {filters.map((key) => {
-              const count = key === "ALL" ? items.length : items.filter((item) => item.status === key).length;
-              // Keep the selected filter in place if a refresh clears its last item.
-              if (!count && key !== filter) return null;
-              return (
-                <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {key === "ALL" ? t("ai.mcpBell.all") : t(`ai.mcpBell.status.${key}`)}
-                  <bdi>{count}</bdi>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-        {activity.isError ? (
-          <div className="ai-mcp-panel__message" role="alert">
-            {t("ai.mcpBell.loadError")}
-            <button type="button" className="erp-button-link" disabled={activity.isFetching} onClick={() => void activity.refetch()}>
-              {t("actions.retry")}
-            </button>
-          </div>
-        ) : null}
-        {visible.length === 0 && !activity.isError ? (
-          <div className="ai-mcp-panel__message" role="status">
-            {activity.isPending ? t("status.loading") : t(items.length ? "ai.mcpBell.emptyStatus" : "ai.mcpBell.empty")}
-          </div>
-        ) : null}
-        <ul key={filter} className="ai-mcp-panel__list" hidden={!visible.length}>
-          {visible.map((item) => {
+        <ul className="ai-mcp-panel__list">
+          {items.map((item) => {
             const status = item.status.toLowerCase();
             return (
               <li key={item.id}>

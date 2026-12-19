@@ -73,16 +73,6 @@ export function DirectionSettings(): React.JSX.Element {
             </span>
           </label>
         ))}
-        <label className="mk-direction-original">
-          <input
-            type="radio"
-            name="design-direction"
-            value="original"
-            checked={direction === "original"}
-            onChange={() => setDirection("original")}
-          />
-          {t("interfaceSettings.originalLook")}
-        </label>
       </fieldset>
       <p className="mk-direction-hint">{t("interfaceSettings.directionRestore")}</p>
     </section>
