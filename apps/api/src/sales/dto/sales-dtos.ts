@@ -6,6 +6,10 @@ import { IsDecimalString } from "../../common/decimal-string.validator.js";
 export class SalesLineDto {
   @IsOptional()
   @IsString()
+  unitName?: string | null;
+
+  @IsOptional()
+  @IsString()
   itemId?: string;
 
   @IsOptional()
@@ -98,6 +102,11 @@ export class SalesInvoiceLineDto extends SalesLineDto {
   @IsOptional()
   @IsString()
   salesOrderLineId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  goodsDeliveryNoteId?: string;
 
   @IsOptional()
   @IsString()
@@ -343,6 +352,11 @@ export class GoodsDeliveryNotesQueryDto {
 }
 
 export class SalesInvoicesQueryDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  goodsDeliveryNoteId?: string;
+
   @IsOptional()
   @IsString()
   cursor?: string;

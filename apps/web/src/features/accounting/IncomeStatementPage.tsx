@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { AccountDrillLink } from "./AccountDrillLink";
 import { RangeStatus } from "./RangeStatus";
 import { useReportRange, calendarDate } from "./use-report-range";
@@ -139,7 +140,7 @@ function IncomeStatementTable({
   const accountLabel = useAccountLabel();
   const labelKey = useAccountLabelKey();
   return (
-    <DataTable
+    <DataTable {...linkedRecords}
       key={labelKey}
       value={[...lines]}
       className="erp-table"

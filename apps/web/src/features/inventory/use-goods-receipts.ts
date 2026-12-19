@@ -5,6 +5,7 @@ import { usePermissions } from "../../shared/auth/use-permissions";
 
 export interface GoodsReceiptLineInput {
   readonly itemId: string;
+  readonly unitName?: string | undefined;
   readonly quantity: string;
   readonly unitCost: string;
 }
@@ -56,6 +57,7 @@ export interface GoodsReceiptSummary {
   readonly purchaseOrderId: string | null;
   readonly purchaseOrderNumber: string | null;
   readonly reference: string | null;
+  readonly lines: readonly GoodsReceiptLineDetail[];
   readonly lineCount: number;
   readonly totalValue: string;
 }
@@ -75,7 +77,6 @@ export interface GoodsReceiptLineDetail {
 export interface GoodsReceiptDetail extends GoodsReceiptSummary {
   readonly currency: string;
   readonly journalEntryId: string | null;
-  readonly lines: readonly GoodsReceiptLineDetail[];
 }
 
 interface Page<T> {
@@ -83,12 +84,12 @@ interface Page<T> {
   readonly pageInfo: { readonly hasMore: boolean; readonly nextCursor: string | null };
 }
 
-export function useGoodsReceipts() {
+export function useGoodsReceipts(filters: Record<string, string> = {}) {
   const { can } = usePermissions();
   return useInfiniteQuery({
-    queryKey: ["goodsReceipts", "list"],
+    queryKey: ["goodsReceipts", "list", filters],
     queryFn: async ({ pageParam }) =>
-      (await apiClient.get<Page<GoodsReceiptSummary>>("/v1/goods-receipts", { params: { limit: "50", ...(pageParam ? { cursor: pageParam } : {}) } })).data,
+      (await apiClient.get<Page<GoodsReceiptSummary>>("/v1/goods-receipts", { params: { ...filters, limit: "50", ...(pageParam ? { cursor: pageParam } : {}) } })).data,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.pageInfo.nextCursor ?? undefined,
     staleTime: 10_000,

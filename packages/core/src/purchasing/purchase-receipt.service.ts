@@ -94,6 +94,7 @@ export class PurchaseReceiptService {
             // Valued at the agreed order price — the supplier invoice is matched against it later.
             return {
               itemId: orderLine.itemId,
+              sourceUnit: orderLine,
               quantity: l.quantity,
               unitCost: orderLine.unitPrice.toFixed(4),
               purchaseOrderLineId: orderLine.id,

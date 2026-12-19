@@ -133,7 +133,7 @@ export class PosSetupService {
   async itemProfile(companyId: string, itemId: string) {
     const [profile, barcodes] = await Promise.all([
       this.prisma.itemSalesProfile.findFirst({ where: { itemId, companyId } }),
-      this.prisma.itemBarcode.findMany({ where: { itemId, companyId }, orderBy: { barcode: "asc" } }),
+      this.prisma.itemBarcode.findMany({ where: { itemId, companyId, itemUnitId:null }, orderBy: { barcode: "asc" } }),
     ]);
     return {
       itemId,
@@ -164,7 +164,7 @@ export class PosSetupService {
     try {
       await this.prisma.$transaction([
         this.prisma.itemSalesProfile.upsert({ where: { itemId }, create: { itemId, companyId, ...data }, update: data }),
-        this.prisma.itemBarcode.deleteMany({ where: { itemId, companyId } }),
+        this.prisma.itemBarcode.deleteMany({ where: { itemId, companyId, itemUnitId:null } }),
         this.prisma.itemBarcode.createMany({ data: barcodes.map((barcode) => ({ id: newId(), companyId, itemId, barcode })) }),
       ]);
     } catch (error) {

@@ -124,6 +124,7 @@ function QuotationDialog({ id, onHide }: { id: string | null; onHide: () => void
           {data.notes ? <p>{data.notes}</p> : null}
           <DataGrid value={[...data.lines]} className="erp-table" size="small" showGridlines>
             <Column header={t("sales.description")} body={(l: SalesLineView) => l.description} />
+            <Column header={t("inventory.items.unit")} body={(l: SalesLineView) => l.unitName ?? "—"} />
             <Column header={t("purchasing.quantity")} align="right" body={(l: SalesLineView) => l.quantity} />
             <Column header={t("sales.quotations.ordered")} align="right" body={(l: SalesLineView) => l.convertedQuantity ?? "0.0000"} />
             <Column header={t("purchasing.unitPrice")} align="right" body={(l: SalesLineView) => formatMoney(l.unitPrice, data.currency)} />

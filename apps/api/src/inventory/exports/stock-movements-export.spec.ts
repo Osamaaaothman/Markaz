@@ -8,6 +8,7 @@ const entry: StockMovementEntry = {
   itemCode: "CEM-50",
   itemName: "Cement, 50kg",
   itemNameAr: null,
+  baseUnit:"BAG",
   warehouseId: "w1",
   warehouseName: "Main",
   warehouseNameAr: null,
@@ -27,6 +28,7 @@ describe("stock movements CSV", () => {
     const csv = stockMovementsToCsv([entry]);
     expect(csv.startsWith("﻿")).toBe(true);
     expect(csv).toContain("Entry");
+    expect(csv).toContain("BAG");
     expect(csv).toContain('"Cement, 50kg"');
     expect(csv).toContain("-4.0000");
     expect(csv).toContain("2026-03-20");

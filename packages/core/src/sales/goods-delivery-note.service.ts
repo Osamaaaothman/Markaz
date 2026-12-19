@@ -1,3 +1,5 @@
+import { deliveryBalances, type DeliveryBalance } from "./delivery-billing.js";
+import { snapshot } from "../inventory/item-units.js";
 import { lockSubmission } from "../documents/submission-lock.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -46,6 +48,9 @@ export interface CreateGoodsDeliveryNoteInput {
 }
 
 export interface GoodsDeliveryNoteLineView {
+  readonly unitName?: string | null;
+  readonly unitFactor?: string;
+  readonly unitCode?: string | null;
   readonly id: string;
   readonly salesOrderLineId: string;
   readonly itemId: string | null;
@@ -57,6 +62,7 @@ export interface GoodsDeliveryNoteLineView {
 }
 
 export interface GoodsDeliveryNoteSummary {
+  readonly billingLines?: readonly DeliveryBalance[];
   readonly id: string;
   readonly number: string;
   readonly salesOrderId: string;
@@ -136,6 +142,9 @@ function toDetail(row: NoteRow): GoodsDeliveryNoteDetail {
       itemName: line.item?.name ?? null,
       itemNameAr: line.item?.nameAr ?? null,
       description: line.description,
+      unitName: line.unitName,
+      unitFactor: line.unitFactor.toFixed(4),
+      unitCode: line.unitCode,
       quantity: line.quantity.toFixed(4),
     })),
   };
@@ -184,6 +193,8 @@ export class GoodsDeliveryNoteService {
       for (const line of input.lines) {
         if (!byId.has(line.salesOrderLineId)) throw new GoodsDeliveryNoteError("LINE_NOT_ON_ORDER", "A line does not belong to this order");
         const quantity = new Prisma.Decimal(line.quantity);
+        if (!quantity.isFinite() || quantity.lte(0) || quantity.decimalPlaces() > 4)
+          throw new GoodsDeliveryNoteError("OVER_DELIVERY", "Choose a positive quantity with at most four decimals");
         requested.set(line.salesOrderLineId, (requested.get(line.salesOrderLineId) ?? new Prisma.Decimal(0)).plus(quantity));
       }
       for (const [lineId, quantity] of requested) {
@@ -218,6 +229,7 @@ export class GoodsDeliveryNoteService {
               return {
                 id: newId(),
                 salesOrderLineId: orderLine.id,
+                ...snapshot(orderLine),
                 itemId: orderLine.itemId,
                 description: blankToNull(line.description) ?? orderLine.description,
                 quantity: line.quantity,
@@ -252,7 +264,8 @@ export class GoodsDeliveryNoteService {
   async getById(id: string, companyId: string): Promise<GoodsDeliveryNoteDetail> {
     const row = await this.prisma.goodsDeliveryNote.findFirst({ where: { id, companyId }, include: DETAIL_INCLUDE });
     if (!row) throw new GoodsDeliveryNoteError("NOT_FOUND", "Delivery note not found");
-    return toDetail(row);
+    const balances = await deliveryBalances(this.prisma, companyId, [row]);
+    return { ...toDetail(row), billingLines: balances.get(row.id)! };
   }
 
   async list(companyId: string, query: GoodsDeliveryNoteListQuery): Promise<GoodsDeliveryNoteListPage> {
@@ -266,8 +279,9 @@ export class GoodsDeliveryNoteService {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
+    const balances = query.salesOrderId ? await deliveryBalances(this.prisma, companyId, page) : null;
     return {
-      data: page.map(toSummary),
+      data: page.map((row) => ({ ...toSummary(row), ...(balances ? { billingLines: balances.get(row.id)! } : {}) })),
       pageInfo: { hasMore, nextCursor: hasMore ? page[page.length - 1]!.id : null },
     };
   }

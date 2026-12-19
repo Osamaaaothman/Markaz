@@ -1,3 +1,4 @@
+import { resolveUnit, baseQuantity } from "../inventory/item-units.js";
 import { replenishmentRows } from "../inventory/replenishment.service.js";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { lockSubmission } from "../documents/submission-lock.js";
@@ -23,6 +24,7 @@ export class PurchaseRequestError extends Error {
 
 export interface PurchaseRequestLineInput {
   readonly itemId: string;
+  readonly unitName?: string | null;
   readonly quantity: string;
   readonly notes?: string | undefined;
 }
@@ -183,6 +185,11 @@ export class PurchaseRequestService {
       const fiscalYear = await fiscalYearKeyFor(tx, actor.companyId, now);
       const number = await allocateDocumentNumber(tx, actor.companyId, "purchase_request", "PRQ", fiscalYear);
 
+      const units = await Promise.all(input.lines.map(async l=>{
+        const unit=await resolveUnit(tx,actor.companyId,l.itemId,replenishment ? null : l.unitName);
+        baseQuantity(new Prisma.Decimal(l.quantity),unit);
+        return unit;
+      }));
       const request = await tx.purchaseRequest.create({
         data: {
           id,
@@ -198,7 +205,7 @@ export class PurchaseRequestService {
             create: input.lines.map((l, index) => ({
               id: newId(),
               itemId: l.itemId,
-              quantity: new Prisma.Decimal(l.quantity),
+              ...units[index]!, quantity: new Prisma.Decimal(l.quantity),
               notes: blankToNull(l.notes),
               lineNumber: index + 1,
             })),
@@ -251,7 +258,7 @@ export class PurchaseRequestService {
         itemCode: l.item.code,
         itemName: l.item.name,
         itemNameAr: l.item.nameAr,
-        unit: l.item.unit,
+        unit: l.unitName ?? l.item.unit,
         quantity: l.quantity.toFixed(4),
         approvedQuantity: l.approvedQuantity ? l.approvedQuantity.toFixed(4) : null,
         orderedQuantity: l.orderedQuantity.toFixed(4),

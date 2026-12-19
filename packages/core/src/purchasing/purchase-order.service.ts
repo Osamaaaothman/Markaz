@@ -1,3 +1,4 @@
+import { resolveUnit, baseQuantity } from "../inventory/item-units.js";
 import { lockSubmission } from "../documents/submission-lock.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -24,6 +25,7 @@ export type PurchaseOrderStatus =
 
 export interface PurchaseOrderLineInput {
   readonly itemId: string;
+  readonly unitName?: string | null;
   readonly quantity: string;
   readonly unitPrice: string;
   readonly taxCodeId: string;
@@ -187,6 +189,13 @@ export class PurchaseOrderService {
       const currency = await companyCurrency(tx, actor.companyId);
       // Net and tax are an estimate for display only — the order posts nothing to the ledger, and the
       // supplier invoice computes its own tax independently when the line is matched.
+      const sources = input.purchaseRequestId ? await tx.purchaseRequestLine.findMany({where:{purchaseRequestId:input.purchaseRequestId,purchaseRequest:{companyId:actor.companyId}}}) : [];
+      const units = await Promise.all(input.lines.map(async l=>{
+        const source = l.purchaseRequestLineId ? sources.find(s=>s.id===l.purchaseRequestLineId) : undefined;
+        const unit=await resolveUnit(tx,actor.companyId,l.itemId,l.unitName,source);
+        baseQuantity(new Prisma.Decimal(l.quantity),unit);
+        return unit;
+      }));
       const lineRecords = input.lines.map((l, index) => {
         const quantity = new Prisma.Decimal(l.quantity);
         const unitPrice = new Prisma.Decimal(l.unitPrice);
@@ -233,6 +242,7 @@ export class PurchaseOrderService {
           lines: {
             create: lineRecords.map((l) => ({
               id: l.id,
+              ...units[l.lineNumber-1]!,
               itemId: l.itemId,
               quantity: l.quantity,
               unitPrice: l.unitPrice,
@@ -293,7 +303,7 @@ export class PurchaseOrderService {
         itemCode: l.item.code,
         itemName: l.item.name,
         itemNameAr: l.item.nameAr,
-        unit: l.item.unit,
+        unit: l.unitName ?? l.item.unit,
         quantity: l.quantity.toFixed(4),
         unitPrice: l.unitPrice.toFixed(4),
         receivedQuantity: l.receivedQuantity.toFixed(4),

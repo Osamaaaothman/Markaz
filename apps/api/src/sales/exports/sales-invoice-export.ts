@@ -34,7 +34,7 @@ export async function salesInvoiceToPdfHtml(params: {
   const lineRows = invoice.lines
     .map(
       (l) =>
-        `<tr><td>${escapeHtml(l.description)}</td><td class="amount">${escapeHtml(Number(l.quantity).toString())}</td><td class="amount">${money(l.unitPrice)}</td><td class="amount">${money(l.netAmount)}</td><td class="amount">${escapeHtml(Number(l.taxRate).toString())}%</td><td class="amount">${money(l.taxAmount)}</td></tr>`,
+        `<tr><td>${escapeHtml(l.description)}</td><td class="amount">${escapeHtml([l.quantity,l.unitName].filter(Boolean).join(" "))}</td><td class="amount">${money(l.unitPrice)}</td><td class="amount">${money(l.netAmount)}</td><td class="amount">${escapeHtml(Number(l.taxRate).toString())}%</td><td class="amount">${money(l.taxAmount)}</td></tr>`,
     )
     .join("");
 

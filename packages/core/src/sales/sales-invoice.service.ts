@@ -1,3 +1,5 @@
+import { snapshot, baseQuantity } from "../inventory/item-units.js";
+import { validateDeliveryBilling } from "./delivery-billing.js";
 import { invoiceAuditSnapshot } from "../audit/invoice-audit-snapshot.js";
 import { loadOutstanding } from "../payments/outstanding.js";
 import { invoiceSettlementStatus, type InvoiceSettlementStatus } from "./invoice-settlement.js";
@@ -56,6 +58,7 @@ export interface SalesInvoiceLineInput extends SalesLineInput {
   // Required with an item: the warehouse the goods leave.
   readonly warehouseId?: string | undefined;
   readonly salesOrderLineId?: string | undefined;
+  readonly goodsDeliveryNoteId?: string | undefined;
   // Post this line's revenue to its own account instead of the mapped default.
   readonly revenueAccountId?: string | undefined;
 }
@@ -172,7 +175,10 @@ export interface SalesInvoiceDetail extends SalesInvoiceSummary {
     readonly warehouseNameAr: string | null;
     readonly originalLineId: string | null;
     readonly salesOrderLineId?: string | null;
+    readonly goodsDeliveryNote?: { readonly id: string; readonly number: string } | null;
     readonly description: string;
+    readonly unitName:string|null;
+    readonly unitFactor:string;
     readonly quantity: string;
     readonly unitPrice: string;
     readonly netAmount: string;
@@ -182,6 +188,7 @@ export interface SalesInvoiceDetail extends SalesInvoiceSummary {
 }
 
 export interface SalesInvoiceListQuery {
+  readonly goodsDeliveryNoteId?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
   readonly customerId?: string | undefined;
@@ -310,7 +317,6 @@ export class SalesInvoiceService {
         };
       const egsUnitId = await resolveEgsUnitId(tx, actor.companyId, input.egsUnitId);
       await this.beforeIssue?.(tx, { companyId: actor.companyId, customerId: input.customerId, egsUnitId, documentType: "INVOICE", actualDeliveryDate: input.actualDeliveryDate });
-      const lines = await resolveSalesLines(tx, actor.companyId, input.lines);
 
       // ── order lines: lock, check the remaining quantity ──
       const orderLineIds = [
@@ -324,6 +330,13 @@ export class SalesInvoiceService {
         include: { salesOrder: true },
       });
       const orderLineById = new Map(orderLines.map((l) => [l.id, l]));
+      const lines = await resolveSalesLines(tx, actor.companyId, input.lines,
+        input.lines.map((line) => line.salesOrderLineId ? orderLineById.get(line.salesOrderLineId) : undefined),
+      );
+      if (egsUnitId) {
+        const uncoded=lines.find(line=>line.unitFactor.gt(1) && !line.unitCode);
+        if(uncoded) throw new SalesError("PACK_CODE_REQUIRED","Choose a standard unit code for this package before electronic invoicing",uncoded.lineNumber);
+      }
       const claimed = new Map<string, Prisma.Decimal>();
       input.lines.forEach((line, index) => {
         if (!line.salesOrderLineId) return;
@@ -366,15 +379,7 @@ export class SalesInvoiceService {
         }
       });
 
-      // A delivery note named as the source must belong to the same order the lines come from.
-      if (input.goodsDeliveryNoteId) {
-        const note = await tx.goodsDeliveryNote.findFirst({
-          where: { id: input.goodsDeliveryNoteId, companyId: actor.companyId },
-          select: { salesOrderId: true },
-        });
-        if (!note || !orderLines.some((l) => l.salesOrderId === note.salesOrderId))
-          throw new SalesError("ORDER_LINE_MISMATCH", "The delivery note does not belong to this order");
-      }
+      const deliveryNoteId = await validateDeliveryBilling(tx, actor.companyId, input, orderLines, claimed);
 
       // ── stock lines: take the goods out at weighted-average cost ──
       const invoiceId = newId();
@@ -406,7 +411,7 @@ export class SalesInvoiceService {
           ? averageUnitCost(stock.state)
           : stock.lastUnitCost;
         // Linked prices were agreed earlier. A cost change cannot invalidate that agreement.
-        if (!input_.salesOrderLineId && referenceCost && line.unitPrice.lessThan(referenceCost)) {
+        if (!input_.salesOrderLineId && referenceCost && line.unitPrice.lessThan(referenceCost.times(line.unitFactor))) {
           throw new SalesError(
             "BELOW_COST",
             "Unit price is below the current reference cost",
@@ -416,7 +421,7 @@ export class SalesInvoiceService {
         const issued = await issueStock(
           tx,
           { companyId: actor.companyId, itemId: line.itemId, warehouseId: warehouse.id },
-          line.quantity,
+          baseQuantity(line.quantity,line),
           { type: "sales_invoice", id: invoiceId, lineNumber: line.lineNumber },
           await this.accountMappings.resolve(tx, actor.companyId, "COST_OF_GOODS_SOLD"),
         );
@@ -515,7 +520,7 @@ export class SalesInvoiceService {
           number,
           customerId: input.customerId,
           salesOrderId: orderIds.length === 1 ? (orderIds[0] ?? null) : null,
-          goodsDeliveryNoteId: input.goodsDeliveryNoteId ?? null,
+          goodsDeliveryNoteId: deliveryNoteId,
           invoiceDate: withCurrentTime(input.invoiceDate),
           actualDeliveryDate: input.actualDeliveryDate ?? null,
           dueDate: input.dueDate ?? input.invoiceDate,
@@ -537,8 +542,10 @@ export class SalesInvoiceService {
               return {
                 id: newId(),
                 salesOrderLineId: source.salesOrderLineId ?? null,
+                goodsDeliveryNoteId: source.goodsDeliveryNoteId ?? deliveryNoteId,
                 itemId: l.itemId,
                 warehouseId: cost?.warehouseId ?? null,
+                ...snapshot(l),
                 description: l.description,
                 quantity: l.quantity,
                 unitPrice: l.unitPrice,
@@ -578,7 +585,7 @@ export class SalesInvoiceService {
               itemId: l.itemId,
               warehouseId: cost.warehouseId,
               movementType: "ISSUE",
-              quantity: l.quantity.negated(),
+              quantity: baseQuantity(l.quantity,l).negated(),
               unitCost: cost.unitCost,
               value: cost.value,
               sourceDocumentType: "sales_invoice",
@@ -758,7 +765,7 @@ export class SalesInvoiceService {
         ? sources.map((entry, index) => {
             const { source, quantity, returned } = entry!;
             return {
-              itemId: source.itemId,
+              ...snapshot(source), itemId: source.itemId,
               description: source.description,
               quantity,
               unitPrice: source.unitPrice,
@@ -856,7 +863,7 @@ export class SalesInvoiceService {
           ...(await receiveStock(
             tx,
             { companyId: actor.companyId, itemId: source.itemId!, warehouseId: warehouseId! },
-            quantity,
+            baseQuantity(quantity,source),
             cost,
             { type: "sales_invoice", id: original.id, lineNumber: source.lineNumber },
           )),
@@ -949,6 +956,7 @@ export class SalesInvoiceService {
               taxCodeId: l.taxCodeId,
               taxRate: l.taxRate,
               taxAmount: l.tax,
+              ...snapshot(l),
               originalLineId: sources[l.lineNumber - 1]?.source.id ?? null,
               itemId: sources[l.lineNumber - 1]?.source.itemId ?? null,
               warehouseId: sources[l.lineNumber - 1]?.warehouseId ?? null,
@@ -979,8 +987,8 @@ export class SalesInvoiceService {
               itemId: source.itemId!,
               warehouseId: warehouseId!,
               movementType: "RETURN",
-              quantity,
-              unitCost: cost.div(quantity).toDecimalPlaces(4),
+              quantity:baseQuantity(quantity,source),
+              unitCost: cost.div(baseQuantity(quantity,source)).toDecimalPlaces(4),
               value: cost,
               sourceDocumentType: "sales_credit_note",
               sourceDocumentId: noteId,
@@ -1272,7 +1280,7 @@ export class SalesInvoiceService {
           ...(await receiveStock(
             tx,
             { companyId: actor.companyId, itemId: line.itemId!, warehouseId: line.warehouseId! },
-            line.quantity,
+            baseQuantity(line.quantity,line),
             line.costValue,
           )),
         );
@@ -1312,8 +1320,8 @@ export class SalesInvoiceService {
             itemId: line.itemId!,
             warehouseId: line.warehouseId!,
             movementType: "RETURN",
-            quantity: line.quantity,
-            unitCost: line.costValue.div(line.quantity).toDecimalPlaces(4),
+            quantity: baseQuantity(line.quantity,line),
+            unitCost: line.costValue.div(baseQuantity(line.quantity,line)).toDecimalPlaces(4),
             value: line.costValue,
             sourceDocumentType: "sales_invoice_void",
             sourceDocumentId: voidId,
@@ -1362,6 +1370,10 @@ export class SalesInvoiceService {
         companyId,
         ...(query.customerId ? { customerId: query.customerId } : {}),
         ...(query.documentType ? { documentType: query.documentType } : {}),
+        ...(query.goodsDeliveryNoteId ? { OR: [
+          { goodsDeliveryNoteId: query.goodsDeliveryNoteId },
+          { lines: { some: { goodsDeliveryNoteId: query.goodsDeliveryNoteId } } },
+        ] } : {}),
       },
       include: { customer: true, voidRecord: { select: { createdAt: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -1391,7 +1403,7 @@ export class SalesInvoiceService {
         voidRecord: { select: { createdAt: true } },
         lines: {
           orderBy: { lineNumber: "asc" },
-          include: { returnLines: true, warehouse: { select: { name: true, nameAr: true } } },
+          include: { returnLines: true, goodsDeliveryNote: { select: { id: true, number: true } }, warehouse: { select: { name: true, nameAr: true } } },
         },
       },
     });
@@ -1438,6 +1450,7 @@ export class SalesInvoiceService {
         taxCodeId: l.taxCodeId,
         originalLineId: l.originalLineId,
         salesOrderLineId: l.salesOrderLineId,
+        goodsDeliveryNote: l.goodsDeliveryNote ?? row.goodsDeliveryNote,
         itemId: l.itemId,
         warehouseId: l.warehouseId,
         warehouseName: l.warehouse?.name ?? null,
@@ -1446,6 +1459,7 @@ export class SalesInvoiceService {
           .minus(l.returnLines.reduce((sum, r) => sum.plus(r.quantity), new Prisma.Decimal(0)))
           .toFixed(4),
         description: l.description,
+        unitName:l.unitName, unitFactor:l.unitFactor.toFixed(),
         quantity: l.quantity.toFixed(4),
         unitPrice: l.unitPrice.toFixed(4),
         netAmount: l.netAmount.toFixed(4),

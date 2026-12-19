@@ -1,3 +1,4 @@
+import { linkedRecords, recordRows } from "../../shared/ui/record-row";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -161,8 +162,7 @@ function RegisterTab(): React.JSX.Element {
             stripedRows
             showGridlines
             size="small"
-            selectionMode="single"
-            onRowClick={(e) => void navigate(`/fixed-assets/${(e.data as RegisterRow).assetId}`)}
+            {...recordRows((e) => void navigate(`/fixed-assets/${(e.data as RegisterRow).assetId}`))}
           >
             <Column
               header={t("fixedAssets.fields.number")}
@@ -335,7 +335,7 @@ function ReconciliationTab(): React.JSX.Element {
             </div>
           )}
 
-          <DataTable value={[...data.rows]} className="erp-table" stripedRows showGridlines size="small" rowClassName={(r: ReconciliationRow) => (isZero(r.difference) ? "" : "fa-row--difference")}>
+          <DataTable {...linkedRecords} value={[...data.rows]} className="erp-table" stripedRows showGridlines size="small" rowClassName={(r: ReconciliationRow) => (isZero(r.difference) ? "" : "fa-row--difference")}>
             <Column
               header={t("fixedAssets.reports.account")}
               body={(r: ReconciliationRow) => (
@@ -357,7 +357,7 @@ function ReconciliationTab(): React.JSX.Element {
             />
             <Column
               body={(r: ReconciliationRow) => (
-                <Link className="erp-button-link" to={`/accounting/account-statement?account=${r.accountId}&to=${asOfIso}`}>
+                <Link data-record-link className="erp-button-link" to={`/accounting/account-statement?account=${r.accountId}&to=${asOfIso}`}>
                   {t("fixedAssets.reports.viewEntries")}
                 </Link>
               )}

@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { ExternalReferences } from "../addons/ExternalReferences";
 import { DocumentTrail } from "../documents/DocumentTrail";
 import { useState } from "react";
@@ -140,7 +141,7 @@ export function PaymentDetailPage(): React.JSX.Element {
             <dd dir="ltr">{money(payment.bankFee)}</dd>
           </div>
           <div>
-            <dt>{t("payments.bankFeeTax")}</dt>
+            <dt>{t("payments.bankFeeTax")} {payment.bankFeeTaxRate ? <bdi dir="ltr">{payment.bankFeeTaxRate.replace(/\.?0+$/, "")}%</bdi> : null}</dt>
             <dd dir="ltr">{money(payment.bankFeeTax)}</dd>
           </div>
           <div>
@@ -153,8 +154,8 @@ export function PaymentDetailPage(): React.JSX.Element {
 
       <h3 className="erp-form__section-title">{t("documents.settledInvoices")}</h3>
       {payment.allocations.length > 0 ? (
-        <DataTable value={[...payment.allocations]} className="erp-table" stripedRows showGridlines size="small">
-          <Column header={t("purchasing.number")} body={(a: PaymentAllocationView) => <button type="button" className="erp-button-link coa-code" onClick={() => void navigate(invoicePath(a))}>{a.invoiceNumber}</button>} />
+        <DataTable {...linkedRecords} value={[...payment.allocations]} className="erp-table" stripedRows showGridlines size="small">
+          <Column header={t("purchasing.number")} body={(a: PaymentAllocationView) => <button data-record-link type="button" className="erp-button-link coa-code" onClick={() => void navigate(invoicePath(a))}>{a.invoiceNumber}</button>} />
           <Column header={t("created.amount")} align="right" body={(a: PaymentAllocationView) => money(a.amount)} />
         </DataTable>
       ) : (

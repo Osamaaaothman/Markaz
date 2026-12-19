@@ -501,9 +501,14 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
           <label>{t("documents.salesOrder")}</label>
           <Link className="erp-button-link" to={`/sales/orders/${invoice.salesOrder.id}`}>{invoice.salesOrder.number}</Link>
         </div> : null}
-        {invoice.goodsDeliveryNote ? <div className="erp-field">
-          <label>{t("sales.invoices.sourceDeliveryNote")}</label>
-          <Link className="erp-button-link" to={`/sales/delivery-notes/${invoice.goodsDeliveryNote.id}`}>{invoice.goodsDeliveryNote.number}</Link>
+        {invoice.lines.some((line) => line.goodsDeliveryNote) || invoice.goodsDeliveryNote ? <div className="erp-field">
+          <label>{t("sales.invoices.deliverySources")}</label>
+          {[...new Map(invoice.lines.flatMap((line) => {
+            const note = line.goodsDeliveryNote ?? invoice.goodsDeliveryNote;
+            return note ? [[note.id, note.number] as const] : [];
+          })).entries()].map(([id, number]) =>
+            <Link key={id} className="erp-button-link" to={`/sales/delivery-notes/${id}`}><bdi dir="ltr">{number}</bdi></Link>
+          )}
         </div> : null}
         {invoice.actualDeliveryDate ? <div className="erp-field">
           <label>{t("sales.invoices.actualDeliveryDate")}</label>
@@ -572,12 +577,14 @@ export function SalesInvoiceDetailPage(): React.JSX.Element {
       >
         <Column
           header={t("sales.description")}
-          body={(l: (typeof invoice.lines)[number]) => l.description}
+          body={(l: (typeof invoice.lines)[number]) => <>{l.description}{l.goodsDeliveryNote ? (
+            <div className="erp-field__hint"><bdi dir="ltr">{l.goodsDeliveryNote.number}</bdi></div>
+          ) : null}</>}
         />
         <Column
           header={t("purchasing.quantity")}
           align="right"
-          body={(l: (typeof invoice.lines)[number]) => l.quantity}
+          body={(l: (typeof invoice.lines)[number]) => <>{l.quantity} <bdi>{l.unitName}</bdi></>}
         />
         <Column
           header={t("purchasing.unitPrice")}
@@ -829,7 +836,7 @@ function SalesReturnDialog({
             />
             <Column
               header={t("sales.description")}
-              body={(r: SalesReturnLineRow) => r.description}
+              body={(r: SalesReturnLineRow) => <>{r.description} {r.unitName && <bdi>({r.unitName})</bdi>}</>}
             />
             <Column
               header={t("returns.remaining")}

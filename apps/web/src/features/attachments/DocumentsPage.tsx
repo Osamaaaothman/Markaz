@@ -80,7 +80,7 @@ export function DocumentsPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={rows} searchable={false} stripedRows showGridlines size="small" emptyMessage={t("attachments.empty")}>
+          <DataGrid onRowClick={(e) => setViewing(e.data as AttachmentSummary)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={rows} searchable={false} stripedRows showGridlines size="small" emptyMessage={t("attachments.empty")}>
             <Column header={t("attachments.file")} body={(r: AttachmentSummary) => <span dir="auto">{r.originalName}</span>} />
             <Column header={t("attachments.kind")} style={{ width: "12rem" }} body={(r: AttachmentSummary) => <Tag value={t(`attachments.owners.${r.ownerType}`)} severity="secondary" className="mk-tag--plain" />} />
             <Column

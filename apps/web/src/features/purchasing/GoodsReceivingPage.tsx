@@ -41,7 +41,7 @@ export function GoodsReceivingPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={orders} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("purchasing.receiving.empty")}>
+          <DataGrid onRowClick={(e) => setSelectedId((e.data as PurchaseOrderSummary).id)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={orders} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("purchasing.receiving.empty")}>
             <Column header={t("purchasing.number")} style={{ width: "13rem" }} body={(row: PurchaseOrderSummary) => <span className="coa-code">{row.number}</span>} />
             <Column header={t("purchasing.supplier")} body={(row: PurchaseOrderSummary) => localizedName({ name: row.supplierName, nameAr: row.supplierNameAr }, i18n.language)} />
             <Column header={t("created.warehouse")} body={(row: PurchaseOrderSummary) => (row.warehouseName ? localizedName({ name: row.warehouseName, nameAr: row.warehouseNameAr }, i18n.language) : "—")} />

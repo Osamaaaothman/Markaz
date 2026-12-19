@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { useState } from "react";
 import { PurchaseReturnDialog } from "./SupplierInvoicesPage";
 import { DocumentTrail } from "../documents/DocumentTrail";
@@ -117,7 +118,7 @@ export function SupplierInvoiceDetailPage(): React.JSX.Element {
       {invoice.notes ? <p>{invoice.notes}</p> : null}
 
       <h3 className="erp-form__section-title">{t("purchasing.lines")}</h3>
-      <DataTable value={[...invoice.lines]} className="erp-table" stripedRows showGridlines size="small">
+      <DataTable {...linkedRecords} value={[...invoice.lines]} className="erp-table" stripedRows showGridlines size="small">
         <Column
           header={t("documents.item")}
           body={(l: SupplierInvoiceLineDetail) =>
@@ -132,13 +133,14 @@ export function SupplierInvoiceDetailPage(): React.JSX.Element {
                 {l.kind === "ASSET" && l.fixedAssetId ? (
                   <>
                     {" "}
-                    <Link to={`/fixed-assets/${l.fixedAssetId}`} className="erp-button-link">{t("purchasing.invoices.openAsset")}</Link>
+                    <Link data-record-link to={`/fixed-assets/${l.fixedAssetId}`} className="erp-button-link">{t("purchasing.invoices.openAsset")}</Link>
                   </>
                 ) : null}
               </span>
             )
           }
         />
+        <Column header={t("inventory.items.unit")} body={(l: SupplierInvoiceLineDetail) => <bdi>{l.unitName ?? "—"}</bdi>} />
         <Column header={t("purchasing.quantity")} align="right" body={(l: SupplierInvoiceLineDetail) => l.quantity} />
         <Column header={t("purchasing.unitPrice")} align="right" body={(l: SupplierInvoiceLineDetail) => money(l.unitPrice)} />
         <Column header={t("purchasing.invoices.net")} align="right" body={(l: SupplierInvoiceLineDetail) => money(l.netAmount)} />
@@ -150,8 +152,8 @@ export function SupplierInvoiceDetailPage(): React.JSX.Element {
       {invoice.payments.length > 0 ? (
         <>
           <h3 className="erp-form__section-title">{t("documents.paymentsAgainst")}</h3>
-          <DataTable value={[...invoice.payments]} className="erp-table" stripedRows showGridlines size="small">
-            <Column header={t("purchasing.number")} body={(p: SupplierInvoiceDetailPayment) => <button type="button" className="erp-button-link coa-code" onClick={() => void navigate(`/payments/${p.paymentId}`)}>{p.number}</button>} />
+          <DataTable {...linkedRecords} value={[...invoice.payments]} className="erp-table" stripedRows showGridlines size="small">
+            <Column header={t("purchasing.number")} body={(p: SupplierInvoiceDetailPayment) => <button data-record-link type="button" className="erp-button-link coa-code" onClick={() => void navigate(`/payments/${p.paymentId}`)}>{p.number}</button>} />
             <Column header={t("purchasing.date")} body={(p: SupplierInvoiceDetailPayment) => formatCalendarDate(p.paymentDate, i18n.language)} />
             <Column header={t("created.amount")} align="right" body={(p: SupplierInvoiceDetailPayment) => money(p.amount)} />
           </DataTable>
@@ -161,8 +163,8 @@ export function SupplierInvoiceDetailPage(): React.JSX.Element {
       {invoice.debitNotes.length > 0 ? (
         <>
           <h3 className="erp-form__section-title">{t("documents.debitNotesAgainst")}</h3>
-          <DataTable value={[...invoice.debitNotes]} className="erp-table" stripedRows showGridlines size="small">
-            <Column header={t("purchasing.number")} body={(d: { id: string; number: string; totalGross: string }) => <button type="button" className="erp-button-link" onClick={() => void navigate(`/purchasing/invoices/${d.id}`)}>{d.number}</button>} />
+          <DataTable {...linkedRecords} value={[...invoice.debitNotes]} className="erp-table" stripedRows showGridlines size="small">
+            <Column header={t("purchasing.number")} body={(d: { id: string; number: string; totalGross: string }) => <button data-record-link type="button" className="erp-button-link" onClick={() => void navigate(`/purchasing/invoices/${d.id}`)}>{d.number}</button>} />
             <Column header={t("purchasing.invoices.gross")} align="right" body={(d: { id: string; number: string; totalGross: string }) => money(d.totalGross)} />
           </DataTable>
         </>

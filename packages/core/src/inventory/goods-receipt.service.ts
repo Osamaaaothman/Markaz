@@ -1,3 +1,4 @@
+import { resolveUnit, snapshot, baseQuantity, type UnitSnapshot } from "./item-units.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { IAccountingEngine, IAuditLogger, TransactionClient } from "../contracts.js";
@@ -21,6 +22,8 @@ export class GoodsReceiptError extends Error {
 
 export interface GoodsReceiptLineInput {
   readonly itemId: string;
+  readonly unitName?: string | null;
+  readonly sourceUnit?: UnitSnapshot;
   readonly quantity: string;
   readonly unitCost: string;
   // Set by purchasing when this quantity is received against an order line (M5). The receipt
@@ -57,6 +60,7 @@ export interface GoodsReceiptSummary {
   readonly purchaseOrderId: string | null;
   readonly purchaseOrderNumber: string | null;
   readonly reference: string | null;
+  readonly lines: readonly GoodsReceiptLineDetail[];
   readonly lineCount: number;
   readonly totalValue: string;
 }
@@ -76,10 +80,12 @@ export interface GoodsReceiptLineDetail {
 export interface GoodsReceiptDetail extends GoodsReceiptSummary {
   readonly currency: string;
   readonly journalEntryId: string | null;
-  readonly lines: readonly GoodsReceiptLineDetail[];
 }
 
 export interface GoodsReceiptListQuery {
+  readonly search?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
   readonly warehouseId?: string | undefined;
@@ -119,6 +125,17 @@ function toReceiptSummary(r: ReceiptRow): GoodsReceiptSummary {
     purchaseOrderId: r.purchaseOrderId,
     purchaseOrderNumber: r.purchaseOrder?.number ?? null,
     reference: r.reference,
+    lines: r.lines.map((l) => ({
+      lineNumber: l.lineNumber,
+      itemId: l.itemId,
+      itemCode: l.item.code,
+      itemName: l.item.name,
+      itemNameAr: l.item.nameAr,
+      unit: l.unitName ?? l.item.unit,
+      quantity: l.quantity.toFixed(4),
+      unitCost: l.unitCost.toFixed(4),
+      value: l.value.toFixed(4),
+    })),
     lineCount: r.lines.length,
     totalValue: r.lines.reduce((sum, l) => sum.plus(l.value), new Prisma.Decimal(0)).toFixed(4),
   };
@@ -136,9 +153,25 @@ export class GoodsReceiptService {
   ) {}
 
   async list(companyId: string, query: GoodsReceiptListQuery): Promise<GoodsReceiptListPage> {
+    const search = query.search?.trim();
+    const contains = { contains: search ?? "", mode: "insensitive" as const };
     const limit = Math.min(Math.max(Number.parseInt(query.limit ?? "50", 10) || 50, 1), 100);
     const rows = await this.prisma.goodsReceipt.findMany({
-      where: { companyId, ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}) },
+      where: {
+        companyId,
+        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
+        documentDate: {
+          ...(query.from ? { gte: new Date(query.from) } : {}),
+          ...(query.to ? { lte: new Date(query.to) } : {}),
+        },
+        ...(search ? { OR: [
+          { number: contains },
+          { reference: contains }, { purchaseOrder: { companyId, number: contains } },
+          { party: { companyId, OR: [{ name: contains }, { nameAr: contains }] } },
+          { warehouse: { companyId, OR: [{ name: contains }, { nameAr: contains }] } },
+          { lines: { some: { item: { companyId, OR: [{ code: contains }, { name: contains }, { nameAr: contains }] } } } },
+        ] } : {}),
+      },
       include: RECEIPT_INCLUDE,
       orderBy: [{ documentDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
@@ -157,17 +190,6 @@ export class GoodsReceiptService {
       ...toReceiptSummary(row),
       currency: defaultCurrency,
       journalEntryId: row.journalEntryId,
-      lines: row.lines.map((l) => ({
-        lineNumber: l.lineNumber,
-        itemId: l.itemId,
-        itemCode: l.item.code,
-        itemName: l.item.name,
-        itemNameAr: l.item.nameAr,
-        unit: l.item.unit,
-        quantity: l.quantity.toFixed(4),
-        unitCost: l.unitCost.toFixed(4),
-        value: l.value.toFixed(4),
-      })),
     };
   }
 
@@ -223,20 +245,21 @@ export class GoodsReceiptService {
     // line 3 rolls back lines 1-2 as well — one document, one unit of work.
     let totalValue = new Prisma.Decimal(0);
     const costSettlements: CostSettlement[] = [];
-    const lineRecords: {
+    const lineRecords: (UnitSnapshot & {
       itemId: string;
       quantity: Prisma.Decimal;
       unitCost: Prisma.Decimal;
       value: Prisma.Decimal;
       purchaseOrderLineId: string | null;
-    }[] = [];
+    })[] = [];
     for (const line of input.lines) {
       const quantity = new Prisma.Decimal(line.quantity);
+      const unit=await resolveUnit(tx,actor.companyId,line.itemId,line.unitName,line.sourceUnit);
       const unitCost = new Prisma.Decimal(line.unitCost);
       const value = quantity.times(unitCost).toDecimalPlaces(4);
-      costSettlements.push(...await receiveStock(tx, { companyId: actor.companyId, itemId: line.itemId, warehouseId: input.warehouseId }, quantity, value));
+      costSettlements.push(...await receiveStock(tx, { companyId: actor.companyId, itemId: line.itemId, warehouseId: input.warehouseId }, baseQuantity(quantity,unit), value));
       totalValue = totalValue.plus(value);
-      lineRecords.push({ itemId: line.itemId, quantity, unitCost, value, purchaseOrderLineId: line.purchaseOrderLineId ?? null });
+      lineRecords.push({ ...unit, itemId: line.itemId, quantity, unitCost, value, purchaseOrderLineId: line.purchaseOrderLineId ?? null });
     }
 
     const receiptId = newId();
@@ -288,7 +311,7 @@ export class GoodsReceiptService {
           create: lineRecords.map((l, index) => ({
             id: newId(),
             itemId: l.itemId,
-            quantity: l.quantity,
+            ...snapshot(l), quantity: l.quantity,
             unitCost: l.unitCost,
             value: l.value,
             lineNumber: index + 1,
@@ -305,8 +328,8 @@ export class GoodsReceiptService {
         itemId: l.itemId,
         warehouseId: input.warehouseId,
         movementType: "RECEIPT",
-        quantity: l.quantity,
-        unitCost: l.unitCost,
+        quantity: baseQuantity(l.quantity,l),
+        unitCost: l.unitCost.div(l.unitFactor).toDecimalPlaces(4),
         value: l.value,
         sourceDocumentType: "goods_receipt",
         sourceDocumentId: receiptId,
@@ -323,9 +346,9 @@ export class GoodsReceiptService {
         itemId: l.itemId,
         warehouseId: input.warehouseId,
         receivedAt: input.documentDate,
-        quantityReceived: l.quantity,
-        quantityRemaining: l.quantity,
-        unitCost: l.unitCost,
+        quantityReceived: baseQuantity(l.quantity,l),
+        quantityRemaining: baseQuantity(l.quantity,l),
+        unitCost: l.unitCost.div(l.unitFactor).toDecimalPlaces(4),
         sourceDocumentId: receiptId,
       })),
     });

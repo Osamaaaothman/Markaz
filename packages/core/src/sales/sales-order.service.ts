@@ -1,3 +1,4 @@
+import { snapshot } from "../inventory/item-units.js";
 import { lockSubmission } from "../documents/submission-lock.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -131,6 +132,7 @@ export class SalesOrderService {
         tx,
         actor.companyId,
         chosen.map((l) => ({ itemId: l.itemId ?? undefined, description: l.description, quantity: wanted.get(l.id)!.toFixed(4), unitPrice: l.unitPrice.toFixed(4), taxCodeId: l.taxCodeId })),
+        chosen,
       );
       const order = await this.insert(tx, actor, correlationId, quotation.customerId, orderDate, quotation.notes, lines, undefined, quotationId);
       for (const [id, quantity] of wanted) {
@@ -180,6 +182,7 @@ export class SalesOrderService {
         lines: {
           create: lines.map((l) => ({
             id: newId(),
+            ...snapshot(l),
             itemId: l.itemId,
             description: l.description,
             quantity: l.quantity,
@@ -222,6 +225,9 @@ export class SalesOrderService {
           id: l.id,
           itemId: l.itemId,
           description: l.description,
+          unitName: l.unitName,
+          unitFactor: l.unitFactor.toFixed(4),
+          unitCode: l.unitCode,
           quantity: l.quantity.toFixed(4),
           unitPrice: l.unitPrice.toFixed(4),
           taxCodeId: l.taxCodeId,

@@ -9,6 +9,7 @@ export interface StockMovementEntry {
   readonly itemCode: string;
   readonly itemName: string;
   readonly itemNameAr: string | null;
+  readonly baseUnit: string;
   readonly warehouseId: string;
   readonly warehouseName: string;
   readonly warehouseNameAr: string | null;
@@ -26,6 +27,8 @@ export interface StockMovementEntry {
 }
 
 export interface StockMovementQuery {
+  readonly customerId?: string | undefined;
+  readonly supplierId?: string | undefined;
   readonly movementId?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
@@ -59,6 +62,7 @@ function toEntry(row: Row, party?: MovementParty): StockMovementEntry {
     itemCode: row.item.code,
     itemName: row.item.name,
     itemNameAr: row.item.nameAr,
+    baseUnit: row.item.unit,
     warehouseId: row.warehouseId,
     warehouseName: row.warehouse.name,
     warehouseNameAr: row.warehouse.nameAr,
@@ -86,9 +90,10 @@ export class StockMovementService {
     const receiptIds = sourceIds(["goods_receipt"]);
     const returnIds = sourceIds(["goods_return"]);
     const supplierNoteIds = sourceIds(["supplier_debit_note"]);
+    const voidIds = sourceIds(["sales_invoice_void"]);
     const invoiceIds = sourceIds(["sales_invoice", "sales_credit_note", "sales_debit_note"]);
     const partySelect = { name: true, nameAr: true } as const;
-    const [receipts, returns, invoices, supplierNotes] = await Promise.all([
+    const [receipts, returns, invoices, supplierNotes, voids] = await Promise.all([
       receiptIds.length ? this.prisma.goodsReceipt.findMany({
         where: { companyId, id: { in: receiptIds }, party: { companyId } },
         select: { id: true, party: { select: partySelect } },
@@ -105,8 +110,13 @@ export class StockMovementService {
         where: { companyId, id: { in: supplierNoteIds }, supplier: { companyId } },
         select: { id: true, supplier: { select: partySelect } },
       }) : [],
+      voidIds.length ? this.prisma.salesInvoiceVoid.findMany({
+        where: { companyId, id: { in: voidIds }, salesInvoice: { companyId, customer: { companyId } } },
+        select: { id: true, salesInvoice: { select: { customer: { select: partySelect } } } },
+      }) : [],
     ]);
     const parties = new Map<string, MovementParty>();
+    for (const v of voids) parties.set(`sales_invoice_void:${v.id}`, v.salesInvoice.customer);
     for (const note of supplierNotes) parties.set(`supplier_debit_note:${note.id}`, note.supplier);
     for (const receipt of receipts) {
       if (receipt.party) parties.set(`goods_receipt:${receipt.id}`, receipt.party);
@@ -119,9 +129,43 @@ export class StockMovementService {
     return rows.map((row) => toEntry(row, parties.get(`${row.sourceDocumentType}:${row.sourceDocumentId}`)));
   }
 
-  private where(companyId: string, query: StockMovementQuery): Prisma.StockMovementWhereInput {
+  // Match the document role, even when a single commercial party both buys and sells.
+  // Apply before pagination and file limits. A zero-value GRN can have no journal at all.
+  private async where(companyId: string, query: StockMovementQuery): Promise<Prisma.StockMovementWhereInput> {
+    const parties: Prisma.StockMovementWhereInput[] = [];
+    if (query.customerId) {
+      const customer = { companyId, customerId: query.customerId, customer: { companyId } };
+      parties.push(
+        {
+          sourceDocumentType: { in: ["sales_invoice", "sales_credit_note", "sales_debit_note"] },
+          journalEntry: { companyId, salesInvoices: { some: customer } },
+        },
+        {
+          sourceDocumentType: "sales_invoice_void",
+          journalEntry: { companyId, salesInvoiceVoid: { companyId, salesInvoice: customer } },
+        },
+      );
+    }
+    if (query.supplierId) {
+      const supplier = { companyId, partyId: query.supplierId, party: { companyId } };
+      const unposted = await this.prisma.goodsReceipt.findMany({
+        where: { ...supplier, journalEntryId: null }, select: { id: true },
+      });
+      parties.push(
+        { sourceDocumentType: "goods_receipt", journalEntry: { companyId, goodsReceipts: { some: supplier } } },
+        { sourceDocumentType: "goods_return", journalEntry: { companyId, goodsReturns: { some: supplier } } },
+        {
+          sourceDocumentType: "supplier_debit_note",
+          journalEntry: { companyId, supplierInvoices: { some: {
+            companyId, supplierId: query.supplierId, supplier: { companyId }, documentType: "DEBIT_NOTE",
+          } } },
+        },
+      );
+      if (unposted.length) parties.push({ sourceDocumentType: "goods_receipt", sourceDocumentId: { in: unposted.map((r) => r.id) } });
+    }
     return {
       companyId,
+      ...(parties.length ? { OR: parties } : {}),
       ...(query.movementId ? { id: query.movementId } : {}),
       ...(query.itemId ? { itemId: query.itemId } : {}),
       ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
@@ -135,7 +179,7 @@ export class StockMovementService {
   async list(companyId: string, query: StockMovementQuery): Promise<StockMovementPage> {
     const limit = Math.min(Math.max(Number.parseInt(query.limit ?? "50", 10) || 50, 1), 100);
     const rows = await this.prisma.stockMovement.findMany({
-      where: this.where(companyId, query),
+      where: await this.where(companyId, query),
       include: { item: true, warehouse: true, journalEntry: { select: { number: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
@@ -149,7 +193,7 @@ export class StockMovementService {
   // Everything the filter matches (up to a cap), oldest first, for a file export.
   async listForExport(companyId: string, query: StockMovementQuery): Promise<StockMovementEntry[]> {
     const rows = await this.prisma.stockMovement.findMany({
-      where: this.where(companyId, query),
+      where: await this.where(companyId, query),
       include: { item: true, warehouse: true, journalEntry: { select: { number: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: STOCK_MOVEMENT_EXPORT_LIMIT + 1,

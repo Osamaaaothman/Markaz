@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Column } from "primereact/column";
@@ -23,6 +24,7 @@ const ALL_WAREHOUSES = "ALL";
 export function StockLevelsPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { can } = usePermissions();
+  const navigate = useNavigate();
   const [replenishOpen, setReplenishOpen] = useState(false);
   const { data: currentUser } = useCurrentUser();
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
@@ -87,11 +89,17 @@ export function StockLevelsPage(): React.JSX.Element {
           </button>
         </div>
       ) : (
-        <DataGrid value={data ?? []} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
+        <DataGrid onRowClick={(event) => {
+          const row = event.data as StockLevelEntry;
+          const params = new URLSearchParams({ itemId: row.itemId, warehouseId: row.warehouseId });
+          void navigate("/inventory/movements?" + params.toString());
+        }} value={data ?? []} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
           <Column field="itemCode" header={t("inventory.items.code")} style={{ width: "8rem" }} body={(row: StockLevelEntry) => <span className="coa-code">{row.itemCode}</span>} />
           <Column header={t("inventory.items.displayName")} body={(row: StockLevelEntry) => <span className="coa-name">{localizedName({ name: row.itemName, nameAr: row.itemNameAr }, i18n.language)}</span>} />
           <Column header={t("inventory.stockLevels.warehouse")} body={(row: StockLevelEntry) => localizedName({ name: row.warehouseName, nameAr: row.warehouseNameAr }, i18n.language)} />
-          <Column header={t("inventory.stockLevels.quantity")} align="right" body={(row: StockLevelEntry) => <span className="coa-amount">{row.quantity}</span>} />
+          <Column header={t("inventory.items.unit")} body={(row: StockLevelEntry) => <bdi>{row.baseUnit}</bdi>} />
+          <Column header={t("inventory.stockLevels.quantity")} align="right" body={(row: StockLevelEntry) => <><span className="coa-amount">{row.quantity}</span>
+            {!!row.breakdown?.length && <small style={{display:"block",fontVariantNumeric:"tabular-nums"}}>{row.breakdown.map((part,i)=><span key={part.unit}>{i>0?" + ":""}<bdi>{part.quantity}</bdi> <bdi>{part.unit}</bdi></span>)}</small>}</>} />
           <Column header={t("inventory.stockLevels.averageUnitCost")} align="right" body={(row: StockLevelEntry) => <div><span className="coa-amount">{formatMoney(row.averageUnitCost, currency)}</span>{row.costStatus !== "FINAL" ? <p className="erp-field__warning">{t(row.costStatus === "PENDING" ? "inventory.stockLevels.pendingCost" : "inventory.stockLevels.provisionalCost")}</p> : null}</div>} />
           <Column header={t("inventory.stockLevels.value")} align="right" body={(row: StockLevelEntry) => <span className="coa-amount">{formatMoney(row.value, currency)}</span>} />
           <Column

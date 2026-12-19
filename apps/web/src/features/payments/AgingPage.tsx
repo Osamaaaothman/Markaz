@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { linkedRecords } from "../../shared/ui/record-row";
+import { usePermissions } from "../../shared/auth/use-permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Calendar } from "primereact/calendar";
@@ -20,6 +23,7 @@ const BUCKETS = ["current", "days1to30", "days31to60", "days61to90", "over90", "
 // date. The footer shows the control account's own balance and the difference: it must be zero.
 export function AgingPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
+  const { can } = usePermissions();
   const { data: currentUser } = useCurrentUser();
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
   const [side, setSide] = useState<Side>("SALES");
@@ -73,8 +77,12 @@ export function AgingPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataTable value={[...data.parties]} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("aging.empty")}>
-            <Column header={t("aging.party")} body={(r: AgingPartyRow) => localizedName({ name: r.partyName, nameAr: r.partyNameAr }, i18n.language)} />
+          <DataTable {...linkedRecords} value={[...data.parties]} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("aging.empty")}>
+            <Column header={t("aging.party")} body={(r: AgingPartyRow) => {
+              const name = localizedName({ name: r.partyName, nameAr: r.partyNameAr }, i18n.language);
+              const params = new URLSearchParams({ side, partyId: r.partyId, to: asOfIso });
+              return can("party_statement:read") ? <Link data-record-link to={"/accounting/party-statement?" + params.toString()}>{name}</Link> : name;
+            }} />
             {BUCKETS.map((b) => (
               <Column
                 key={b}

@@ -26,6 +26,15 @@ describe("sales invoice DTO", () => {
     expect(await fieldsWithErrors(CreateSalesInvoiceDto, { customerId: "c1", invoiceDate: "2026-01-01", lines: [line] })).toEqual([]);
   });
 
+  it("accepts note and unit names per line without allowing clients to override conversions", async () => {
+    const orderLine = { ...itemLine, warehouseId: "w1", salesOrderLineId: "l1", goodsDeliveryNoteId: "note-1", unitName: "box" };
+    const invoice = { customerId: "c1", invoiceDate: "2026-01-01", lines: [orderLine, { ...orderLine, goodsDeliveryNoteId: "note-2" }] };
+    expect(await fieldsWithErrors(CreateSalesInvoiceDto, invoice)).toEqual([]);
+    for (const patch of [{ goodsDeliveryNoteId: "" }, { goodsDeliveryNoteId: 1 }, { unitName: 42 }, { unitFactor: "0.01" }]) {
+      expect(await fieldsWithErrors(CreateSalesInvoiceDto, { ...invoice, lines: [{ ...orderLine, ...patch }] })).toEqual(["lines"]);
+    }
+  });
+
   it("rejects a missing customer or tax code", async () => {
     expect(await fieldsWithErrors(CreateSalesInvoiceDto, { invoiceDate: "2026-01-01", lines: [itemLine] })).toEqual(["customerId"]);
     expect(await fieldsWithErrors(CreateSalesInvoiceDto, { customerId: "c1", invoiceDate: "2026-01-01", lines: [{ ...itemLine, taxCodeId: undefined }] })).toEqual(["lines"]);

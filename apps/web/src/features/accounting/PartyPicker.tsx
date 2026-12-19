@@ -7,7 +7,7 @@ import { useDebouncedValue } from "../../shared/lib/use-debounced-value";
 import { usePartySearch, type PartyKind } from "../parties/use-parties";
 import { partyPickerOptions } from "../parties/party-picker-options";
 
-interface PartyLike {
+export interface PartyLike {
   readonly id: string;
   readonly name: string;
   readonly nameAr: string | null;
@@ -21,6 +21,7 @@ export function PartyPicker({
   inputId,
   value,
   current,
+  placeholder,
   excludeEmployees = false,
   kind,
   onChange,
@@ -30,6 +31,7 @@ export function PartyPicker({
   // The party already linked (from the account), so it stays selectable even when it is not in
   // the current search results.
   current?: PartyLike | null;
+  placeholder?: string;
   // Customer/supplier fields exclude employees; account links keep all kinds.
   excludeEmployees?: boolean;
   // When provided, only parties of this kind are shown.
@@ -68,7 +70,7 @@ export function PartyPicker({
       filterPlaceholder={t("accounting.chartOfAccounts.partySearch")}
       onFilter={(e) => setTyped(e.filter)}
       showClear
-      placeholder={t("accounting.chartOfAccounts.noParty")}
+      placeholder={placeholder ?? t("accounting.chartOfAccounts.noParty")}
       emptyFilterMessage={t("parties.noResults")}
       onChange={(e) => onChange(parties.find((party) => party.id === e.value) ?? null)}
     />

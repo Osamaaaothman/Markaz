@@ -123,6 +123,8 @@ export async function mapSalesErrors<T>(work: Promise<T>): Promise<T> {
       case "INSUFFICIENT_STOCK":
       case "OVER_RETURN":
       case "OVER_INVOICED":
+      case "DELIVERY_OVER_INVOICED":
+      case "DELIVERY_WAREHOUSE_MISMATCH":
       case "OVER_CONVERTED":
       case "CUSTOMER_MISMATCH":
       case "CREDIT_EXCEEDS_INVOICE":

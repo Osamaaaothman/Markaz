@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "primereact/button";
@@ -81,8 +82,8 @@ export function HrPaymentDetailPage(): React.JSX.Element {
       {payment.items.length > 0 ? (
         <>
           <h3 className="erp-form__section-title">{t("hr.payments.employees")}</h3>
-          <DataTable value={[...payment.items]} className="erp-table" stripedRows showGridlines size="small">
-            <Column header={t("hr.employees.name")} body={(i: (typeof payment.items)[number]) => <button type="button" className="erp-button-link" onClick={() => void navigate(`/hr/employees/${i.employeeId}`)}>{localizedName({ name: i.employeeName, nameAr: i.employeeNameAr }, i18n.language)}</button>} />
+          <DataTable {...linkedRecords} value={[...payment.items]} className="erp-table" stripedRows showGridlines size="small">
+            <Column header={t("hr.employees.name")} body={(i: (typeof payment.items)[number]) => <button data-record-link type="button" className="erp-button-link" onClick={() => void navigate(`/hr/employees/${i.employeeId}`)}>{localizedName({ name: i.employeeName, nameAr: i.employeeNameAr }, i18n.language)}</button>} />
             <Column header={t("created.amount")} align="right" body={(i: (typeof payment.items)[number]) => money(i.amount)} />
           </DataTable>
         </>

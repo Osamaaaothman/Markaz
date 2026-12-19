@@ -1,3 +1,4 @@
+import { snapshot } from "../inventory/item-units.js";
 import { lockSubmission } from "../documents/submission-lock.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -32,6 +33,9 @@ export interface SalesActor {
 }
 
 export interface SalesLineView {
+  readonly unitName?: string | null;
+  readonly unitFactor?: string;
+  readonly unitCode?: string | null;
   readonly id: string;
   readonly itemId: string | null;
   readonly description: string;
@@ -146,6 +150,7 @@ export class QuotationService {
           lines: {
             create: lines.map((l) => ({
               id: newId(),
+              ...snapshot(l),
               itemId: l.itemId,
               description: l.description,
               quantity: l.quantity,
@@ -193,6 +198,9 @@ export class QuotationService {
         id: l.id,
         itemId: l.itemId,
         description: l.description,
+        unitName: l.unitName,
+        unitFactor: l.unitFactor.toFixed(4),
+        unitCode: l.unitCode,
         quantity: l.quantity.toFixed(4),
         unitPrice: l.unitPrice.toFixed(4),
         taxCodeId: l.taxCodeId,

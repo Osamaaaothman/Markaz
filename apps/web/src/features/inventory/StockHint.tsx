@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
 
 export function StockHint({
+  unit,
   onHand,
   exceeded,
   scope = "warehouse",
 }: {
+  unit?:string|undefined;
   onHand: string | null;
   exceeded: boolean;
   scope?: "warehouse" | "company";
@@ -17,7 +19,7 @@ export function StockHint({
     >
       {onHand === null
         ? t("inventory.stockLevels.unavailable")
-        : t(scope === "company" ? "inventory.stockLevels.availableCompanyQuantity" : "inventory.stockLevels.availableQuantity", { quantity: onHand })}
+        : t(scope === "company" ? "inventory.stockLevels.availableCompanyQuantity" : "inventory.stockLevels.availableQuantity", { quantity: [onHand, unit].filter(Boolean).join(" ") })}
       {exceeded ? ` — ${t("inventory.stockLevels.exceeded")}` : ""}
     </small>
   );

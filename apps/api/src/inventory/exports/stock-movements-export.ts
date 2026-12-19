@@ -5,9 +5,9 @@ import { renderReportShell } from "../../accounting/exports/report-document.util
 import { getDocumentTranslator, type SupportedDocumentLanguage } from "../../i18n/server-i18n.js";
 
 export function stockMovementsToCsv(entries: readonly StockMovementEntry[]): string {
-  const rows: string[][] = [["Date", "Item Code", "Item", "Warehouse", "Type", "Quantity", "Unit Cost", "Value", "Source", "Entry", "Customer / Supplier", "Customer / Supplier (Arabic)"]];
+  const rows: string[][] = [["Date", "Item Code", "Item", "Warehouse", "Type", "Quantity", "Stock unit", "Unit Cost", "Value", "Source", "Entry", "Customer / Supplier", "Customer / Supplier (Arabic)"]];
   for (const e of entries) {
-    rows.push([e.date.slice(0, 10), e.itemCode, e.itemName, e.warehouseName, e.movementType, e.quantity, e.unitCost, e.value, e.sourceDocumentType, e.entryNumber, e.partyName ?? "", e.partyNameAr ?? ""]);
+    rows.push([e.date.slice(0, 10), e.itemCode, e.itemName, e.warehouseName, e.movementType, e.quantity, e.baseUnit, e.unitCost, e.value, e.sourceDocumentType, e.entryNumber, e.partyName ?? "", e.partyNameAr ?? ""]);
   }
   return toCsvDocument(rows);
 }
@@ -29,7 +29,7 @@ export async function stockMovementsToPdfHtml(params: {
     <td>${name(e.warehouseName, e.warehouseNameAr)}</td>
     <td>${escapeHtml(t(`stockMovements.types.${e.movementType}`))}</td>
     <td>${e.partyName ? name(e.partyName, e.partyNameAr) : "—"}</td>
-    <td class="amount"><bdi>${escapeHtml(e.quantity)}</bdi></td>
+    <td class="amount"><bdi>${escapeHtml(e.quantity)}</bdi> <bdi>${escapeHtml(e.baseUnit)}</bdi></td>
     <td class="amount"><bdi>${escapeHtml(e.unitCost)}</bdi></td>
     <td class="amount"><bdi>${escapeHtml(e.value)}</bdi></td>
     <td>${escapeHtml(t(`stockMovements.sources.${e.sourceDocumentType}`, { defaultValue: e.sourceDocumentType }))}<br><bdi class="code">${escapeHtml(e.entryNumber)}</bdi></td>

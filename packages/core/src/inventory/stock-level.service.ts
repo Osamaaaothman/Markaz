@@ -2,6 +2,8 @@ import type { PrismaClient } from "@erp/db";
 import { averageUnitCost } from "./weighted-average.util.js";
 
 export interface StockLevelEntry {
+  readonly baseUnit: string;
+  readonly breakdown?: readonly {quantity:string; unit:string}[];
   readonly itemId: string;
   readonly itemRef: string;
   readonly itemCode: string;
@@ -37,7 +39,7 @@ export class StockLevelService {
         ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
         ...(query.itemId ? { itemId: query.itemId } : {}),
       },
-      include: { item: true, warehouse: true },
+      include: { item: {include:{units:{orderBy:{position:"desc"},select:{name:true,factor:true}}}}, warehouse: true },
       orderBy: [{ item: { code: "asc" } }, { warehouse: { code: "asc" } }],
     });
 
@@ -45,12 +47,24 @@ export class StockLevelService {
     const unknownPools = new Set(pending.map((s) => `${s.itemId}:${s.warehouseId}`));
     const entries = rows.map<StockLevelEntry>((row) => {
       const belowReorderPoint = row.quantity.lessThan(row.item.reorderPoint);
+      // Unpack positive balances into full packages and the remainder in the stock unit.
+      let rest = row.quantity;
+      const breakdown: {quantity:string;unit:string}[] = [];
+      if (rest.isPositive() && row.item.units.length>1) {
+        for (const pack of row.item.units) {
+          const quantity = pack.factor.eq(1) ? rest : rest.divToInt(pack.factor);
+          if (!quantity.isZero()) breakdown.push({quantity:quantity.toFixed(),unit:pack.name});
+          rest=rest.minus(quantity.times(pack.factor));
+        }
+      }
       return {
+        breakdown,
         itemId: row.itemId,
         itemRef: row.item.ref,
         itemCode: row.item.code,
         itemName: row.item.name,
         itemNameAr: row.item.nameAr,
+        baseUnit: row.item.unit,
         warehouseId: row.warehouseId,
         warehouseName: row.warehouse.name,
         warehouseNameAr: row.warehouse.nameAr,

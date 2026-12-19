@@ -49,7 +49,7 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
   const stockLoaded = stock.data !== undefined;
   const stockByItem = new Map<string, StockLevelEntry[]>();
   for (const entry of stock.data ?? []) {
-    if (Number(entry.quantity) <= 0) continue;
+    if (!Money.of(entry.quantity, "SAR").isPositive()) continue;
     stockByItem.set(entry.itemId, [...(stockByItem.get(entry.itemId) ?? []), entry]);
   }
 
@@ -103,7 +103,7 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                           <div key={s.warehouseId} style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem" }}>
                             <span>{localizedName({ name: s.warehouseName, nameAr: s.warehouseNameAr }, i18n.language)}</span>
                             <bdi>
-                              {trimQuantity(s.quantity)} {line.unit}
+                              {trimQuantity(s.quantity)} {s.baseUnit}
                             </bdi>
                           </div>
                         ))}
@@ -116,7 +116,7 @@ export function ReviewRequestDialog({ id, onHide }: { id: string | null; onHide:
                       {!stockLoaded
                         ? "—"
                         : stockByItem.has(line.itemId)
-                          ? `${trimQuantity(totalOf(stockByItem.get(line.itemId) ?? []))} ${line.unit}`
+                          ? `${trimQuantity(totalOf(stockByItem.get(line.itemId) ?? []))} ${stockByItem.get(line.itemId)?.[0]?.baseUnit ?? ""}`
                           : t("purchasing.noWarehouseStock")}
                     </bdi>
                   </span>

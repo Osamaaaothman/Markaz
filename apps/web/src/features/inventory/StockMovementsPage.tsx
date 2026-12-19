@@ -1,3 +1,5 @@
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { documentPath } from "../../shared/lib/document-path";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -17,6 +19,7 @@ import { formatCalendarDate, toDateOnlyIsoString } from "../../shared/lib/format
 import { localizedName } from "../../shared/lib/localized-name";
 import { formatMoney } from "../../shared/lib/money";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
+import { PartyPicker, type PartyLike } from "../accounting/PartyPicker";
 import { useAllItems } from "./use-items";
 import { useAllWarehouses } from "./use-warehouses";
 
@@ -29,6 +32,7 @@ interface MovementEntry {
   readonly itemCode: string;
   readonly itemName: string;
   readonly itemNameAr: string | null;
+  readonly baseUnit: string;
   readonly warehouseName: string;
   readonly warehouseNameAr: string | null;
   readonly movementType: MovementType;
@@ -38,6 +42,7 @@ interface MovementEntry {
   readonly sourceDocumentType: string;
   readonly partyName: string | null;
   readonly partyNameAr: string | null;
+  readonly journalEntryId: string | null;
   readonly entryNumber: string;
 }
 
@@ -59,8 +64,12 @@ export function StockMovementsPage(): React.JSX.Element {
   const { data: items } = useAllItems();
   const { data: warehouses } = useAllWarehouses();
 
-  const [itemId, setItemId] = useState<string | null>(null);
-  const [warehouseId, setWarehouseId] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [itemId, setItemId] = useState<string | null>(params.get("itemId"));
+  const [warehouseId, setWarehouseId] = useState<string | null>(params.get("warehouseId"));
+  const [customer, setCustomer] = useState<PartyLike | null>(null);
+  const [supplier, setSupplier] = useState<PartyLike | null>(null);
   const [type, setType] = useState<MovementType | null>(null);
   const [from, setFrom] = useState<Date | null>(null);
   const [to, setTo] = useState<Date | null>(null);
@@ -68,7 +77,18 @@ export function StockMovementsPage(): React.JSX.Element {
   const [selectedMovement, setSelectedMovement] = useState<MovementEntry | null>(null);
   const [exportError, setExportError] = useState(false);
 
+  const openMovement = (row: MovementEntry): void => {
+    const journal = row.journalEntryId && can("journal_entry:read") && documentPath("journal_entry", row.journalEntryId);
+    if (journal) void navigate(journal);
+    else {
+      setExportError(false);
+      setSelectedMovement(row);
+    }
+  };
+
   const filters: Record<string, string> = {
+    ...(customer ? { customerId: customer.id } : {}),
+    ...(supplier ? { supplierId: supplier.id } : {}),
     ...(itemId ? { itemId } : {}),
     ...(warehouseId ? { warehouseId } : {}),
     ...(type ? { movementType: type } : {}),
@@ -156,6 +176,20 @@ export function StockMovementsPage(): React.JSX.Element {
         </div>
       </div>
 
+      {can("party:read") ? (
+        <div className="erp-form__row">
+          <div className="erp-field">
+            <label htmlFor="mvCustomer">{t("sales.customer")}</label>
+            <PartyPicker excludeEmployees placeholder={t("stockLists.allCustomers")} inputId="mvCustomer" current={customer} value={customer?.id ?? null} onChange={setCustomer} />
+          </div>
+          <div className="erp-field">
+            <label htmlFor="mvSupplier">{t("purchasing.supplier")}</label>
+            <PartyPicker excludeEmployees placeholder={t("stockLists.allSuppliers")} inputId="mvSupplier" current={supplier} value={supplier?.id ?? null} onChange={setSupplier} />
+          </div>
+          {customer && supplier ? <span className="erp-field__hint">{t("stockLists.eitherParty")}</span> : null}
+        </div>
+      ) : null}
+
       {isPending ? (
         <PageSkeleton />
       ) : isError ? (
@@ -167,7 +201,7 @@ export function StockMovementsPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={rows} searchable={false} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
+          <DataGrid onRowClick={(event) => openMovement(event.data as MovementEntry)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} value={rows} searchable={false} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
             <Column header={t("inventory.movements.exportRow")} style={{ width: "9rem" }} body={(r: MovementEntry) => <Button type="button" icon="pi pi-download" text label={t("inventory.movements.exportRow")} onClick={() => { setExportError(false); setSelectedMovement(r); }} />} />
             <Column header={t("inventory.movements.date")} style={{ width: "9rem" }} body={(r: MovementEntry) => formatCalendarDate(r.date, i18n.language)} />
             <Column header={t("inventory.items.code")} style={{ width: "9rem" }} body={(r: MovementEntry) => <span className="coa-code">{r.itemCode}</span>} />
@@ -181,7 +215,7 @@ export function StockMovementsPage(): React.JSX.Element {
             <Column header={t("inventory.movements.source")} body={(r: MovementEntry) => t(`inventory.movements.sources.${r.sourceDocumentType}`, r.sourceDocumentType)} />
             <Column header={t("inventory.movements.party")} body={(r: MovementEntry) => r.partyName ? localizedName({ name: r.partyName, nameAr: r.partyNameAr }, i18n.language) : "—"} />
             <Column header={t("inventory.movements.entry")} style={{ width: "9rem" }} body={(r: MovementEntry) => <span className="coa-code">{r.entryNumber}</span>} />
-            <Column header={t("purchasing.quantity")} align="right" body={(r: MovementEntry) => <strong>{r.quantity}</strong>} />
+            <Column header={t("purchasing.quantity")} align="right" body={(r: MovementEntry) => <strong><bdi dir="ltr">{r.quantity}</bdi> <bdi>{r.baseUnit}</bdi></strong>} />
             <Column header={t("inventory.movements.unitCost")} align="right" body={(r: MovementEntry) => formatMoney(r.unitCost, currency)} />
             <Column header={t("inventory.stockLevels.value")} align="right" body={(r: MovementEntry) => formatMoney(r.value, currency)} />
           </DataGrid>
@@ -190,7 +224,7 @@ export function StockMovementsPage(): React.JSX.Element {
       <Dialog header={t("inventory.movements.exportRow")} visible={selectedMovement !== null} onHide={() => setSelectedMovement(null)} className="erp-dialog" modal>
         {selectedMovement ? <>
           <p>{selectedMovement.itemCode} — {localizedName({ name: selectedMovement.itemName, nameAr: selectedMovement.itemNameAr }, i18n.language)}</p>
-          <p>{t("inventory.movements.entry")}: <bdi>{selectedMovement.entryNumber}</bdi> · {t("purchasing.quantity")}: <bdi>{selectedMovement.quantity}</bdi></p>
+          <p>{t("inventory.movements.entry")}: <bdi>{selectedMovement.entryNumber}</bdi> · {t("purchasing.quantity")}: <bdi dir="ltr">{selectedMovement.quantity}</bdi> <bdi>{selectedMovement.baseUnit}</bdi></p>
           <ExportButtons onExport={(format) => exportMovements(format, selectedMovement)} />
           {exportError ? <p role="alert" className="erp-page__error">{t("inventory.movements.exportError")}</p> : null}
         </> : null}

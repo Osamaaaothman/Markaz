@@ -34,6 +34,8 @@ export interface PaymentAllocationView {
 export interface PaymentDetail extends PaymentSummary {
   readonly bankFee: string;
   readonly bankFeeTax: string;
+  readonly bankFeeTaxCodeId: string | null;
+  readonly bankFeeTaxRate: string | null;
   readonly counterAccountId: string | null;
   readonly counterAccountCode: string | null;
   readonly counterAccountName: string | null;
@@ -151,7 +153,8 @@ export function useSettle() {
 
 export interface CreatePaymentPayload {
   readonly bankFee?: string;
-  readonly bankFeeTax?: string;
+  readonly bankFeeTaxCodeId?: string;
+  readonly bankFeeTaxDeductible?: boolean;
   readonly partyId?: string;
   readonly counterpartyKind: PaymentCounterpartyKind;
   readonly counterAccountId?: string;
@@ -176,6 +179,7 @@ export function useCreatePayment(direction: PaymentDirection, submissionKey?: st
         })
       ).data,
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["cashExpenses", "vatLines"] });
       void qc.invalidateQueries({ queryKey: ["payments"] });
       void qc.invalidateQueries({ queryKey: ["salesInvoices"] });
       void qc.invalidateQueries({ queryKey: ["supplierInvoices"] });
@@ -190,6 +194,7 @@ export function useReversePayment() {
     mutationFn: async (id: string) =>
       (await apiClient.post<{ id: string; number: string; journalEntryId: string }>(`/v1/payments/${id}/reverse`, {}, { headers: { "Idempotency-Key": newId() } })).data,
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["cashExpenses", "vatLines"] });
       void qc.invalidateQueries({ queryKey: ["payments"] });
       void qc.invalidateQueries({ queryKey: ["salesInvoices"] });
       void qc.invalidateQueries({ queryKey: ["supplierInvoices"] });

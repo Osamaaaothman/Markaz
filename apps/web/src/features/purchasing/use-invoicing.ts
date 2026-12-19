@@ -75,6 +75,8 @@ export interface SupplierInvoiceSummary {
 }
 
 export interface SupplierInvoiceLineDetail {
+  readonly unitName: string | null;
+  readonly unitFactor: string;
   readonly id: string;
   readonly taxCodeId: string;
   readonly originalLineId: string | null;
@@ -170,6 +172,8 @@ export function useCreateDebitNote(invoiceId: string, submissionKey?: string) {
 }
 
 export interface InvoiceableLine {
+  readonly unitName: string | null;
+  readonly unitFactor: string;
   readonly purchaseOrderLineId: string;
   readonly purchaseOrderId: string;
   readonly purchaseOrderNumber: string;
@@ -212,6 +216,8 @@ export interface InvoicePayload {
 }
 
 export interface InvoicePreviewLine {
+  readonly unitName: string | null;
+  readonly unitFactor: string;
   readonly lineNumber: number;
   readonly kind: "PO_LINE" | "EXPENSE" | "ASSET";
   readonly description: string;

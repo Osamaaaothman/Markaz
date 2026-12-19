@@ -36,7 +36,7 @@ const invoice: SalesInvoiceDetail = {
   customerPostalCode: null,
   lines: [
     {
-      itemId: null,
+      itemId: null, unitName:null, unitFactor:"1",
       warehouseId: null,
       warehouseName: null,
       warehouseNameAr: null,

@@ -5,6 +5,7 @@ import { IsDecimalString } from "../../common/decimal-string.validator.js";
 export class GoodsReceiptLineDto {
   @IsString()
   itemId!: string;
+  @IsOptional() @IsString() @MaxLength(20) unitName?: string;
 
   @IsDecimalString({ positive: true })
   quantity!: string;

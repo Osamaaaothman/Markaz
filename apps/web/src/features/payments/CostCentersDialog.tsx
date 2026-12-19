@@ -1,3 +1,4 @@
+import { recordRows } from "../../shared/ui/record-row";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "primereact/dialog";
@@ -21,17 +22,18 @@ export function CostCentersDialog({ visible, onHide }: { visible: boolean; onHid
   const save = useSaveCostCenter();
   const [id, setId] = useState<string>();
   const [form, setForm] = useState(empty);
+  const edit = (row: CostCenter): void => { setId(row.id); setForm({ code: row.code, name: row.name, nameAr: row.nameAr ?? "", kind: row.kind, isActive: row.isActive }); save.reset(); };
   const reset = (): void => { setId(undefined); setForm(empty()); save.reset(); };
   const errorCode = (save.error as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code;
   const canSave = can(id ? "account:update" : "account:create");
   return <Dialog visible={visible} onHide={onHide} header={t("costCenters.title")} style={{ width: "64rem", maxWidth: "95vw" }} modal>
     {centers.isError ? <p role="alert">{t("status.error")} <Button label={t("actions.retry")} text onClick={() => void centers.refetch()} /></p> : null}
-    <DataTable value={centers.data ?? []} loading={centers.isPending} paginator rows={10} emptyMessage={t("status.empty")}>
+    <DataTable {...recordRows(can("account:update") && !save.isPending ? (e) => edit(e.data as CostCenter) : undefined)} value={centers.data ?? []} loading={centers.isPending} paginator rows={10} emptyMessage={t("status.empty")}>
       <Column field="code" header={t("costCenters.code")} />
       <Column header={t("costCenters.name")} body={(row: CostCenter) => localizedName(row, i18n.language)} />
       <Column header={t("costCenters.kind")} body={(row: CostCenter) => t(`costCenters.kinds.${row.kind}`)} />
       <Column header={t("costCenters.active")} body={(row: CostCenter) => t(row.isActive ? "costCenters.active" : "costCenters.inactive")} />
-      {can("account:update") ? <Column body={(row: CostCenter) => <Button label={t("actions.edit")} text disabled={save.isPending} onClick={() => { setId(row.id); setForm({ code: row.code, name: row.name, nameAr: row.nameAr ?? "", kind: row.kind, isActive: row.isActive }); save.reset(); }} />} /> : null}
+      {can("account:update") ? <Column body={(row: CostCenter) => <Button label={t("actions.edit")} text disabled={save.isPending} onClick={() => edit(row)} />} /> : null}
     </DataTable>
     {can("account:create") || can("account:update") ? <div className="erp-form">
       <h3>{t(id ? "costCenters.edit" : "costCenters.new")}</h3>

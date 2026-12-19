@@ -1,6 +1,7 @@
 import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class ItemsQueryDto {
+  @IsOptional() @IsString() @MaxLength(100) groupId?: string;
   @IsOptional()
   @IsString()
   cursor?: string;

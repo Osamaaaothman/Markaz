@@ -104,7 +104,7 @@ function PartiesTab({
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }}
+          <DataGrid onRowClick={can("party:update") ? (e) => openDialog(e.data as PartySummary) : undefined} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }}
             searchable={false}
             value={parties}
             className="erp-table"

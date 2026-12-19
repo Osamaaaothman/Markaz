@@ -27,6 +27,7 @@ describeIfDb("Stock movements (stock card) — real database", () => {
   const year = today.getUTCFullYear();
   let warehouseId: string;
   let itemId: string;
+  let supplierId: string;
 
   beforeAll(async () => {
     await prisma.company.create({ data: { id: companyId, name: `Movements Test ${companyId}`, defaultCurrency: "SAR" } });
@@ -44,6 +45,7 @@ describeIfDb("Stock movements (stock card) — real database", () => {
     warehouseId = (await new WarehouseService(prisma, audit).create({ code: "W1", name: "Main" }, actor, cid())).id;
     itemId = (await new ItemService(prisma, audit).create({ code: "I1", name: "Item", unit: "EA" }, actor, cid())).id;
     const supplier = await prisma.party.create({ data: { id: newId(), ref: "MOV-SUPPLIER", companyId, name: "Supplier Co", nameAr: "شركة المورد", kind: "COMPANY" } });
+    supplierId = supplier.id;
     await new GoodsReceiptService(prisma, engine, mappings, audit).create({ warehouseId, partyId: supplier.id, documentDate: today, lines: [{ itemId, quantity: "10", unitCost: "5" }] }, actor, cid(), newId());
     await new StockIssueService(prisma, engine, mappings, audit).create({ warehouseId, costCenterRef: "Project A", documentDate: today, lines: [{ itemId, quantity: "4" }] }, actor, cid(), newId());
   });
@@ -82,6 +84,38 @@ describeIfDb("Stock movements (stock card) — real database", () => {
     expect((await movements.listForExport(companyId, {})).map((m) => m.movementType)).toEqual(["RECEIPT", "ISSUE"]);
     expect((await movements.list(newId(), {})).data).toEqual([]);
     expect((await movements.listForExport(companyId, {}))[0]).toMatchObject({ partyName: "Supplier Co", partyNameAr: "شركة المورد" });
+  });
+
+  it("matches the party's role before pagination and applies the same scope to exports", async () => {
+    const page = await movements.list(companyId, { supplierId, limit: "1" });
+    expect(page.data.map((m) => m.movementType)).toEqual(["RECEIPT"]);
+    expect(page.pageInfo.hasMore).toBe(false);
+    expect(await movements.listForExport(companyId, { supplierId })).toEqual(page.data);
+    expect(await movements.listForExport(companyId, { supplierId, customerId: newId() })).toEqual(page.data);
+    expect(await movements.listForExport(companyId, { customerId: supplierId })).toEqual([]);
+    expect(await movements.listForExport(companyId, { supplierId, movementType: "ISSUE" })).toEqual([]);
+    expect(await movements.listForExport(newId(), { supplierId })).toEqual([]);
+  });
+
+  it("finds posted documents by item and party and returns their exact lines on the list", async () => {
+    const receipts = new GoodsReceiptService(prisma, engine, mappings, audit);
+    const issues = new StockIssueService(prisma, engine, mappings, audit);
+    const date = today.toISOString().slice(0, 10);
+    const query = { from: date, to: date, warehouseId, search: "i1" };
+    const [receipt] = (await receipts.list(companyId, query)).data;
+    const [issue] = (await issues.list(companyId, query)).data;
+    expect(receipt?.lines).toEqual((await receipts.get(receipt!.id, companyId))?.lines);
+    expect(issue?.lines).toEqual((await issues.get(issue!.id, companyId))?.lines);
+    expect(receipt?.lines[0]).toMatchObject({ itemCode: "I1", quantity: "10.0000", unit: "EA", value: "50.0000" });
+    expect(issue?.lines[0]).toMatchObject({ itemCode: "I1", quantity: "4.0000", unit: "EA", value: "20.0000" });
+    expect((await receipts.list(companyId, { search: "المورد" })).data).toHaveLength(1);
+    expect((await issues.list(companyId, { search: "project a" })).data).toHaveLength(1);
+    for (const service of [receipts, issues]) {
+      expect((await service.list(newId(), query)).data).toEqual([]);
+      expect((await service.list(companyId, { search: "no match" })).data).toEqual([]);
+      expect((await service.list(companyId, { warehouseId: newId() })).data).toEqual([]);
+      expect((await service.list(companyId, { to: "2000-01-01" })).data).toEqual([]);
+    }
   });
 
   it("exports the selected movement only, retains filters, and prevents cross-company row access", async () => {
