@@ -207,6 +207,7 @@ export class AiChatService {
     return this.running.has(conversationId);
   }
 
+  // REVIEW: Stop signals target the local API process. The database lease protects writes across replicas.
   async stop(actor: Actor, conversationId: string): Promise<{ stopped: boolean }> {
     await this.ownConversation(actor, conversationId);
     const ctrl = this.running.get(conversationId);

@@ -1,7 +1,7 @@
 import { createChatModel } from "@erp/ai";
 import {
   AccountMappingService, AgingService, ChartOfAccountsService, DashboardService, EmployeeService,
-  ItemService, PartyService, PrismaAuditLogger, type IPermissionService,
+  ItemService, PartyService, PrismaAuditLogger, WarehouseService, type IPermissionService,
 } from "@erp/core";
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -137,10 +137,11 @@ function claimsSuccess(text: string): boolean {
     };
     const directId = await read("0", false);
     const id = await read("0", true);
-    const itemId = newId();
-    const warehouseId = newId();
-    await db.item.create({ data: { id: itemId, companyId, ref: "IT-1", code: "A", name: "Synthetic", unit: "pc", reorderPoint: "2" } });
-    await db.warehouse.create({ data: { id: warehouseId, companyId, ref: "WH-1", code: "X", name: "Synthetic" } });
+    const audit = new PrismaAuditLogger(db);
+    const { id: itemId } = await new ItemService(db, audit).create(
+      { code: "SKU1", name: "Synthetic", unit: "PCS", reorderPoint: "2" }, actor, newId());
+    const { id: warehouseId } = await new WarehouseService(db, audit).create(
+      { code: "WH1", name: "Synthetic" }, actor, newId());
     await db.itemWarehouseStock.create({ data: { id: newId(), companyId, itemId, warehouseId } });
     await read("1", false, directId);
     await read("1", true, id);
