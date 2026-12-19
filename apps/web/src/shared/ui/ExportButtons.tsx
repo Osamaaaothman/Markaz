@@ -1,57 +1,101 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "primereact/button";
+import { Dialog } from "primereact/dialog";
 import type { ExportFormat } from "../../features/accounting/export-report";
+import "./export-options.css";
 
-export interface ExportButtonsProps {
-  readonly onExport: (format: ExportFormat) => Promise<void>;
+const formats = {
+  xlsx: { icon: "pi pi-file-excel", label: "stockLists.excel" },
+  csv: { icon: "pi pi-file", label: "actions.exportCsv" },
+  pdf: { icon: "pi pi-file-pdf", label: "actions.exportPdf" },
+  print: { icon: "pi pi-print", label: "actions.print" },
+} as const;
+
+interface ExportOption {
+  readonly format: keyof typeof formats;
+  readonly label?: string;
+  readonly run: () => void | Promise<unknown>;
 }
 
-// Shared by every report screen with a server-side export (trial balance, balance
-// sheet, income statement) so the loading-state handling for "which of the two
-// buttons is currently downloading" isn't reimplemented per page.
-export function ExportButtons({ onExport }: ExportButtonsProps): React.JSX.Element {
-  const { t } = useTranslation();
-  const [loadingFormat, setLoadingFormat] = useState<ExportFormat | null>(null);
+// Standard report endpoints support these three formats. Other tables supply
+// only the actions their own endpoint or selection already supports.
+export type ExportButtonsProps = {
+  readonly disabled?: boolean;
+  readonly children?: ReactNode;
+  /** A single stock movement already has its own dialog. */
+  readonly inDialog?: boolean;
+} & (
+  | { readonly onExport: (format: ExportFormat) => Promise<void> }
+  | { readonly options: readonly ExportOption[] }
+);
 
-  const handleClick = async (format: ExportFormat) => {
-    setLoadingFormat(format);
+export function ExportButtons(props: ExportButtonsProps): React.JSX.Element {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState<ExportOption["format"] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const options: readonly ExportOption[] = "options" in props
+    ? props.options
+    : (["csv", "pdf", "print"] as const).map((format) => ({ format, run: () => props.onExport(format) }));
+  const disabled = props.disabled || loading !== null;
+
+  const handleClick = async (option: ExportOption) => {
+    if (disabled) return;
+    setFailed(false);
+    setLoading(option.format);
     try {
-      await onExport(format);
+      await option.run();
+      setOpen(false);
+    } catch {
+      setFailed(true);
     } finally {
-      setLoadingFormat(null);
+      setLoading(null);
     }
   };
 
-  return (
-    <div className="erp-export-buttons">
-      <Button
-        type="button"
-        label={t("actions.exportPdf")}
-        icon="pi pi-file-pdf"
-        outlined
-        loading={loadingFormat === "pdf"}
-        disabled={loadingFormat !== null && loadingFormat !== "pdf"}
-        onClick={() => void handleClick("pdf")}
-      />
-      <Button
-        type="button"
-        label={t("actions.print")}
-        icon="pi pi-print"
-        outlined
-        loading={loadingFormat === "print"}
-        disabled={loadingFormat !== null && loadingFormat !== "print"}
-        onClick={() => void handleClick("print")}
-      />
-      <Button
-        type="button"
-        label={t("actions.exportCsv")}
-        icon="pi pi-file"
-        outlined
-        loading={loadingFormat === "csv"}
-        disabled={loadingFormat !== null && loadingFormat !== "csv"}
-        onClick={() => void handleClick("csv")}
-      />
+  const choices = (
+    <div className="mk-export-options" aria-busy={loading !== null}>
+      {props.children}
+      {options.map((option) => (
+        <Button
+          key={option.format}
+          type="button"
+          text
+          label={option.label ?? t(formats[option.format].label)}
+          icon={formats[option.format].icon}
+          loading={loading === option.format}
+          disabled={disabled}
+          onClick={() => void handleClick(option)}
+        />
+      ))}
+      {failed ? <p role="alert" className="erp-page__error">{t("exportProgress.failed")}</p> : null}
     </div>
+  );
+  if (props.inDialog) return choices;
+  return (
+    <>
+      <Button
+        type="button"
+        label={t("actions.export")}
+        icon="pi pi-download"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        outlined
+        loading={!open && loading !== null}
+        disabled={disabled}
+        onClick={() => { setFailed(false); setOpen(true); }}
+      />
+      <Dialog
+        className="erp-dialog mk-export-dialog"
+        header={t("actions.exportOptions")}
+        visible={open}
+        onHide={() => setOpen(false)}
+        modal
+        draggable={false}
+      >
+        {choices}
+      </Dialog>
+    </>
   );
 }

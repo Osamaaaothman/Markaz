@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { apiClient } from "../../shared/api/client";
 import { downloadBlob } from "../../shared/lib/download-file";
 import { formatMoney } from "../../shared/lib/money";
+import { ExportButtons } from "../../shared/ui/ExportButtons";
 import { posApi, type Approval, type FoundSale, type PosContext, type SaleResult, type SessionReport, type TenderMethod } from "./pos-api";
 import { ApprovalDialog } from "./PosDialogs";
 import { openDrawer } from "./receipt-print";
@@ -84,8 +85,8 @@ export function ReportView({ report, currency, management }: { report: SessionRe
       <strong dir="ltr">{money ? formatMoney(value, currency) : value}</strong>
     </p>
   );
-  const download = (format: "csv" | "pdf"): void =>
-    void guard(async () => {
+  const download = (format: "csv" | "pdf") =>
+    guard(async () => {
       const params = { format, language: i18n.language.startsWith("ar") ? "ar" : "en" };
       const path = management ? `reports/${report.sessionId}` : `sessions/${report.sessionId}/report`;
       const response = await apiClient.get<Blob>(`/v1/pos/${path}/export`, { params, responseType: "blob" });
@@ -112,8 +113,10 @@ export function ReportView({ report, currency, management }: { report: SessionRe
       {report.card.variance !== null && row(t("report.cardVariance"), report.card.variance)}
       {error && <p role="alert" className="pos-error">{error}</p>}
       <div className="pos-actions">
-        <Button outlined label={t("report.pdf")} onClick={() => download("pdf")} />
-        <Button outlined label={t("report.csv")} onClick={() => download("csv")} />
+        <ExportButtons options={[
+          { format: "csv", label: t("report.csv"), run: () => download("csv") },
+          { format: "pdf", label: t("report.pdf"), run: () => download("pdf") },
+        ]} />
       </div>
     </div>
   );

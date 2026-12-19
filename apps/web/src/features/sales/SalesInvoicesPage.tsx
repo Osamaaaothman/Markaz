@@ -15,6 +15,7 @@ import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
 import { selectFilter } from "../../shared/ui/column-filters";
 import { DataGrid } from "../../shared/ui/DataGrid";
+import { ExportButtons } from "../../shared/ui/ExportButtons";
 import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
@@ -219,11 +220,8 @@ export function SalesInvoicesPage({
               selected.length > 0 ? (
                 <div className="mk-selection-actions" role="status">
                   <strong>{t("table.selected", { count: selected.length })}</strong>
-                  <Button
-                    label={t("table.exportSelected")}
-                    icon="pi pi-download"
-                    outlined
-                    onClick={exportSelected}
+                  <ExportButtons
+                    options={[{ format: "csv", label: t("table.exportSelected"), run: exportSelected }]}
                   />
                   <Button
                     label={t("table.clearSelection")}

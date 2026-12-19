@@ -76,6 +76,8 @@ async function check(browser, language) {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   });
   const row = page.locator("tr.mk-record-row").first();
+  const exportButton = page.getByRole("button", { name: ar ? "تصدير" : "Export", exact: true });
+  const exportDialog = page.getByRole("dialog", { name: ar ? "خيارات التصدير" : "Export options" });
   try {
     for (const kind of ["goods-receipts", "stock-issues"]) {
       const list = root + "/inventory/" + kind;
@@ -93,12 +95,18 @@ async function check(browser, language) {
       assert.equal(await page.locator("html").getAttribute("dir"), ar ? "rtl" : "ltr");
       await page.evaluate(() => document.fonts.ready);
       if (process.env.STOCK_ARTIFACTS) await page.screenshot({ path: path.join(process.env.STOCK_ARTIFACTS, kind + "-" + language + ".png") });
+      await exportButton.click();
+      await exportDialog.waitFor();
+      assert.equal(await exportDialog.locator(".mk-export-options > button").count(), 3);
+      await exportDialog.getByRole("button", { name: /PDF/ }).waitFor();
+      await exportDialog.getByRole("button", { name: ar ? "طباعة" : "Print" }).waitFor();
       const exportCall = page.waitForRequest((req) => req.url().includes(kind + "/export"));
-      await page.locator(".pi-file-excel").first().click();
+      await exportDialog.getByRole("button", { name: /Excel/ }).click();
       const params = new URL((await exportCall).url()).searchParams;
       assert.equal(params.get("format"), "xlsx");
       assert.equal(params.get("lang"), language);
       assert.equal(params.get("search"), "CU-04");
+      await exportDialog.waitFor({ state: "hidden" });
       await row.locator("button.p-row-toggler").click();
       await page.locator(".stock-lines").waitFor({ state: "hidden" });
       await row.locator(".pi-copy").first().click();
@@ -116,10 +124,26 @@ async function check(browser, language) {
     await page.locator(".p-dropdown").filter({ has: page.locator("#mvCustomer") }).click();
     await page.locator(".p-dropdown-panel:visible").getByRole("option").first().click();
     await both;
+    await exportButton.click();
+    await exportDialog.locator("#mvExportScope").waitFor({ state: "attached" });
+    const filtered = page.waitForRequest((req) => req.url().includes("stock-movements/export"));
+    await exportDialog.getByRole("button", { name: /CSV/ }).click();
+    const movementParams = new URL((await filtered).url()).searchParams;
+    assert.equal(movementParams.get("format"), "csv");
+    assert.equal(movementParams.get("supplierId"), party.id);
+    assert.equal(movementParams.get("customerId"), party.id);
+    await exportDialog.waitFor({ state: "hidden" });
     await page.goto(root + "/sales/invoices");
     await row.locator(".p-checkbox").click();
     assert.equal(page.url(), root + "/sales/invoices");
     assert.equal(await row.locator('input[type="checkbox"]').isChecked(), true);
+    await exportButton.click();
+    await exportDialog.waitFor();
+    assert.equal(await exportDialog.locator(".mk-export-options > button").count(), 1);
+    const selectedDownload = page.waitForEvent("download");
+    await exportDialog.getByRole("button", { name: /CSV/ }).click();
+    assert.equal((await selectedDownload).suggestedFilename(), "sales-invoices.csv");
+    await exportDialog.waitFor({ state: "hidden" });
     await page.goto(root + "/accounting/party-statement?partyId=" + party.id);
     await row.waitFor();
     await row.locator("td").first().click();

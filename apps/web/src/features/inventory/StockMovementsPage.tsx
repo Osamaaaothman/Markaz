@@ -124,17 +124,16 @@ export function StockMovementsPage(): React.JSX.Element {
           <h1 className="erp-page__title">{t("inventory.movements.title")}</h1>
           <p className="erp-page__subtitle">{t("inventory.movements.subtitle")}</p>
         </div>
-        <div className="erp-page__header-actions">
+        <ExportButtons onExport={(format) => exportMovements(format)}>
           <div className="erp-field">
             <label htmlFor="mvExportScope">{t("inventory.movements.exportScope")}</label>
             <Dropdown inputId="mvExportScope" value={exportScope} onChange={(e) => setExportScope(e.value as "filtered" | "all")}
               options={[{ value: "filtered", label: t("inventory.movements.exportFiltered") }, { value: "all", label: t("inventory.movements.exportAll") }]} />
           </div>
-          <ExportButtons onExport={(format) => exportMovements(format)} />
-        </div>
+          <p className="erp-field__hint">{t("inventory.movements.exportHint")}</p>
+        </ExportButtons>
       </div>
 
-      <p className="erp-field__hint">{t("inventory.movements.exportHint")}</p>
       {exportError ? <p role="alert" className="erp-page__error">{t("inventory.movements.exportError")}</p> : null}
 
       <div className="erp-form__row">
@@ -225,7 +224,7 @@ export function StockMovementsPage(): React.JSX.Element {
         {selectedMovement ? <>
           <p>{selectedMovement.itemCode} — {localizedName({ name: selectedMovement.itemName, nameAr: selectedMovement.itemNameAr }, i18n.language)}</p>
           <p>{t("inventory.movements.entry")}: <bdi>{selectedMovement.entryNumber}</bdi> · {t("purchasing.quantity")}: <bdi dir="ltr">{selectedMovement.quantity}</bdi> <bdi>{selectedMovement.baseUnit}</bdi></p>
-          <ExportButtons onExport={(format) => exportMovements(format, selectedMovement)} />
+          <ExportButtons inDialog onExport={(format) => exportMovements(format, selectedMovement)} />
           {exportError ? <p role="alert" className="erp-page__error">{t("inventory.movements.exportError")}</p> : null}
         </> : null}
       </Dialog>

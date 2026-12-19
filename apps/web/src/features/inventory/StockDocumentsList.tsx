@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { Button } from "primereact/button";
 import { Calendar } from "primereact/calendar";
 import { Column } from "primereact/column";
 import { Dropdown } from "primereact/dropdown";
@@ -13,6 +12,7 @@ import { localizedName } from "../../shared/lib/localized-name";
 import { formatMoney } from "../../shared/lib/money";
 import { useDebouncedValue } from "../../shared/lib/use-debounced-value";
 import { DataGrid } from "../../shared/ui/DataGrid";
+import { ExportButtons } from "../../shared/ui/ExportButtons";
 import { PageSkeleton } from "../../shared/ui/PageSkeleton";
 import { PermissionButton } from "../../shared/ui/PermissionButton";
 import { exportFile } from "../accounting/export-report";
@@ -77,7 +77,6 @@ export function StockDocumentsList({ kind, filters, query }: ListProps) {
   const { can } = usePermissions();
   const currency = useCurrentUser().data?.companyDefaultCurrency ?? "SAR";
   const { data: warehouses } = useAllWarehouses();
-  const [busy, setBusy] = useState<FileAction | null>(null);
   const [failed, setFailed] = useState(false);
   const receipts = kind === "goods-receipts";
   const create = can(receipts ? "goods_receipt:create" : "stock_issue:create");
@@ -86,7 +85,6 @@ export function StockDocumentsList({ kind, filters, query }: ListProps) {
   const rows = query.data?.pages.flatMap<Doc>((page) => page.data) ?? [];
   const exportDocs = async (action: FileAction) => {
     const format = action === "print" ? "pdf" : action;
-    setBusy(action);
     setFailed(false);
     try {
       await exportFile(`/v1/${kind}/export`, {
@@ -94,8 +92,6 @@ export function StockDocumentsList({ kind, filters, query }: ListProps) {
       }, `${kind}.${format}`, action === "print" ? "print" : "download");
     } catch {
       setFailed(true);
-    } finally {
-      setBusy(null);
     }
   };
 
@@ -142,15 +138,12 @@ export function StockDocumentsList({ kind, filters, query }: ListProps) {
           more={{ hasMore: query.hasNextPage, loading: query.isFetchingNextPage, error: query.isFetchNextPageError, onLoadMore: () => void query.fetchNextPage() }}
           onRowClick={(e) => void navigate(`/inventory/${kind}/${(e.data as Doc).id}`)}
           rowExpansionTemplate={(row) => <Lines doc={row as Doc} />}
-          toolbar={<div className="erp-export-buttons">
-            {(["xlsx", "pdf", "print"] as const).map((action) => (
-              <Button key={action} type="button" outlined
-                icon={action === "xlsx" ? "pi pi-file-excel" : action === "pdf" ? "pi pi-file-pdf" : "pi pi-print"}
-                label={action === "xlsx" ? t("stockLists.excel") : action === "pdf" ? t("actions.exportPdf") : t("actions.print")}
-                loading={busy === action} disabled={busy !== null || !rows.length || filters.typing}
-                onClick={() => void exportDocs(action)} />
-            ))}
-          </div>}
+          toolbar={
+            <ExportButtons
+              disabled={!rows.length || filters.typing}
+              options={(["xlsx", "pdf", "print"] as const).map((format) => ({ format, run: () => exportDocs(format) }))}
+            />
+          }
         >
           <Column expander style={{ width: "3rem" }} />
           <Column header={t("purchasing.number")} body={(r: Doc) =>
