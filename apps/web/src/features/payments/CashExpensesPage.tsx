@@ -33,7 +33,7 @@ export function CashExpensesPage(): React.JSX.Element {
           <p className="erp-page__subtitle">{t("cashExpenses.subtitle")}</p>
         </div>
         <div className="erp-page__header-actions">
-          <Button label={t("cashExpenses.vat.title")} icon="pi pi-percentage" outlined onClick={() => setShowVat(true)} />
+          <Button label={t(can("payment:read") ? "cashExpenses.vat.title" : "cashExpenses.vat.cashOnly")} icon="pi pi-percentage" outlined onClick={() => setShowVat(true)} />
           <Button label={t("costCenters.title")} icon="pi pi-list" outlined onClick={() => setShowCenters(true)} />
           <PermissionButton allowed={can("cash_expense:create")} label={t("cashExpenses.new")} icon="pi pi-plus" onClick={() => void navigate("/payments/cash-expenses/new")} />
         </div>
@@ -50,7 +50,7 @@ export function CashExpensesPage(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} emptyAction={{ allowed: can("cash_expense:create"), label: t("cashExpenses.new"), onClick: () => void navigate("/payments/cash-expenses/new") }} value={rows} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
+          <DataGrid onRowClick={(e) => void navigate("/payments/cash-expenses/" + (e.data as { id: string }).id)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} emptyAction={{ allowed: can("cash_expense:create"), label: t("cashExpenses.new"), onClick: () => void navigate("/payments/cash-expenses/new") }} value={rows} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
             <Column header={t("purchasing.number")} style={{ width: "13rem" }} body={(r: CashExpenseSummary) => <button type="button" className="erp-button-link coa-code" onClick={() => void navigate(`/payments/cash-expenses/${r.id}`)}>{r.number}</button>} />
             <Column header={t("cashExpenses.date")} style={{ width: "9rem" }} body={(r: CashExpenseSummary) => formatCalendarDate(r.expenseDate, i18n.language)} />
             <Column header={t("cashExpenses.cashAccount")} body={(r: CashExpenseSummary) => `${r.cashAccountCode} — ${localizedName({ name: r.cashAccountName, nameAr: r.cashAccountNameAr }, i18n.language)}`} />

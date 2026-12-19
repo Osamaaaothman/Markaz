@@ -23,13 +23,9 @@ export interface DecisionInput {
   readonly onOutcome?: (outcome: ItemOutcome) => void;
 }
 
-// Runs the approved items one by one, in the order they were proposed.
-//
-// Not one database transaction: each core service owns its own transaction (with numbering and
-// audit inside it), and the assistant must not reach around them. So if item 2 fails, item 1 stays
-// done. That is acceptable only because every write tool the assistant offers is low risk (drafts
-// and master data that can be edited or deactivated). An item whose "$ref" points at something that
-// did not run is skipped, never run with a missing value.
+// Runs items in the supplied order. The API orders dependencies first and wraps each approved
+// item and its receipt in one transaction. This engine reports tool failures as values, so the
+// caller must roll back partial changes before saving a failure. Unresolved references never run.
 export async function executeDecisions(input: DecisionInput): Promise<ItemOutcome[]> {
   const byName = new Map(input.tools.map((t) => [t.name, t]));
   const results = new Map(input.priorResults ?? []);

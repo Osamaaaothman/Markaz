@@ -51,10 +51,11 @@ export async function supplierInvoiceToPdfHtml(params: {
           : escapeHtml(params.language === "ar" && l.itemNameAr ? l.itemNameAr : (l.itemName ?? ""));
       return `<tr>
         <td>${label}</td>
-        <td class="amount">${escapeHtml(Number(l.quantity).toString())}</td>
+        <td><bdi>${escapeHtml(l.unitName ?? "—")}</bdi></td>
+        <td class="amount">${escapeHtml(l.quantity.includes(".") ? l.quantity.replace(/\.?0+$/, "") : l.quantity)}</td>
         <td class="amount">${money(l.unitPrice)}</td>
         <td class="amount">${money(l.netAmount)}</td>
-        <td class="amount">${escapeHtml(Number(l.taxRate).toString())}%</td>
+        <td class="amount">${escapeHtml(l.taxRate.includes(".") ? l.taxRate.replace(/\.?0+$/, "") : l.taxRate)}%</td>
         <td class="amount">${money(l.taxAmount)}</td>
       </tr>`;
     })
@@ -63,7 +64,7 @@ export async function supplierInvoiceToPdfHtml(params: {
   const extraCss = `
   .sinv-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16pt; margin-block-end: 18pt; }
   .bill-from-block { flex: 1 1 auto; }
-  .bill-from-label { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.06em; color: #888; margin-block-end: 4pt; font-weight: 600; }
+  .bill-from-label { font-size: 9pt; color: #555; margin-block-end: 4pt; font-weight: 600; }
   .bill-from-name { font-weight: 700; font-size: 11pt; display: block; margin-block-end: 2pt; }
   table.sinv-meta { width: auto; border: none; }
   table.sinv-meta th, table.sinv-meta td { border: none; padding: 2pt 6pt; background: none; font-size: 9pt; white-space: nowrap; }
@@ -72,7 +73,7 @@ export async function supplierInvoiceToPdfHtml(params: {
   table.sinv-lines th { background: #1a1a1a; color: #fff; border-color: #1a1a1a; font-size: 9pt; }
   table.sinv-lines td { font-size: 9pt; }
   table.sinv-lines tbody tr:nth-child(even) td { background: #f9f9fb; }
-  .totals-wrap { display: flex; justify-content: right; margin-block-start: 8pt; }
+  .totals-wrap { display: flex; justify-content: flex-end; margin-block-start: 8pt; }
   table.sinv-totals { width: 42%; border: none; }
   table.sinv-totals th, table.sinv-totals td { border: none; border-block-end: 1px solid #e8e8e8; padding: 4pt 8pt; font-size: 9.5pt; background: none; }
   table.sinv-totals .grand-total th, table.sinv-totals .grand-total td { border-block-end: none; background: #1a1a1a; color: #fff; font-size: 11pt; font-weight: 700; padding: 6pt 8pt; }
@@ -102,6 +103,7 @@ export async function supplierInvoiceToPdfHtml(params: {
 <table class="sinv-lines">
 <thead><tr>
   <th>${escapeHtml(t("supplierInvoice.item"))}</th>
+  <th>${escapeHtml(t("purchaseOrder.unit"))}</th>
   <th class="amount">${escapeHtml(t("supplierInvoice.qty"))}</th>
   <th class="amount">${escapeHtml(t("supplierInvoice.unitPrice"))}</th>
   <th class="amount">${escapeHtml(t("supplierInvoice.net"))}</th>

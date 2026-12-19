@@ -230,9 +230,13 @@ try {
       await rowSelect.first().check();
       assert.equal(new URL(page.url()).pathname, "/sales/invoices", "Selection does not navigate");
       await rowSelect.nth(1).check();
+      await page.getByRole("button", { name: copy.actions.export, exact: true }).click();
+      const exportDialog = page.getByRole("dialog", { name: copy.actions.exportOptions, exact: true });
+      await exportDialog.waitFor();
       const downloadPromise = page.waitForEvent("download");
-      await page.getByRole("button", { name: copy.table.exportSelected, exact: true }).click();
+      await exportDialog.getByRole("button", { name: copy.table.exportSelected, exact: true }).click();
       const download = await downloadPromise;
+      await exportDialog.waitFor({ state: "hidden" });
       const csv = await readFile(await download.path(), "utf8");
       assert.equal(csv.split("\r\n").length, 3, "Export contains exactly the selected records");
       assert(csv.includes("INV-0001") && csv.includes("INV-0002") && !csv.includes("INV-0003"));

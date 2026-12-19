@@ -319,7 +319,7 @@ export function SupplierInvoiceFormPage(): React.JSX.Element {
                       className="erp-lines__account"
                     /></LineField>
                   )}
-                  <LineField label={t("purchasing.quantity")}><InputText dir="ltr" placeholder={t("purchasing.quantity")} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className={`erp-lines__amount${DECIMAL.test(l.quantity) ? "" : " p-invalid"}`} /></LineField>
+                  <LineField label={source ? `${t("purchasing.quantity")} (${source.unit})` : t("purchasing.quantity")}><InputText dir="ltr" placeholder={t("purchasing.quantity")} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className={`erp-lines__amount${DECIMAL.test(l.quantity) ? "" : " p-invalid"}`} /></LineField>
                   <LineField label={t("purchasing.unitPrice")}><InputText
                     dir="ltr"
                     placeholder={t("purchasing.unitPrice")}
@@ -364,6 +364,7 @@ export function SupplierInvoiceFormPage(): React.JSX.Element {
             <DataTable value={[...result.lines]} className="erp-table" size="small" showGridlines>
               <Column header="#" style={{ width: "3rem" }} body={(l: InvoicePreviewLine) => l.lineNumber} />
               <Column header={t("purchasing.invoices.description")} body={(l: InvoicePreviewLine) => l.description} />
+              <Column header={t("inventory.items.unit")} body={(l: InvoicePreviewLine) => <bdi>{l.unitName ?? "—"}</bdi>} />
               <Column header={t("purchasing.quantity")} align="right" body={(l: InvoicePreviewLine) => trimZeros(l.quantity)} />
               <Column header={t("purchasing.unitPrice")} align="right" body={(l: InvoicePreviewLine) => trimZeros(l.unitPrice)} />
               <Column header={t("purchasing.invoices.orderPrice")} align="right" body={(l: InvoicePreviewLine) => (l.orderPrice === null ? "—" : trimZeros(l.orderPrice))} />

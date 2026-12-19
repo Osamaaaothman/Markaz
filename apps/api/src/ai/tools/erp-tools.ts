@@ -10,6 +10,10 @@ import type {
 } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { z } from "zod";
+import { employeeInput } from "../employee-intake.js";
+import { partyIdentity } from "./party-input.js";
+import { createHash } from "node:crypto";
+import { companyCalendar, ToolInputError } from "./accounting-dates.js";
 
 // Every tool calls the same core service the web endpoint calls (numbering, audit and validation
 // live there). Reads that have no list service query Prisma directly — always filtered by the
@@ -28,7 +32,7 @@ const LIMIT = 10;
 // "List all suppliers": enough for a small company's whole list; `more` tells the model when it is not.
 const LIST_LIMIT = 50;
 const decimal = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "decimal string such as 3000.00");
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+const invoiceCursor = z.object({ scope: z.string(), id: z.string(), time: z.string() });
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 const localName = (ctx: ToolContext, en: string, ar: string | null): string => (ctx.locale === "ar" && ar ? ar : en);
 
@@ -114,6 +118,21 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
     permission: { resource: "party", action: "read" },
     run: async (ctx, input) => {
       const q = input.query?.trim();
+      if (q && /[\u0600-\u06ff]/u.test(q)) {
+        // Compare derived spellings only. Return every candidate with its registered names and ID.
+        const fold = (value: Prisma.Sql) => Prisma.sql`regexp_replace(translate(regexp_replace(${value}, '[ـً-ْ]', '', 'g'), 'أإآٱى', 'ااااي'), 'ة$', 'ه')`;
+        const rows = await s.prisma.$queryRaw<Array<{ id: string; ref: string; name: string; nameAr: string | null; kind: string; phone: string; exact: boolean }>>`
+          SELECT id, ref, name, name_ar AS "nameAr", kind, coalesce(phone,'') AS phone,
+                 (name = ${q} OR coalesce(name_ar,'') = ${q}) AS exact FROM parties
+          WHERE company_id = ${ctx.actor.companyId} AND is_active AND kind <> 'EMPLOYEE'
+            AND (${input.kind} = 'ANY' OR kind IN (${input.kind}, 'CUSTOMER_SUPPLIER'))
+            AND (strpos(${fold(Prisma.sql`name`)}, ${fold(Prisma.sql`${q}::text`)}) > 0
+              OR strpos(${fold(Prisma.sql`name_ar`)}, ${fold(Prisma.sql`${q}::text`)}) > 0)
+          ORDER BY exact DESC, name, id LIMIT ${LIMIT + 1}`;
+        const matches = rows.slice(0, LIMIT).map(r => ({ ...r, registeredName: r.name, name: localName(ctx, r.name, r.nameAr), match: r.exact ? "exact" : "suggestion" }));
+        return { data: { matches, more: rows.length > LIMIT }, display: table("ai.blocks.parties", [{ key: "ref", labelKey: "ai.col.ref" }, { key: "name", labelKey: "ai.col.name" }],
+          matches.map(r => ({ ref: r.ref, name: r.name })), "/parties") };
+      }
       const page = await s.parties.list(ctx.actor.companyId, { ...(q ? { q } : {}), limit: String(q ? LIMIT : LIST_LIMIT), excludeEmployees: "true", ...(input.kind !== "ANY" ? { kind: input.kind } : {}) });
       const rows = page.data.map((p) => ({ id: p.id, ref: p.ref, name: localName(ctx, p.name, p.nameAr), kind: p.kind, phone: p.phone ?? "" }));
       return {
@@ -157,33 +176,53 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
   const searchInvoices = defineReadTool({
     name: "salesInvoices_search",
     description:
-      "Find issued sales invoices. Filter by customer name, invoice number, and/or a date range. Returns the newest first " +
-      "with totals and the total of all matches (computed by the system).",
-    input: z.object({ query: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional() }),
+      "Search issued sales invoices. For the latest invoice entered, including backdated invoices, use sortBy=createdAt and limit=1. " +
+      "Use customerId with query to narrow by both customer and invoice number. Totals cover all matches.",
+    input: z.object({ query: z.string().trim().max(100).optional(), customerId: z.string().trim().min(1).max(100).optional().describe("Exact customer ID from parties_search"), from: z.string().optional(), to: z.string().optional(),
+      sortBy: z.enum(["invoiceDate", "createdAt"]).default("invoiceDate").describe("Newest document date or most recently created"),
+      limit: z.number().int().min(1).max(100).default(LIMIT), cursor: z.string().max(1024).optional() }),
     permission: { resource: "sales_invoice", action: "read" },
     run: async (ctx, input) => {
+      const clock = await companyCalendar(s.prisma, ctx.actor.companyId);
+      const range = clock.range(input.from, input.to);
       const where = {
         companyId: ctx.actor.companyId,
         documentType: "INVOICE",
         voidRecord: { is: null },
-        ...(input.from || input.to ? { invoiceDate: { ...(input.from ? { gte: new Date(`${input.from}T00:00:00Z`) } : {}), ...(input.to ? { lte: new Date(`${input.to}T00:00:00Z`) } : {}) } } : {}),
+        ...(input.customerId ? { customerId: input.customerId } : {}),
+        ...(input.from || input.to ? { invoiceDate: range } : {}),
         ...(input.query
           ? { OR: [{ number: { contains: input.query, mode: "insensitive" as const } }, { customer: { name: { contains: input.query, mode: "insensitive" as const } } }, { customer: { nameAr: { contains: input.query } } }] }
           : {}),
       };
+      const sort = input.sortBy;
+      const scope = createHash("sha256").update(JSON.stringify([where, sort])).digest("hex");
+      let after: Prisma.SalesInvoiceWhereInput = {};
+      if (input.cursor) {
+        try {
+          const payload = invoiceCursor.parse(JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8")));
+          if (payload.scope !== scope) throw new Error();
+          const time = new Date(payload.time);
+          if (time.toISOString() !== payload.time) throw new Error();
+          after = { OR: [{ [sort]: { lt: time } }, { [sort]: time, id: { lt: payload.id } }] };
+        } catch { throw new ToolInputError("INVALID_CURSOR", "cursor"); }
+      }
       const [found, sum] = await Promise.all([
-        s.prisma.salesInvoice.findMany({ where, orderBy: [{ invoiceDate: "desc" }, { number: "desc" }], take: LIMIT, include: { customer: { select: { name: true, nameAr: true } } } }),
+        s.prisma.salesInvoice.findMany({ where: { AND: [where, after] }, orderBy: [{ [sort]: "desc" }, { id: "desc" }], take: input.limit + 1, include: { customer: { select: { name: true, nameAr: true } } } }),
         s.prisma.salesInvoice.aggregate({ where, _sum: { totalGross: true, totalNet: true }, _count: { _all: true } }),
       ]);
-      const rows = found.map((i) => ({
+      const page = found.slice(0, input.limit);
+      const last = page.at(-1);
+      const nextCursor = found.length > input.limit && last ? Buffer.from(JSON.stringify({ scope, id: last.id, time: last[sort].toISOString() })).toString("base64url") : null;
+      const rows = page.map((i) => ({
         id: i.id,
         number: i.number,
         customer: localName(ctx, i.customer.name, i.customer.nameAr),
-        date: i.invoiceDate.toISOString().slice(0, 10),
+        date: clock.dateOf(i.invoiceDate), invoiceDate: clock.dateOf(i.invoiceDate), createdAt: i.createdAt.toISOString(), currency: i.currency,
         totalGross: i.totalGross.toFixed(2),
       }));
       return {
-        data: { matches: sum._count._all, sumNet: sum._sum.totalNet?.toFixed(2) ?? "0.00", sumGross: sum._sum.totalGross?.toFixed(2) ?? "0.00", newest: rows },
+        data: { matches: sum._count._all, sumNet: sum._sum.totalNet?.toFixed(2) ?? "0.00", sumGross: sum._sum.totalGross?.toFixed(2) ?? "0.00", totalsScope: "all_matches", sortBy: sort, nextCursor, newest: rows },
         display: {
           kind: "table",
           titleKey: "ai.blocks.invoices",
@@ -223,27 +262,24 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
     nameAr: z.string().trim().max(200).optional().describe("Arabic name, if known"),
     phone: z.string().trim().max(30).optional(),
     email: z.string().trim().email().max(200).optional(),
-    vatNumber: z.string().regex(/^3\d{13}3$/, "Saudi VAT number: 15 digits starting and ending with 3").optional(),
+    ...partyIdentity,
   });
   type PartyArgs = z.infer<typeof partyInput>;
   const partyPreview = (titleKey: string) => (_ctx: ToolContext, a: PartyArgs) => Promise.resolve({
     titleKey,
     entity: "party",
-    fields: [
-      { labelKey: "ai.col.name", value: a.name },
-      ...(a.nameAr ? [{ labelKey: "ai.col.nameAr", value: a.nameAr }] : []),
-      ...(a.phone ? [{ labelKey: "ai.col.phone", value: a.phone }] : []),
-      ...(a.email ? [{ labelKey: "ai.col.email", value: a.email }] : []),
-      ...(a.vatNumber ? [{ labelKey: "ai.col.vatNumber", value: a.vatNumber }] : []),
-    ],
+    fields: (Object.keys(partyInput.shape) as Array<keyof PartyArgs>).flatMap((key) => {
+      const value = a[key];
+      return typeof value === "string" && value ? [{ labelKey: `ai.col.${key}`, value }] : [];
+    }),
   });
   const createParty = (kind: "CUSTOMER" | "SUPPLIER") => async (ctx: ToolContext, a: PartyArgs) => {
     const p = await s.parties.create(
-      { name: a.name, kind, ...(a.nameAr ? { nameAr: a.nameAr } : {}), ...(a.phone ? { phone: a.phone } : {}), ...(a.email ? { email: a.email } : {}), ...(a.vatNumber ? { vatNumber: a.vatNumber } : {}) },
+      { ...a, kind },
       actorOf(ctx),
       ctx.correlationId,
     );
-    return { data: { id: p.id, ref: p.ref, name: p.name }, link: { label: p.ref, path: "/parties" } };
+    return { data: { id: p.id, ref: p.ref, name: p.name }, link: { label: p.ref, path: `/parties/${p.id}` } };
   };
 
   const createCustomer = defineWriteTool({
@@ -266,21 +302,11 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
     execute: createParty("SUPPLIER"),
   });
 
-  const employeeInput = z.object({
-    name: shortText(200).describe("Full name in English or as given"),
-    nameAr: z.string().trim().max(200).optional(),
-    nationalId: z.string().regex(/^[12]\d{9}$/, "10 digits: 1... for Saudi ID, 2... for Iqama").describe("Saudi national ID or Iqama number"),
-    isSaudi: z.boolean().describe("true for a Saudi national"),
-    bankIban: z.string().regex(/^SA\d{22}$/, "Saudi IBAN: SA followed by 22 digits"),
-    bankName: z.string().trim().max(100).optional(),
-    hireDate: date,
-    basicSalary: decimal.describe("Monthly basic salary"),
-  });
   const createEmployee = defineWriteTool({
     name: "hr_createEmployee",
     description:
       "Create a new employee. Required: name, national ID or Iqama, Saudi or not, IBAN, hire date, monthly basic salary. " +
-      "Ask the user for anything missing — never invent an ID or IBAN. Allowances are added later on the employee page.",
+      "Ask for all missing fields together. Never invent an ID or IBAN. Bank name and Arabic name are optional. Allowances are added later on the employee page.",
     input: employeeInput,
     permission: { resource: "employee", action: "create" },
     risk: "low",

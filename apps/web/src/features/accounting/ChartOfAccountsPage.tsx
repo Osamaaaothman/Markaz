@@ -1,3 +1,5 @@
+import { openLinkedRecord, recordRowProps } from "../../shared/ui/record-row";
+import type { RowPassThroughOptions } from "primereact/row";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -1029,7 +1031,9 @@ export function ChartOfAccountsPage(): React.JSX.Element {
               if (dragged && target && canDropOn(target)) setMoving({ account: dragged, parentId: target.id });
             }}
           >
+          {/* PrimeReact 10 applies pt.row to the tr directly, despite the Row component type. */}
           <TreeTable
+            {...(canSeeTotals ? { pt: { row: { ...recordRowProps, onClick: openLinkedRecord } as RowPassThroughOptions } } : {})}
             value={visibleTree}
             className="erp-table erp-coa"
             showGridlines
@@ -1196,6 +1200,7 @@ export function ChartOfAccountsPage(): React.JSX.Element {
                       severity="secondary"
                       aria-label={t("accounting.chartOfAccounts.details")}
                       tooltip={t("accounting.chartOfAccounts.details")}
+                      data-record-link
                       onClick={() => setDetails(node.data as ChartNodeData)}
                     />
                   ) : null}

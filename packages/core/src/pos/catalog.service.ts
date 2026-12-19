@@ -57,7 +57,7 @@ export class PosCatalogService {
     const ids = profiles.map((p) => p.itemId);
     const [items, barcodes, taxes, stock] = await Promise.all([
       this.prisma.item.findMany({ where: { companyId, id: { in: ids } } }),
-      this.prisma.itemBarcode.findMany({ where: { companyId, itemId: { in: ids } } }),
+      this.prisma.itemBarcode.findMany({ where: { companyId, itemUnitId:null, itemId: { in: ids } } }),
       this.prisma.taxCode.findMany({ where: { companyId } }),
       this.prisma.itemWarehouseStock.findMany({
         where: { companyId, warehouseId: register.warehouseId, ...(since ? { updatedAt: { gte: since } } : {}) },

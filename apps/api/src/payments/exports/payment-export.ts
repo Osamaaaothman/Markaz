@@ -79,11 +79,12 @@ export async function paymentToPdfHtml(params: {
   `;
 
   const fee = Money.of(payment.bankFee, cur);
+  const taxRate = payment.bankFeeTaxRate ? ` <bdi dir="ltr">${escapeHtml(payment.bankFeeTaxRate.replace(/\.?0+$/, ""))}%</bdi>` : "";
   const feeRows = fee.isZero()
     ? ""
     : `<tr><th>${escapeHtml(t("payment.bankFee"))}</th><td class="amount">${money(payment.bankFee)}</td></tr>
-    <tr><th>${escapeHtml(t("payment.bankFeeTax"))}</th><td class="amount">${money(payment.bankFeeTax)}</td></tr>
-    <tr><th>${escapeHtml(t("payment.totalFromBank"))}</th><td class="amount">${money(Money.of(payment.amount, cur).add(fee).add(Money.of(payment.bankFeeTax, cur)).toDecimalString(4))}</td></tr>`;
+    <tr><th>${escapeHtml(t("payment.bankFeeTax"))}${taxRate}</th><td class="amount">${money(payment.bankFeeTax)}</td></tr>
+    <tr class="grand-total"><th>${escapeHtml(t("payment.totalFromBank"))}</th><td class="amount">${money(Money.of(payment.amount, cur).add(fee).add(Money.of(payment.bankFeeTax, cur)).toDecimalString(4))}</td></tr>`;
 
   const allocationsSection =
     payment.allocations.length > 0
@@ -116,7 +117,7 @@ ${allocationsSection}
   <table class="pmt-totals">
     <tr><th>${escapeHtml(t("payment.settled"))}</th><td class="amount">${money(payment.allocated)}</td></tr>
     <tr><th>${escapeHtml(t("payment.onAccount"))}</th><td class="amount">${money(payment.unallocated)}</td></tr>
-    <tr class="grand-total"><th>${escapeHtml(t("payment.total"))}</th><td class="amount">${money(payment.amount)}</td></tr>
+    <tr${fee.isZero() ? ' class="grand-total"' : ""}><th>${escapeHtml(t("payment.total"))}</th><td class="amount">${money(payment.amount)}</td></tr>
     ${feeRows}
   </table>
 </div>

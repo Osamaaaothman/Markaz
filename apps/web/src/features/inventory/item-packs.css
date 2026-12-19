@@ -1,0 +1,92 @@
+.p-dialog.erp-dialog.item-dialog {
+  width: min(60rem, 96vw) !important;
+  max-width: 96vw !important;
+}
+.item-fields {
+  align-items: end;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.item-fields .erp-field {
+  min-width: 0;
+}
+.item-fields .erp-form__row {
+  margin: 0;
+  gap: 12px;
+}
+.item-packs {
+  border-block: 1px solid var(--surface-border, #d6dee5);
+}
+.item-packs-toggle {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  padding: 16px 0;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  width: 100%;
+}
+.item-packs-toggle small,
+.item-pack-base small {
+  display: block;
+  font-weight: 400;
+  color: var(--text-color-secondary, #526175);
+  margin-block-start: 4px;
+}
+.item-pack {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding-block: 12px;
+  border-top: 1px solid var(--surface-border, #d6dee5);
+  font-variant-numeric: tabular-nums;
+}
+.item-fields .erp-field > span,
+.item-pack label {
+  font-weight: 500;
+  font-size: 0.875rem;
+}
+.item-pack label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.875rem;
+  min-width: 0;
+}
+.item-pack .p-inputtext {
+  width: 100%;
+  min-width: 0;
+}
+.item-pack-base {
+  grid-column: span 2;
+  align-self: center;
+  font-weight: 600;
+}
+.item-pack output {
+  align-self: center;
+  grid-column: span 2;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.item-pack .p-button {
+  justify-self: end;
+}
+@media (max-width: 640px) {
+  .item-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .item-pack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .item-pack output {
+    grid-row: 4;
+    grid-column: span 2;
+  }
+}

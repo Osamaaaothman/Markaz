@@ -1,3 +1,6 @@
+import { Link, useSearchParams } from "react-router-dom";
+import { linkedRecords } from "../../shared/ui/record-row";
+import { usePermissions } from "../../shared/auth/use-permissions";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Calendar } from "primereact/calendar";
@@ -18,12 +21,16 @@ export function PartyStatementPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { data: currentUser } = useCurrentUser();
   const currency = currentUser?.companyDefaultCurrency ?? "SAR";
-  const [side, setSide] = useState<Side>("SALES");
-  const [partyId, setPartyId] = useState("");
+  const [params] = useSearchParams();
+  const { can } = usePermissions();
+  const [side, setSide] = useState<Side>(params.get("side") === "SUPPLIER" ? "SUPPLIER" : "SALES");
+  const [partyId, setPartyId] = useState(params.get("partyId") ?? "");
   const defaults = useMemo(() => {
-    const now = new Date();
+    const value = params.get("to") ?? "";
+    const selected = new Date(value + "T00:00:00");
+    const now = Number.isNaN(selected.getTime()) ? new Date() : selected;
     return { from: new Date(now.getFullYear(), 0, 1), to: now };
-  }, []);
+  }, [params]);
   const [from, setFrom] = useState<Date>(defaults.from);
   const [to, setTo] = useState<Date>(defaults.to);
   const fromIso = toDateOnlyIsoString(from);
@@ -97,10 +104,16 @@ export function PartyStatementPage(): React.JSX.Element {
               {t("partyStatement.opening")}: <strong>{formatMoney(data.openingBalance, currency)}</strong>
             </span>
           </div>
-          <DataTable value={[...data.lines]} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("partyStatement.empty")}>
+          <DataTable {...linkedRecords} value={[...data.lines]} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("partyStatement.empty")}>
             <Column header={t("partyStatement.date")} style={{ width: "9rem" }} body={(l: PartyStatementLine) => formatCalendarDate(l.date, i18n.language)} />
             <Column header={t("partyStatement.type")} style={{ width: "10rem" }} body={(l: PartyStatementLine) => t(`partyStatement.kinds.${l.kind}`)} />
-            <Column header={t("purchasing.number")} style={{ width: "13rem" }} body={(l: PartyStatementLine) => <span className="coa-code">{l.number}</span>} />
+            <Column header={t("purchasing.number")} style={{ width: "13rem" }} body={(line: PartyStatementLine) => {
+              const payment = line.kind === "RECEIPT" || line.kind === "PAYMENT";
+              const allowed = can(payment ? "payment:read" : side === "SALES" ? "sales_invoice:read" : "supplier_invoice:read");
+              const path = payment ? "/payments/" : side === "SALES" ? "/sales/invoices/" : "/purchasing/invoices/";
+              const number = <bdi className="coa-code">{line.number}</bdi>;
+              return allowed ? <Link data-record-link to={path + encodeURIComponent(line.documentId)}>{number}</Link> : number;
+            }} />
             <Column header={t("partyStatement.reference")} body={(l: PartyStatementLine) => l.reference ?? ""} />
             <Column header={t("partyStatement.charges")} align="right" alignHeader="right" body={(l: PartyStatementLine) => (Number(l.charge) === 0 ? "" : formatMoney(l.charge, currency))} />
             <Column header={t("partyStatement.settlements")} align="right" alignHeader="right" body={(l: PartyStatementLine) => (Number(l.settlement) === 0 ? "" : formatMoney(l.settlement, currency))} />

@@ -92,12 +92,13 @@ export function Composer({ busy, mode, allowed, suggestions, liveLabel, onSend, 
   const [recall, setRecall] = useState<number | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const file = useAiStore((s) => s.attachment);
+  const setFile = useAiStore((s) => s.setAttachment);
   const [fileError, setFileError] = useState<string | null>(null);
   const takeFile = (f: File | undefined): void => {
     if (!f) return;
-    if (!FILE_TYPES.includes(f.type)) { setFile(null); setFileError("ai.composer.fileType"); return; }
-    if (f.size > MAX_FILE_BYTES) { setFile(null); setFileError("ai.composer.fileTooLarge"); return; }
+    if (!FILE_TYPES.includes(f.type)) { setFileError("ai.composer.fileType"); return; }
+    if (f.size > MAX_FILE_BYTES) { setFileError("ai.composer.fileTooLarge"); return; }
     setFileError(null);
     setFile(f);
   };
@@ -139,7 +140,7 @@ export function Composer({ busy, mode, allowed, suggestions, liveLabel, onSend, 
   const pctUsed = text.length / 4000;
 
   const submit = (): void => {
-    if (busy || (!text.trim() && !file)) return;
+    if (busy || (!text.trim() && !file) || useAiStore.getState().busy) return;
     if (file) onSend(text.trim() || t("ai.composer.fileOnly"), { file });
     else onSend(text);
     setFile(null);
@@ -151,10 +152,10 @@ export function Composer({ busy, mode, allowed, suggestions, liveLabel, onSend, 
   const pick = (c: SlashCommand | undefined): void => {
     setMenuOpen(false);
     if (!c) return;
-    if (c.id === "new") { setText(""); onNewChat(); return; }
+    if (c.id === "new") { if (slashQuery !== undefined) setText(""); onNewChat(); return; }
     if (c.mode && mode === "ask") onMode(c.mode);
     const prompt = t(`ai.slash.${c.id}.prompt`);
-    if (c.send) { setText(""); onSend(prompt); return; }
+    if (c.send) { if (busy) return; if (slashQuery !== undefined) setText(""); onSend(prompt); return; }
     setText(prompt);
     ref.current?.focus();
   };

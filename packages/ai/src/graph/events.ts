@@ -24,7 +24,7 @@ export interface ExecutedItem {
 export type AssistantEvent =
   | { readonly type: "token"; readonly text: string }
   | { readonly type: "tool_start"; readonly callId: string; readonly tool: string }
-  | { readonly type: "tool_end"; readonly callId: string; readonly tool: string; readonly ok: boolean; readonly ms: number; readonly errorCode?: string }
+  | { readonly type: "tool_end"; readonly callId: string; readonly tool: string; readonly ok: boolean; readonly proposed?: boolean; readonly ms: number; readonly errorCode?: string }
   | { readonly type: "display"; readonly block: DisplayBlock }
   | { readonly type: "proposed"; readonly item: ProposedItem }
   | { readonly type: "executed"; readonly item: ExecutedItem }

@@ -168,10 +168,14 @@ export function buildPurchasingTools(s: AiPurchasingServices): ErpTool[] {
       const companyId = ctx.actor.companyId;
       const actor = { id: ctx.actor.userId, companyId };
       // Same approval run twice (retry, double click) → same key → the ledger refuses a second entry.
-      const idempotencyKey = `ai-${createHash("sha256").update(`${ctx.conversationId ?? ""}|${JSON.stringify(a)}`).digest("hex").slice(0, 40)}`;
+      const idempotencyKey = `ai-${createHash("sha256").update(`${ctx.executionKey ?? ctx.conversationId}|${JSON.stringify(a)}`).digest("hex").slice(0, 40)}`;
+      const prior = await s.prisma.supplierInvoice.findFirst({
+        where: { companyId, supplierId: a.supplierId, documentType: "INVOICE", journalEntry: {idempotencyKey} },
+        select: {id:true, journalEntryId:true, number:true, totalGross:true}
+      });
       let invoice;
       try {
-        invoice = await s.invoices.create(await toInput(ctx, a), actor, ctx.correlationId, idempotencyKey);
+        invoice = prior ? {...prior,totalGross:prior.totalGross.toFixed(4)} : await s.invoices.create(await toInput(ctx, a), actor, ctx.correlationId, idempotencyKey);
       } catch (error) {
         if (error instanceof SupplierInvoiceError) throw fail(error.code, error.message);
         throw error;
@@ -188,7 +192,7 @@ export function buildPurchasingTools(s: AiPurchasingServices): ErpTool[] {
         }
       }
       return {
-        data: { id: invoice.id, number: invoice.number, totalGross: invoice.totalGross, fileAttached: attached },
+        data: { id: invoice.id, journalEntryId: invoice.journalEntryId, number: invoice.number, totalGross: invoice.totalGross, replayed: Boolean(prior), fileAttached: attached },
         link: { label: invoice.number, path: `/purchasing/invoices/${invoice.id}` },
       };
     },

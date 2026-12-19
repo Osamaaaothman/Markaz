@@ -6,7 +6,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const base = process.env.PAYMENT_PREVIEW_URL || "http://127.0.0.1:5179";
-const permissions = ["account:read", "party:read", "payment:read", "payment:create", "customer_receipt:create", "supplier_payment:create", "document_draft:read", "document_draft:create"];
+const permissions = ["account:read", "party:read", "payment:read", "payment:create", "tax_code:read", "customer_receipt:create", "supplier_payment:create", "document_draft:read", "document_draft:create"];
 const token = `test.${Buffer.from(JSON.stringify({ sub: "test-user" })).toString("base64url")}.test`;
 const parties = ["CUSTOMER", "SUPPLIER", "EMPLOYEE", "CUSTOMER_SUPPLIER"].map((kind) => ({ id: kind, kind, name: kind, nameAr: kind }));
 const account = (id, name, partyId = null) => ({ id, ref: id, code: id, name, nameAr: name, type: "ASSET", isActive: true, isPostable: true, parentId: null, partyId, party: null, color: null });
@@ -19,7 +19,9 @@ const artifacts = path.resolve("output/payment-vouchers");
 let activeList;
 async function options(page, id) {
   await page.keyboard.press("Escape");
-  await page.locator(".p-dropdown").filter({ has: page.locator(`#${id}`) }).click();
+  await page.locator(".p-dropdown-panel:visible").first().waitFor({ state: "hidden" });
+  const field = page.locator(".p-dropdown").filter({ has: page.locator(`#${id}`) });
+  await field.locator(".p-dropdown-trigger:not(:has(.p-dropdown-trigger-icon.pi-spinner))").click();
   activeList = page.locator(".p-dropdown-panel:visible").last().getByRole("listbox");
   await activeList.waitFor();
   return activeList.getByRole("option").allTextContents();
@@ -31,13 +33,13 @@ async function select(page, id, text) {
 
 (async () => {
   await fs.mkdir(artifacts, { recursive: true });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
   try {
     for (const language of ["ar", "en"]) {
       for (const direction of ["RECEIPT", "PAYMENT"]) {
         const locale = require(`../src/locales/${language}/common.json`);
         const t = locale.payments;
-        const context = await browser.newContext({ viewport: { width: 1440, height: 1050 } });
+        const context = await browser.newContext({ viewport: { width: 1440, height: 1050 }, serviceWorkers: "block" });
         await context.addInitScript(({ token, language }) => {
           localStorage.setItem("erp-auth", JSON.stringify({ state: { accessToken: token, refreshToken: "fixture" }, version: 0 }));
           localStorage.setItem("erp-lang", language);
@@ -52,6 +54,10 @@ async function select(page, id, text) {
           let body = {};
           if (pathname === "/v1/users/me") body = { id: "test-user", email: "test@example.invalid", ref: "TEST", companyId: "test-company", companyName: "Voucher QA", companyNameAr: "اختبار السندات", companyDefaultCurrency: "SAR", roles: [], permissions };
           else if (pathname === "/v1/chart-of-accounts") body = [bank, cash, employee, other];
+          else if (pathname === "/v1/tax-codes") body = [
+            { id: "tax15", code: "VAT15", name: "Standard", rate: "15.0000", treatment: "STANDARD", isActive: true },
+            { id: "tax0", code: "VAT0", name: "Zero", rate: "0.0000", treatment: "ZERO_RATED", isActive: true },
+          ];
           else if (pathname === "/v1/parties") body = { data: parties, pageInfo: { hasMore: false, nextCursor: null } };
           else if (pathname === "/v1/payments/cash-accounts") body = url.searchParams.get("method") === "CASH" ? [cash] : [bank];
           else if (pathname === "/v1/payments/open-invoices") body = [{ id: "invoice", number: "INV-1", invoiceDate: "2026-06-15", dueDate: null, currency: "SAR", gross: "100", outstanding: "100" }];
@@ -121,11 +127,36 @@ async function select(page, id, text) {
         await select(page, "payParty", new RegExp(`^${defaultKind} ·`));
         await allocation.fill("۱۲٫۵");
         assert.equal(await page.locator("#payAmount").inputValue(), "12.5");
+        if (direction === "PAYMENT") {
+          await page.locator("#payAmount").fill("10000");
+          await page.locator("#payBankFee").fill("١٠");
+          const tax = page.locator("#payBankFeeTax"), total = page.locator("#payTotalFromBank");
+          assert.equal(await tax.isEditable(), false);
+          assert.equal(await total.isEditable(), false);
+          assert.equal(await tax.inputValue(), "1.50 SAR");
+          assert.equal(await total.inputValue(), "10,011.50 SAR");
+          assert(await page.getByRole("button", { name: t.payment.submit, exact: true }).isDisabled());
+          await select(page, "payFeeTaxCode", "VAT0");
+          assert.equal(await tax.inputValue(), "0.00 SAR");
+          assert.equal(await total.inputValue(), "10,010.00 SAR");
+          await select(page, "payFeeTaxCode", "VAT15");
+          await page.locator('label[for="payFeeDeductible"]').click();
+          assert(await page.locator("#payFeeDeductible").isChecked());
+          await page.screenshot({ path: path.join(artifacts, `${language}-bank-fee.png`), animations: "disabled", fullPage: true });
+        } else {
+          assert.equal(await page.locator("#payBankFee").count(), 0);
+        }
         await page.getByRole("button", { name: t[direction === "RECEIPT" ? "receipt" : "payment"].submit, exact: true }).click();
         await page.getByText("TEST-1", { exact: true }).waitFor();
         assert.equal(submissions.length, 1);
         assert.deepEqual(submissions[0].allocations, [{ invoiceId: "invoice", amount: "12.5" }]);
-        assert.equal(submissions[0].amount, "12.5");
+        assert.equal(submissions[0].amount, direction === "PAYMENT" ? "10000" : "12.5");
+        if (direction === "PAYMENT") {
+          assert.equal(submissions[0].bankFeeTaxCodeId, "tax15");
+          assert.equal(submissions[0].bankFeeTaxDeductible, true);
+          assert.equal(submissions[0].bankFeeTax, undefined);
+          assert.equal(submissions[0].bankFee, "10");
+        }
         assert.equal(submissions[0].counterpartyKind, defaultKind);
         assert.equal(submissions[0].cashAccountId, "bank");
         await page.goto(base + (direction === "RECEIPT" ? "/payments/receipts/settle" : "/payments/supplier/settle"));

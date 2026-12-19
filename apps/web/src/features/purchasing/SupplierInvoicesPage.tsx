@@ -68,7 +68,7 @@ export function SupplierInvoicesPage({ returnsOnly = false }: { returnsOnly?: bo
         </div>
       ) : (
         <>
-          <DataGrid more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} emptyAction={{ allowed: !returnsOnly && can("supplier_invoice:create"), label: t("purchasing.invoices.new"), onClick: () => void navigate("/purchasing/invoices/new") }} value={invoices} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
+          <DataGrid onRowClick={(e) => void navigate("/purchasing/invoices/" + (e.data as { id: string }).id)} more={{ hasMore: hasNextPage, loading: isFetchingNextPage, error: isFetchNextPageError, onLoadMore: () => void fetchNextPage() }} emptyAction={{ allowed: !returnsOnly && can("supplier_invoice:create"), label: t("purchasing.invoices.new"), onClick: () => void navigate("/purchasing/invoices/new") }} value={invoices} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
             <Column header={t("purchasing.number")} style={{ width: "13rem" }} body={(r: SupplierInvoiceSummary) => <button type="button" className="erp-button-link coa-code" onClick={() => void navigate(`/purchasing/invoices/${r.id}`)}>{r.number}</button>} />
             <Column header={t("purchasing.invoices.documentType")} style={{ width: "10rem" }} body={(r: SupplierInvoiceSummary) => <Tag value={t(`purchasing.invoices.types.${r.documentType}`)} severity={r.documentType === "INVOICE" ? "info" : "warning"} />} />
             <Column header={t("purchasing.invoices.supplierInvoiceNumber")} style={{ width: "12rem" }} body={(r: SupplierInvoiceSummary) => r.supplierInvoiceNumber ?? "—"} />
@@ -204,7 +204,9 @@ export function PurchaseReturnDialog({ invoice, visible, onHide }: { invoice: Su
               }
             />
             <Column header={t("returns.remaining")} align="right" body={(r: ReturnLineRow) => r.returnableQuantity} />
+            <Column header={t("inventory.items.unit")} body={(r: ReturnLineRow) => <bdi>{r.unitName ?? "—"}</bdi>} />
             <Column header={t("purchasing.invoices.origQty")} align="right" style={{ width: "6rem" }} body={(r: ReturnLineRow) => r.quantity} />
+            <Column header={t("purchasing.remainingQuantity")} align="right" body={(r: ReturnLineRow) => r.returnableQuantity} />
             <Column
               header={t("purchasing.invoices.returnQty")}
               style={{ width: "10rem" }}

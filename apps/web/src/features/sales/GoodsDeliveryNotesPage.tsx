@@ -1,6 +1,7 @@
+import { remainingQuantity } from "./invoice-sources";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "primereact/button";
 import { Calendar } from "primereact/calendar";
 import { Column } from "primereact/column";
@@ -21,6 +22,7 @@ import {
   useCreateGoodsDeliveryNote,
   useGoodsDeliveryNote,
   useGoodsDeliveryNotes,
+  useSalesInvoices,
   useSalesOrder,
   useSalesOrders,
   type GoodsDeliveryNoteLineView,
@@ -33,8 +35,7 @@ const QTY = /^\d{1,15}(\.\d{1,4})?$/;
 
 // Quantity still to deliver on a line, as a plain decimal string ("6", "2.5").
 function outstanding(line: SalesLineView): string {
-  const left = Number(line.quantity) - Number(line.deliveredQuantity ?? "0");
-  return left > 0 ? String(Number(left.toFixed(4))) : "0";
+  return remainingQuantity(line.quantity, line.deliveredQuantity);
 }
 
 // Every delivery note made so far, newest first — a storekeeper's handover record, no prices
@@ -104,6 +105,8 @@ export function GoodsDeliveryNoteDetailPage(): React.JSX.Element {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const { data: note, isPending, isError, refetch } = useGoodsDeliveryNote(id);
+  const invoices = useSalesInvoices("INVOICE", id);
+  const linked = invoices.data?.pages.flatMap((page) => page.data) ?? [];
 
   if (isPending) return <PageSkeleton />;
   if (isError || !note) {
@@ -127,7 +130,7 @@ export function GoodsDeliveryNoteDetailPage(): React.JSX.Element {
         <div className="erp-page__header-actions">
           <Button label={t("actions.exportPdf")} icon="pi pi-file-pdf" outlined onClick={() => void exportReport(`/v1/goods-delivery-notes/${note.id}/pdf`, { lang: i18n.language }, note.number, "pdf")} />
           <Button label={t("actions.print")} icon="pi pi-print" outlined onClick={() => void exportReport(`/v1/goods-delivery-notes/${note.id}/pdf`, { lang: i18n.language }, note.number, "print")} />
-          <PermissionButton allowed={can("sales_invoice:create")} label={t("sales.deliveryNotes.createInvoice")} icon="pi pi-receipt" onClick={() => void navigate(`/sales/invoices/new?order=${note.salesOrderId}&deliveryNote=${note.id}`)} />
+          <PermissionButton disabled={note.billingLines?.every((l) => !/[1-9]/.test(l.remainingQuantity)) ?? false} allowed={can("sales_invoice:create")} label={t("sales.deliveryNotes.createInvoice")} icon="pi pi-receipt" onClick={() => void navigate(`/sales/invoices/new?order=${note.salesOrderId}&deliveryNote=${note.id}`)} />
         </div>
       </div>
 
@@ -156,11 +159,21 @@ export function GoodsDeliveryNoteDetailPage(): React.JSX.Element {
           <dt>{t("sales.deliveryNotes.receiverName")}</dt>
           <dd>{note.receiverName ?? "—"}</dd>
         </div>
+        {linked.length > 0 ? <div>
+          <dt>{t("sales.invoices.title")}</dt>
+          <dd style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            {linked.map((invoice) => <Link key={invoice.id} className="erp-button-link" to={`/sales/invoices/${invoice.id}`}>
+              <bdi dir="ltr">{invoice.number}</bdi>{invoice.voidedAt ? <> · {t("sales.invoices.voided")}</> : null}
+            </Link>)}
+            {invoices.hasNextPage ? <Button text label={t("actions.loadMore")} loading={invoices.isFetchingNextPage} onClick={() => void invoices.fetchNextPage()} /> : null}
+          </dd>
+        </div> : null}
       </dl>
       {note.notes ? <p>{note.notes}</p> : null}
 
       <DataGrid value={[...note.lines]} className="erp-table" stripedRows showGridlines size="small">
         <Column header={t("inventory.items.displayName")} body={(l: GoodsDeliveryNoteLineView) => (l.itemCode ? `${l.itemCode} — ${localizedName({ name: l.itemName ?? l.description, nameAr: l.itemNameAr }, i18n.language)}` : l.description)} />
+        <Column header={t("inventory.items.unit")} body={(l: GoodsDeliveryNoteLineView) => l.unitName ?? "—"} />
         <Column header={t("purchasing.quantity")} align="right" body={(l: GoodsDeliveryNoteLineView) => l.quantity} />
       </DataGrid>
 
@@ -291,6 +304,7 @@ export function GoodsDeliveryNoteFormPage(): React.JSX.Element {
         ) : (
           <DataTable value={deliverableLines} dataKey="id" className="erp-table" size="small" showGridlines>
             <Column header={t("sales.description")} body={(l: SalesLineView) => l.description} />
+            <Column header={t("inventory.items.unit")} body={(l: SalesLineView) => l.unitName ?? "—"} />
             <Column header={t("purchasing.outstanding")} align="right" style={{ width: "8rem" }} body={(l: SalesLineView) => outstanding(l)} />
             <Column
               header={t("sales.deliveryNotes.deliverNow")}

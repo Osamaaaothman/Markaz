@@ -1,3 +1,4 @@
+import { DocumentItem, DocumentUnit } from "../inventory/DocumentUnit";
 import { useDocumentDraft } from "../documents/use-document-draft";
 import { DraftBar } from "../documents/DraftBar";
 import { LineField } from "../../shared/ui/LineField";
@@ -28,6 +29,7 @@ import { linkedQuantitiesExceedRemaining, requestLinesForOrder, trimQuantity } f
 
 const decimal = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "positiveAmount");
 const lineSchema = z.object({
+  unitName:z.string().optional(),
   itemId: z.string().min(1, "required"),
   quantity: decimal.refine((v) => /[1-9]/.test(v), "positiveAmount"),
   unitPrice: decimal,
@@ -156,6 +158,7 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
         ...(sendingRequestId ? { purchaseRequestId: sendingRequestId } : {}),
         lines: values.lines.map((line) => ({
           itemId: line.itemId,
+          ...(line.unitName && !line.purchaseRequestLineId ? {unitName:line.unitName}:{}),
           quantity: line.quantity,
           unitPrice: line.unitPrice,
           taxCodeId: line.taxCodeId,
@@ -271,18 +274,14 @@ export function PurchaseOrderFormPage(): React.JSX.Element {
                     control={control}
                     name={`lines.${index}.itemId`}
                     render={({ field: f }) => (
-                      <LineField label={t("inventory.items.title")}><Dropdown
-                        value={f.value}
-                        onChange={(e) => {
-                          f.onChange(e.value);
-                          // A different item can no longer stand for the request line this row came from.
-                          if (link) setValue(`lines.${index}.purchaseRequestLineId`, "");
-                        }}
-                        options={(items ?? []).map((i) => ({ label: `${i.code} — ${localizedName(i, i18n.language)}`, value: i.id }))}
-                        filter
-                        placeholder={t("inventory.items.title")}
-                        className={errors.lines?.[index]?.itemId ? "p-invalid erp-lines__account" : "erp-lines__account"}
-                      /></LineField>
+                      <>
+                    <DocumentItem items={items} id={f.value} invalid={!!errors.lines?.[index]?.itemId} onChange={selected=>{
+                      f.onChange(selected.itemId);
+                      setValue(`lines.${index}.unitName`,selected.unitName);
+                      if(link) setValue(`lines.${index}.purchaseRequestLineId`,"");
+                    }}/>
+                    <DocumentUnit items={items} id={f.value} locked={!!link} name={linkedLine?.unit ?? watch(`lines.${index}.unitName`)} onChange={selected=>setValue(`lines.${index}.unitName`,selected.unitName,{shouldDirty:true})}/>
+                  </>
                     )}
                   />
                   <LineField label={t("purchasing.quantity")}><InputText placeholder={t("purchasing.quantity")} dir="ltr" {...register(`lines.${index}.quantity`)} className={`erp-lines__amount${errors.lines?.[index]?.quantity ? " p-invalid" : ""}`} /></LineField>

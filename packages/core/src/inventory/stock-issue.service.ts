@@ -1,3 +1,4 @@
+import { resolveUnit, snapshot, baseQuantity, type UnitSnapshot } from "./item-units.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
 import type { IAccountingEngine, IAuditLogger } from "../contracts.js";
@@ -21,6 +22,7 @@ export class StockIssueError extends Error {
 
 export interface StockIssueLineInput {
   readonly itemId: string;
+  readonly unitName?: string | null;
   readonly quantity: string;
 }
 
@@ -45,6 +47,7 @@ export interface StockIssueSummary {
   readonly warehouseName: string;
   readonly warehouseNameAr: string | null;
   readonly costCenterRef: string;
+  readonly lines: readonly StockIssueLineDetail[];
   readonly lineCount: number;
   readonly totalValue: string;
 }
@@ -66,10 +69,12 @@ export interface StockIssueDetail extends StockIssueSummary {
   readonly stockCostStatus?: "FINAL" | "PROVISIONAL" | "PENDING";
   readonly currency: string;
   readonly journalEntryId: string | null;
-  readonly lines: readonly StockIssueLineDetail[];
 }
 
 export interface StockIssueListQuery {
+  readonly search?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
   readonly warehouseId?: string | undefined;
@@ -102,6 +107,17 @@ function toIssueSummary(r: IssueRow): StockIssueSummary {
     warehouseName: r.warehouse.name,
     warehouseNameAr: r.warehouse.nameAr,
     costCenterRef: r.costCenterRef,
+    lines: r.lines.map((l) => ({
+      lineNumber: l.lineNumber,
+      itemId: l.itemId,
+      itemCode: l.item.code,
+      itemName: l.item.name,
+      itemNameAr: l.item.nameAr,
+      unit: l.unitName ?? l.item.unit,
+      quantity: l.quantity.toFixed(4),
+      unitCost: l.unitCost.toFixed(4),
+      value: l.value.toFixed(4),
+    })),
     lineCount: r.lines.length,
     totalValue: r.lines.reduce((sum, l) => sum.plus(l.value), new Prisma.Decimal(0)).toFixed(4),
   };
@@ -118,9 +134,24 @@ export class StockIssueService {
   ) {}
 
   async list(companyId: string, query: StockIssueListQuery): Promise<StockIssueListPage> {
+    const search = query.search?.trim();
+    const contains = { contains: search ?? "", mode: "insensitive" as const };
     const limit = Math.min(Math.max(Number.parseInt(query.limit ?? "50", 10) || 50, 1), 100);
     const rows = await this.prisma.stockIssue.findMany({
-      where: { companyId, ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}) },
+      where: {
+        companyId,
+        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
+        documentDate: {
+          ...(query.from ? { gte: new Date(query.from) } : {}),
+          ...(query.to ? { lte: new Date(query.to) } : {}),
+        },
+        ...(search ? { OR: [
+          { number: contains },
+          { costCenterRef: contains },
+          { warehouse: { companyId, OR: [{ name: contains }, { nameAr: contains }] } },
+          { lines: { some: { item: { companyId, OR: [{ code: contains }, { name: contains }, { nameAr: contains }] } } } },
+        ] } : {}),
+      },
       include: ISSUE_INCLUDE,
       orderBy: [{ documentDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
@@ -144,17 +175,6 @@ export class StockIssueService {
       stockCostStatus: outstanding.some((s) => !s.costKnown) ? "PENDING" : outstanding.length ? "PROVISIONAL" : "FINAL",
       currency: defaultCurrency,
       journalEntryId: row.journalEntryId,
-      lines: row.lines.map((l) => ({
-        lineNumber: l.lineNumber,
-        itemId: l.itemId,
-        itemCode: l.item.code,
-        itemName: l.item.name,
-        itemNameAr: l.item.nameAr,
-        unit: l.item.unit,
-        quantity: l.quantity.toFixed(4),
-        unitCost: l.unitCost.toFixed(4),
-        value: l.value.toFixed(4),
-      })),
     };
   }
 
@@ -194,14 +214,15 @@ export class StockIssueService {
 
       let totalValue = new Prisma.Decimal(0);
       const issueId = newId();
-      const lineRecords: { itemId: string; quantity: Prisma.Decimal; unitCost: Prisma.Decimal; value: Prisma.Decimal }[] = [];
+      const lineRecords: (UnitSnapshot & { itemId: string; quantity: Prisma.Decimal; unitCost: Prisma.Decimal; value: Prisma.Decimal })[] = [];
       for (const line of input.lines) {
         const quantity = new Prisma.Decimal(line.quantity);
-        const issued = await issueStock(tx, { companyId: actor.companyId, itemId: line.itemId, warehouseId: input.warehouseId }, quantity,
+      const unit=await resolveUnit(tx,actor.companyId,line.itemId,line.unitName);
+        const issued = await issueStock(tx, { companyId: actor.companyId, itemId: line.itemId, warehouseId: input.warehouseId }, baseQuantity(quantity,unit),
           { type: "stock_issue", id: issueId, lineNumber: lineRecords.length + 1 }, expenseAccountId);
 
         totalValue = totalValue.plus(issued.value);
-        lineRecords.push({ itemId: line.itemId, quantity, unitCost: issued.unitCost, value: issued.value });
+        lineRecords.push({ ...unit, itemId: line.itemId, quantity, unitCost: issued.unitCost, value: issued.value });
       }
 
       const posting = totalValue.isZero() ? {
@@ -245,8 +266,8 @@ export class StockIssueService {
             create: lineRecords.map((l, index) => ({
               id: newId(),
               itemId: l.itemId,
-              quantity: l.quantity,
-              unitCost: l.unitCost,
+              ...snapshot(l), quantity: l.quantity,
+              unitCost: l.value.div(l.quantity).toDecimalPlaces(4),
               value: l.value,
               lineNumber: index + 1,
             })),
@@ -261,7 +282,7 @@ export class StockIssueService {
           itemId: l.itemId,
           warehouseId: input.warehouseId,
           movementType: "ISSUE",
-          quantity: l.quantity.negated(),
+          quantity: baseQuantity(l.quantity,l).negated(),
           unitCost: l.unitCost,
           value: l.value,
           sourceDocumentType: "stock_issue",

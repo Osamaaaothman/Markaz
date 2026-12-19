@@ -1,4 +1,5 @@
 import { Prisma } from "@erp/db";
+import { baseQuantity, resolveUnit, type UnitSnapshot } from "../inventory/item-units.js";
 import type { TransactionClient } from "../contracts.js";
 import { expenseLineMath } from "../purchasing/supplier-invoice.util.js";
 
@@ -6,6 +7,9 @@ export class SalesError extends Error {
   constructor(
     readonly code:
       | "INVALID_RETURN"
+      | "CREDIT_LIMIT_EXCEEDED"
+      | "CUSTOMER_OVERDUE"
+      | "CREDIT_OVERRIDE_NOT_ALLOWED"
       | "OVER_RETURN"
       | "EMPTY_DOCUMENT"
       | "CUSTOMER_NOT_FOUND"
@@ -20,6 +24,8 @@ export class SalesError extends Error {
       | "ORDER_LINE_NOT_FOUND"
       | "ORDER_LINE_MISMATCH"
       | "OVER_INVOICED"
+      | "DELIVERY_OVER_INVOICED"
+      | "DELIVERY_WAREHOUSE_MISMATCH"
       | "OVER_CONVERTED"
       | "CUSTOMER_MISMATCH"
       | "ACCOUNT_NOT_FOUND"
@@ -31,6 +37,7 @@ export class SalesError extends Error {
       | "ZERO_DOCUMENT"
       | "EGS_UNIT_NOT_FOUND"
       | "EGS_UNIT_REQUIRED"
+      | "PACK_CODE_REQUIRED"
       | "BELOW_COST"
       | "FUTURE_DATE"
       | "ALREADY_VOIDED"
@@ -63,13 +70,14 @@ export async function assertSellingPrices(
     const stock = line.itemId ? byItem.get(line.itemId) : undefined;
     const referenceCost = stock?.quantity?.greaterThan(0) && stock.value ? stock.value.div(stock.quantity)
       : historical.find((row) => row.itemId === line.itemId)?.lastUnitCost;
-    if (referenceCost && line.unitPrice.lessThan(referenceCost)) {
+    if (referenceCost && line.unitPrice.lessThan(referenceCost.times(line.unitFactor))) {
       throw new SalesError("BELOW_COST", "Selling price is below the current weighted-average cost", line.lineNumber);
     }
   }
 }
 
 export interface SalesLineInput {
+  readonly unitName?: string | null | undefined;
   readonly itemId?: string | undefined;
   // Required for a service line; an item line defaults to the item's name.
   readonly description?: string | undefined;
@@ -78,7 +86,7 @@ export interface SalesLineInput {
   readonly taxCodeId: string;
 }
 
-export interface ResolvedSalesLine {
+export interface ResolvedSalesLine extends UnitSnapshot {
   readonly itemId: string | null;
   readonly description: string;
   readonly quantity: Prisma.Decimal;
@@ -105,6 +113,19 @@ export function totalsOf(lines: readonly { net: Prisma.Decimal; tax: Prisma.Deci
 export const blankToNull = (v: string | null | undefined): string | null => (v?.trim() ? v.trim() : null);
 export const dateOnly = (d: Date): string => d.toISOString().slice(0, 10);
 
+export const accountingDay = (instant: Date, timezone: string): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(instant);
+
+// Sales documents store an issuance instant but the user selects a fiscal calendar date.
+export async function salesIssueInstant(tx: TransactionClient, companyId: string, date: Date, now = new Date()): Promise<Date> {
+  const [row] = await tx.$queryRaw<{ issued_at: Date }[]>`
+    SELECT ((${dateOnly(date)}::date + (${now}::timestamptz AT TIME ZONE timezone)::time) AT TIME ZONE timezone) AS issued_at
+    FROM companies WHERE id = ${companyId}
+  `;
+  if (!row) throw new Error("Posting company not found");
+  return row.issued_at;
+}
+
 // A document cannot be issued on a day that has not happened yet (also ZATCA BR-KSA-04, but it is
 // a plain bookkeeping rule). "Today" is the calendar date in the company's own timezone.
 export async function assertNotFutureDate(
@@ -113,7 +134,7 @@ export async function assertNotFutureDate(
   const company = await tx.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
   // An unknown company is left to the document's own not-found checks.
   if (!company) return;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: company.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const today = accountingDay(now, company.timezone);
   if (dateOnly(date) > today) throw new SalesError("FUTURE_DATE", "The document date is after today");
 }
 
@@ -124,6 +145,7 @@ export async function resolveSalesLines(
   tx: TransactionClient,
   companyId: string,
   lines: readonly SalesLineInput[],
+  sources?: readonly (UnitSnapshot | undefined)[],
 ): Promise<ResolvedSalesLine[]> {
   if (lines.length === 0) throw new SalesError("EMPTY_DOCUMENT", "A document needs at least one line");
 
@@ -134,7 +156,7 @@ export async function resolveSalesLines(
   const taxCodes = await tx.taxCode.findMany({ where: { id: { in: taxIds }, companyId, isActive: true } });
   const taxById = new Map(taxCodes.map((t) => [t.id, t]));
 
-  return lines.map((line, index) => {
+  return Promise.all(lines.map(async (line, index) => {
     const lineNumber = index + 1;
     const item = line.itemId ? itemById.get(line.itemId) : undefined;
     if (line.itemId && !item) throw new SalesError("ITEM_NOT_FOUND", "An item on the document was not found", lineNumber);
@@ -143,10 +165,16 @@ export async function resolveSalesLines(
     const description = blankToNull(line.description) ?? item?.name;
     if (!description) throw new SalesError("DESCRIPTION_REQUIRED", "A line with no item needs a description", lineNumber);
 
+    const source = sources?.[index];
+    if (source && line.unitName && line.unitName !== source.unitName)
+      throw new SalesError("ORDER_LINE_MISMATCH", "The unit must match the source document", lineNumber);
+    const unit = await resolveUnit(tx, companyId, item?.id, line.unitName, source);
     const quantity = new Prisma.Decimal(line.quantity);
+    baseQuantity(quantity,unit);
     const unitPrice = new Prisma.Decimal(line.unitPrice);
     const math = expenseLineMath(quantity, unitPrice, taxCode.rate);
     return {
+      ...unit,
       itemId: item?.id ?? null,
       description,
       quantity,
@@ -157,7 +185,7 @@ export async function resolveSalesLines(
       tax: math.tax,
       lineNumber,
     };
-  });
+  }));
 }
 
 export async function lockCustomer(tx: TransactionClient, companyId: string, customerId: string): Promise<void> {

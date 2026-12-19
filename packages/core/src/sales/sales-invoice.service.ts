@@ -1,3 +1,6 @@
+import { snapshot, baseQuantity } from "../inventory/item-units.js";
+import { validateDeliveryBilling } from "./delivery-billing.js";
+import { auditCreditOverride, dueDateFromTerms, enforceCredit, type CreditOverride } from "./credit-control.js";
 import { invoiceAuditSnapshot } from "../audit/invoice-audit-snapshot.js";
 import { loadOutstanding } from "../payments/outstanding.js";
 import { invoiceSettlementStatus, type InvoiceSettlementStatus } from "./invoice-settlement.js";
@@ -28,53 +31,18 @@ import type { SalesActor } from "./quotation.service.js";
 import {
   SalesError,
   blankToNull,
+  accountingDay,
   assertNotFutureDate,
+  salesIssueInstant,
   dateOnly,
   lockCustomer,
   resolveEgsUnitId,
   resolveSalesLines,
   totalsOf,
-  type SalesLineInput,
 } from "./sales-lines.js";
+import type { CreateSalesInvoiceInput } from "./sales-invoice-input.js";
 
-// Keeps the user-chosen date (determines fiscal period / what appears on the document) but
-// replaces the time component with the current wall-clock time so ZATCA issueTime is non-zero
-// and matches the actual moment of posting.
-function withCurrentTime(date: Date): Date {
-  const now = new Date();
-  const result = new Date(date);
-  result.setUTCHours(
-    now.getUTCHours(),
-    now.getUTCMinutes(),
-    now.getUTCSeconds(),
-    now.getUTCMilliseconds(),
-  );
-  return result;
-}
-
-export interface SalesInvoiceLineInput extends SalesLineInput {
-  // Required with an item: the warehouse the goods leave.
-  readonly warehouseId?: string | undefined;
-  readonly salesOrderLineId?: string | undefined;
-  // Post this line's revenue to its own account instead of the mapped default.
-  readonly revenueAccountId?: string | undefined;
-}
-
-export interface CreateSalesInvoiceInput {
-  readonly customerId: string;
-  readonly goodsDeliveryNoteId?: string | undefined;
-  readonly invoiceDate: Date;
-  readonly actualDeliveryDate?: Date | undefined;
-  readonly dueDate?: Date | undefined;
-  readonly notes?: string | undefined;
-  readonly lines: readonly SalesInvoiceLineInput[];
-  // Required only when the company has more than one active ZATCA issuing unit (EgsUnit);
-  // omit it otherwise (docs/01-OPEN-DECISIONS.md).
-  readonly egsUnitId?: string | undefined;
-  // UNCL4461 payment means code ZATCA requires on every document (10=cash, 42=bank transfer,
-  // 48=card). Omitted = "42", the schema default.
-  readonly paymentMeansCode?: string | undefined;
-}
+export type { CreateSalesInvoiceInput, SalesInvoiceLineInput } from "./sales-invoice-input.js";
 
 export interface CreditNoteLineInput {
   readonly warehouseId?: string | undefined;
@@ -172,7 +140,10 @@ export interface SalesInvoiceDetail extends SalesInvoiceSummary {
     readonly warehouseNameAr: string | null;
     readonly originalLineId: string | null;
     readonly salesOrderLineId?: string | null;
+    readonly goodsDeliveryNote?: { readonly id: string; readonly number: string } | null;
     readonly description: string;
+    readonly unitName:string|null;
+    readonly unitFactor:string;
     readonly quantity: string;
     readonly unitPrice: string;
     readonly netAmount: string;
@@ -182,6 +153,7 @@ export interface SalesInvoiceDetail extends SalesInvoiceSummary {
 }
 
 export interface SalesInvoiceListQuery {
+  readonly goodsDeliveryNoteId?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
   readonly customerId?: string | undefined;
@@ -193,7 +165,7 @@ export interface SalesInvoiceListPage {
   readonly pageInfo: { readonly hasMore: boolean; readonly nextCursor: string | null };
 }
 
-type InvoiceRow = Prisma.SalesInvoiceGetPayload<{ include: { customer: true; voidRecord: { select: { createdAt: true } } } }>;
+type InvoiceRow = Prisma.SalesInvoiceGetPayload<{ include: { customer: true; company: { select: { timezone: true } }; voidRecord: { select: { createdAt: true } } } }>;
 
 function toSummary(row: InvoiceRow, outstanding: Prisma.Decimal | null): SalesInvoiceSummary {
   return {
@@ -202,7 +174,7 @@ function toSummary(row: InvoiceRow, outstanding: Prisma.Decimal | null): SalesIn
       row.totalGross,
       outstanding,
       row.dueDate ? dateOnly(row.dueDate) : null,
-      dateOnly(new Date()),
+      accountingDay(new Date(), row.company.timezone),
     ),
     outstandingAmount: outstanding?.toFixed(4) ?? null,
     id: row.id,
@@ -212,7 +184,7 @@ function toSummary(row: InvoiceRow, outstanding: Prisma.Decimal | null): SalesIn
     customerName: row.customer.name,
     customerNameAr: row.customer.nameAr,
     originalInvoiceId: row.originalInvoiceId,
-    invoiceDate: dateOnly(row.invoiceDate),
+    invoiceDate: accountingDay(row.invoiceDate, row.company.timezone),
     actualDeliveryDate: row.actualDeliveryDate ? dateOnly(row.actualDeliveryDate) : null,
     dueDate: row.dueDate ? dateOnly(row.dueDate) : null,
     currency: row.currency,
@@ -291,6 +263,7 @@ export class SalesInvoiceService {
     // Runs after the invoice is written, in its transaction; throwing rolls the invoice back.
     afterPost?: (tx: TransactionClient, invoice: { readonly id: string; readonly number: string; readonly net: Prisma.Decimal }) => Promise<void>,
   ): Promise<SalesInvoiceResult> {
+    let override: CreditOverride | null = null;
     const work = async (tx: TransactionClient): Promise<SalesInvoiceResult> => {
       await assertNotFutureDate(tx, actor.companyId, input.invoiceDate);
       await lockCustomer(tx, actor.companyId, input.customerId);
@@ -310,7 +283,6 @@ export class SalesInvoiceService {
         };
       const egsUnitId = await resolveEgsUnitId(tx, actor.companyId, input.egsUnitId);
       await this.beforeIssue?.(tx, { companyId: actor.companyId, customerId: input.customerId, egsUnitId, documentType: "INVOICE", actualDeliveryDate: input.actualDeliveryDate });
-      const lines = await resolveSalesLines(tx, actor.companyId, input.lines);
 
       // ── order lines: lock, check the remaining quantity ──
       const orderLineIds = [
@@ -324,6 +296,13 @@ export class SalesInvoiceService {
         include: { salesOrder: true },
       });
       const orderLineById = new Map(orderLines.map((l) => [l.id, l]));
+      const lines = await resolveSalesLines(tx, actor.companyId, input.lines,
+        input.lines.map((line) => line.salesOrderLineId ? orderLineById.get(line.salesOrderLineId) : undefined),
+      );
+      if (egsUnitId) {
+        const uncoded=lines.find(line=>line.unitFactor.gt(1) && !line.unitCode);
+        if(uncoded) throw new SalesError("PACK_CODE_REQUIRED","Choose a standard unit code for this package before electronic invoicing",uncoded.lineNumber);
+      }
       const claimed = new Map<string, Prisma.Decimal>();
       input.lines.forEach((line, index) => {
         if (!line.salesOrderLineId) return;
@@ -366,15 +345,12 @@ export class SalesInvoiceService {
         }
       });
 
-      // A delivery note named as the source must belong to the same order the lines come from.
-      if (input.goodsDeliveryNoteId) {
-        const note = await tx.goodsDeliveryNote.findFirst({
-          where: { id: input.goodsDeliveryNoteId, companyId: actor.companyId },
-          select: { salesOrderId: true },
-        });
-        if (!note || !orderLines.some((l) => l.salesOrderId === note.salesOrderId))
-          throw new SalesError("ORDER_LINE_MISMATCH", "The delivery note does not belong to this order");
+      // Header-only and split invoices must consume the same delivery balances
+      // under the order line locks, before any stock or journal writes.
+      if (input.goodsDeliveryNoteId && !claimed.size) {
+        throw new SalesError("ORDER_LINE_MISMATCH", "The delivery note requires an order line");
       }
+      const deliveryNoteId = await validateDeliveryBilling(tx, actor.companyId, input, orderLines, claimed);
 
       // ── stock lines: take the goods out at weighted-average cost ──
       const invoiceId = newId();
@@ -402,11 +378,13 @@ export class SalesInvoiceService {
             line.lineNumber,
           );
         const stock = await lockStockRow(tx, actor.companyId, line.itemId, warehouse.id);
+        if (input.requireStockOnHand && stock.state.quantity.lessThan(baseQuantity(line.quantity, line)))
+          throw new SalesError("INSUFFICIENT_STOCK", "Stock changed. Review the warehouse and quantity", line.lineNumber);
         const referenceCost = stock.state.quantity.greaterThan(0)
           ? averageUnitCost(stock.state)
           : stock.lastUnitCost;
         // Linked prices were agreed earlier. A cost change cannot invalidate that agreement.
-        if (!input_.salesOrderLineId && referenceCost && line.unitPrice.lessThan(referenceCost)) {
+        if (!input_.salesOrderLineId && referenceCost && line.unitPrice.lessThan(referenceCost.times(line.unitFactor))) {
           throw new SalesError(
             "BELOW_COST",
             "Unit price is below the current reference cost",
@@ -416,7 +394,7 @@ export class SalesInvoiceService {
         const issued = await issueStock(
           tx,
           { companyId: actor.companyId, itemId: line.itemId, warehouseId: warehouse.id },
-          line.quantity,
+          baseQuantity(line.quantity,line),
           { type: "sales_invoice", id: invoiceId, lineNumber: line.lineNumber },
           await this.accountMappings.resolve(tx, actor.companyId, "COST_OF_GOODS_SOLD"),
         );
@@ -434,6 +412,7 @@ export class SalesInvoiceService {
       const totals = totalsOf(lines);
       if (totals.gross.isZero())
         throw new SalesError("ZERO_DOCUMENT", "An invoice with nothing to pay cannot be posted");
+      override = await enforceCredit(this.prisma, tx, { companyId: actor.companyId, customerId: input.customerId, gross: totals.gross, date: input.invoiceDate, actorId: actor.id, overrideReason: input.creditOverrideReason });
 
       const period = await findOpenFiscalPeriod(tx, actor.companyId, input.invoiceDate);
       if (!period)
@@ -515,10 +494,10 @@ export class SalesInvoiceService {
           number,
           customerId: input.customerId,
           salesOrderId: orderIds.length === 1 ? (orderIds[0] ?? null) : null,
-          goodsDeliveryNoteId: input.goodsDeliveryNoteId ?? null,
-          invoiceDate: withCurrentTime(input.invoiceDate),
+          goodsDeliveryNoteId: deliveryNoteId,
+          invoiceDate: await salesIssueInstant(tx, actor.companyId, input.invoiceDate),
           actualDeliveryDate: input.actualDeliveryDate ?? null,
-          dueDate: input.dueDate ?? input.invoiceDate,
+          dueDate: input.dueDate ?? (await dueDateFromTerms(tx, actor.companyId, input.customerId, input.invoiceDate)) ?? input.invoiceDate,
           currency,
           totalNet: totals.net,
           totalTax: totals.tax,
@@ -537,8 +516,10 @@ export class SalesInvoiceService {
               return {
                 id: newId(),
                 salesOrderLineId: source.salesOrderLineId ?? null,
+                goodsDeliveryNoteId: source.goodsDeliveryNoteId ?? deliveryNoteId,
                 itemId: l.itemId,
                 warehouseId: cost?.warehouseId ?? null,
+                ...snapshot(l),
                 description: l.description,
                 quantity: l.quantity,
                 unitPrice: l.unitPrice,
@@ -578,7 +559,7 @@ export class SalesInvoiceService {
               itemId: l.itemId,
               warehouseId: cost.warehouseId,
               movementType: "ISSUE",
-              quantity: l.quantity.negated(),
+              quantity: baseQuantity(l.quantity,l).negated(),
               unitCost: cost.unitCost,
               value: cost.value,
               sourceDocumentType: "sales_invoice",
@@ -622,6 +603,7 @@ export class SalesInvoiceService {
     if (external) return work(external);
     const result = await this.prisma.$transaction(work);
     await this.auditPosted("sales_invoice.posted", result, actor, correlationId);
+    await auditCreditOverride(this.audit, override, { type: "SalesInvoice", id: result.id }, actor.id, correlationId);
     return result;
   }
 
@@ -639,7 +621,7 @@ export class SalesInvoiceService {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.companyId + ":sales-return:" + input.originalInvoiceId}, 0))::text`;
       const original = await tx.salesInvoice.findFirst({
         where: { id: input.originalInvoiceId, companyId: actor.companyId },
-        include: { lines: { include: { returnLines: true } } },
+        include: { company: { select: { timezone: true } }, lines: { include: { returnLines: true } } },
       });
       if (!original) throw new SalesError("NOT_FOUND", "Invoice not found");
       const previous = await tx.journalEntry.findUnique({
@@ -752,13 +734,13 @@ export class SalesInvoiceService {
       });
       // The form supplies a calendar date; the original also carries its time of issuance.
       // A return on the same day is valid even when its input is midnight.
-      if (linked && dateOnly(input.creditDate) < dateOnly(original.invoiceDate))
+      if (linked && dateOnly(input.creditDate) < accountingDay(original.invoiceDate, original.company.timezone))
         throw new SalesError("INVALID_RETURN", "Return date cannot precede the invoice");
       const lines = linked
         ? sources.map((entry, index) => {
             const { source, quantity, returned } = entry!;
             return {
-              itemId: source.itemId,
+              ...snapshot(source), itemId: source.itemId,
               description: source.description,
               quantity,
               unitPrice: source.unitPrice,
@@ -856,7 +838,7 @@ export class SalesInvoiceService {
           ...(await receiveStock(
             tx,
             { companyId: actor.companyId, itemId: source.itemId!, warehouseId: warehouseId! },
-            quantity,
+            baseQuantity(quantity,source),
             cost,
             { type: "sales_invoice", id: original.id, lineNumber: source.lineNumber },
           )),
@@ -927,7 +909,7 @@ export class SalesInvoiceService {
           number,
           customerId: original.customerId,
           originalInvoiceId: original.id,
-          invoiceDate: withCurrentTime(input.creditDate),
+          invoiceDate: await salesIssueInstant(tx, actor.companyId, input.creditDate),
           dueDate: null,
           currency,
           totalNet: totals.net,
@@ -949,6 +931,7 @@ export class SalesInvoiceService {
               taxCodeId: l.taxCodeId,
               taxRate: l.taxRate,
               taxAmount: l.tax,
+              ...snapshot(l),
               originalLineId: sources[l.lineNumber - 1]?.source.id ?? null,
               itemId: sources[l.lineNumber - 1]?.source.itemId ?? null,
               warehouseId: sources[l.lineNumber - 1]?.warehouseId ?? null,
@@ -979,8 +962,8 @@ export class SalesInvoiceService {
               itemId: source.itemId!,
               warehouseId: warehouseId!,
               movementType: "RETURN",
-              quantity,
-              unitCost: cost.div(quantity).toDecimalPlaces(4),
+              quantity:baseQuantity(quantity,source),
+              unitCost: cost.div(baseQuantity(quantity,source)).toDecimalPlaces(4),
               value: cost,
               sourceDocumentType: "sales_credit_note",
               sourceDocumentId: noteId,
@@ -1156,7 +1139,7 @@ export class SalesInvoiceService {
           number,
           customerId: original.customerId,
           originalInvoiceId: original.id,
-          invoiceDate: withCurrentTime(input.debitDate),
+          invoiceDate: await salesIssueInstant(tx, actor.companyId, input.debitDate),
           dueDate: null,
           currency,
           totalNet: totals.net,
@@ -1272,7 +1255,7 @@ export class SalesInvoiceService {
           ...(await receiveStock(
             tx,
             { companyId: actor.companyId, itemId: line.itemId!, warehouseId: line.warehouseId! },
-            line.quantity,
+            baseQuantity(line.quantity,line),
             line.costValue,
           )),
         );
@@ -1312,8 +1295,8 @@ export class SalesInvoiceService {
             itemId: line.itemId!,
             warehouseId: line.warehouseId!,
             movementType: "RETURN",
-            quantity: line.quantity,
-            unitCost: line.costValue.div(line.quantity).toDecimalPlaces(4),
+            quantity: baseQuantity(line.quantity,line),
+            unitCost: line.costValue.div(baseQuantity(line.quantity,line)).toDecimalPlaces(4),
             value: line.costValue,
             sourceDocumentType: "sales_invoice_void",
             sourceDocumentId: voidId,
@@ -1362,8 +1345,12 @@ export class SalesInvoiceService {
         companyId,
         ...(query.customerId ? { customerId: query.customerId } : {}),
         ...(query.documentType ? { documentType: query.documentType } : {}),
+        ...(query.goodsDeliveryNoteId ? { OR: [
+          { goodsDeliveryNoteId: query.goodsDeliveryNoteId },
+          { lines: { some: { goodsDeliveryNoteId: query.goodsDeliveryNoteId } } },
+        ] } : {}),
       },
-      include: { customer: true, voidRecord: { select: { createdAt: true } } },
+      include: { customer: true, company: { select: { timezone: true } }, voidRecord: { select: { createdAt: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
       ...(query.cursor !== undefined ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -1388,10 +1375,11 @@ export class SalesInvoiceService {
         customer: true,
         salesOrder: { select: { id: true, number: true } },
         goodsDeliveryNote: { select: { id: true, number: true } },
+        company: { select: { timezone: true } },
         voidRecord: { select: { createdAt: true } },
         lines: {
           orderBy: { lineNumber: "asc" },
-          include: { returnLines: true, warehouse: { select: { name: true, nameAr: true } } },
+          include: { returnLines: true, goodsDeliveryNote: { select: { id: true, number: true } }, warehouse: { select: { name: true, nameAr: true } } },
         },
       },
     });
@@ -1438,6 +1426,7 @@ export class SalesInvoiceService {
         taxCodeId: l.taxCodeId,
         originalLineId: l.originalLineId,
         salesOrderLineId: l.salesOrderLineId,
+        goodsDeliveryNote: l.goodsDeliveryNote ?? row.goodsDeliveryNote,
         itemId: l.itemId,
         warehouseId: l.warehouseId,
         warehouseName: l.warehouse?.name ?? null,
@@ -1446,6 +1435,7 @@ export class SalesInvoiceService {
           .minus(l.returnLines.reduce((sum, r) => sum.plus(r.quantity), new Prisma.Decimal(0)))
           .toFixed(4),
         description: l.description,
+        unitName:l.unitName, unitFactor:l.unitFactor.toFixed(),
         quantity: l.quantity.toFixed(4),
         unitPrice: l.unitPrice.toFixed(4),
         netAmount: l.netAmount.toFixed(4),

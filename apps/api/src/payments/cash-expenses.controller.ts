@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import {
   AttachmentService,
@@ -9,11 +9,13 @@ import {
   type CashExpenseListPage,
   type CashExpenseResult,
   type CashExpenseVatReport,
+  type IPermissionService,
 } from "@erp/core";
 import { CurrentUser, type CurrentUserPayload } from "../auth/current-user.decorator.js";
 import { CorrelationId } from "../common/correlation-id.decorator.js";
 import { IdempotencyKey } from "../common/idempotency-key.decorator.js";
 import { RequirePermission } from "../identity/require-permission.decorator.js";
+import { PERMISSION_SERVICE } from "../identity/identity.tokens.js";
 import { CompanyDocumentService } from "../documents/company-document.service.js";
 import { loadVoucherJournal } from "./exports/voucher-journal.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -48,6 +50,7 @@ export class CashExpensesController {
     private readonly documents: CompanyDocumentService,
     private readonly prisma: PrismaService,
     private readonly attachments: AttachmentService,
+    @Inject(PERMISSION_SERVICE) private readonly permissions: IPermissionService,
   ) {}
 
   @Get()
@@ -58,10 +61,11 @@ export class CashExpensesController {
 
   @Get("vat-lines")
   @RequirePermission("cash_expense", "read")
-  vatLines(@CurrentUser() actor: CurrentUserPayload, @Query("from") from?: string, @Query("to") to?: string): Promise<CashExpenseVatReport> {
+  async vatLines(@CurrentUser() actor: CurrentUserPayload, @Query("from") from?: string, @Query("to") to?: string): Promise<CashExpenseVatReport> {
     const day = /^\d{4}-\d{2}-\d{2}$/;
     if (!from || !to || !day.test(from) || !day.test(to)) throw new BadRequestException("from and to are required dates");
-    return this.cashExpenses.vatLines(actor.companyId, new Date(from), new Date(to));
+    const includePayments = await this.permissions.can(actor.id, "read", "payment", actor.companyId);
+    return this.cashExpenses.vatLines(actor.companyId, new Date(from), new Date(to), includePayments);
   }
 
   @Get(":id")

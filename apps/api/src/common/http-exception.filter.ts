@@ -1,3 +1,4 @@
+import { ItemError } from "@erp/core";
 import {
   ArgumentsHost,
   Catch,
@@ -20,6 +21,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    if (exception instanceof ItemError) exception = new HttpException({code: exception.code, message:exception.message}, HttpStatus.BAD_REQUEST);
     const status =
       exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
 

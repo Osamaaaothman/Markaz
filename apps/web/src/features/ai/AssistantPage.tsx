@@ -14,7 +14,14 @@ export function AssistantPage(): React.JSX.Element {
   const historyOpen = useAiStore((s) => s.historyOpen);
   const toggleHistory = useAiStore((s) => s.toggleHistory);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { closePanel(); }, [closePanel]);
+  const entered = useRef(false);
+  useLayoutEffect(() => {
+    if (entered.current) return;
+    entered.current = true;
+    const chat = useAiStore.getState();
+    if (!chat.panelOpen && !chat.busy) chat.fresh();
+    closePanel();
+  }, [closePanel]);
   // On a narrow screen the list covers the chat: close it once a conversation is picked.
   const closeIfNarrow = (): void => { if (window.innerWidth <= 860 && useAiStore.getState().historyOpen) toggleHistory(); };
   // On a narrow screen the list overlays the chat, so it starts closed there.

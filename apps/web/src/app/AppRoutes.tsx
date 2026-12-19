@@ -82,6 +82,8 @@ const SettleSupplierPage = lazy(() => import("../features/payments/SettlePage").
 const CashExpensesPage = lazy(() => import("../features/payments/CashExpensesPage").then((module) => ({ default: module.CashExpensesPage })));
 const CashExpenseFormPage = lazy(() => import("../features/payments/CashExpenseFormPage").then((module) => ({ default: module.CashExpenseFormPage })));
 const CashExpenseDetailPage = lazy(() => import("../features/payments/CashExpenseDetailPage").then((module) => ({ default: module.CashExpenseDetailPage })));
+const BankReconciliationPage = lazy(() => import("../features/banking/BankReconciliationPage").then((module) => ({ default: module.BankReconciliationPage })));
+const CreditControlPage = lazy(() => import("../features/settings/CreditControlPage").then((module) => ({ default: module.CreditControlPage })));
 const AgingPage = lazy(() => import("../features/payments/AgingPage").then((module) => ({ default: module.AgingPage })));
 const PartyStatementPage = lazy(() => import("../features/payments/PartyStatementPage").then((module) => ({ default: module.PartyStatementPage })));
 const UsersPage = lazy(() => import("../features/settings/UsersPage").then((module) => ({ default: module.UsersPage })));
@@ -294,6 +296,9 @@ export function AppRoutes(): React.JSX.Element {
             <Route path="/payments/receipts/settle" element={<SettleReceiptsPage />} />
             <Route path="/payments/supplier/settle" element={<SettleSupplierPage />} />
           </Route>
+          <Route element={<RequirePermission anyOf={permissionsFor("/payments/bank-reconciliation")} />}>
+            <Route path="/payments/bank-reconciliation" element={<BankReconciliationPage />} />
+          </Route>
           <Route element={<RequirePermission anyOf={["cash_expense:read"]} />}>
             <Route path="/payments/cash-expenses" element={<CashExpensesPage />} />
             <Route path="/payments/cash-expenses/:id" element={<CashExpenseDetailPage />} />
@@ -306,6 +311,9 @@ export function AppRoutes(): React.JSX.Element {
           </Route>
           <Route element={<RequirePermission anyOf={permissionsFor("/accounting/party-statement")} />}>
             <Route path="/accounting/party-statement" element={<PartyStatementPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={permissionsFor("/settings/credit-control")} />}>
+            <Route path="/settings/credit-control" element={<CreditControlPage />} />
           </Route>
           <Route element={<RequirePermission anyOf={permissionsFor("/settings/approvals")} />}>
             <Route path="/settings/approvals" element={<ApprovalPolicyPage />} />

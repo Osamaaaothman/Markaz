@@ -12,9 +12,9 @@ interface LayoutState {
   toggleSidebar: () => void;
   precisionSidebarExpanded: boolean;
   togglePrecisionSidebar: () => void;
-  // Sidebar group headings (NavItem.groupKey) the user folded closed. Absent = expanded (the default).
+  // Explicit group preferences override the initial expansion of the current section.
   collapsedGroups: Record<string, boolean>;
-  toggleGroup: (groupKey: string) => void;
+  toggleGroup: (groupKey: string, currentlyFolded: boolean) => void;
   // Sidebar section order as the user rearranged it. Empty = NavConfig's built-in order (the default).
   // A group added later with no saved position falls back to that built-in order too (see Sidebar.tsx).
   groupOrder: string[];
@@ -37,11 +37,11 @@ export const useLayoutStore = create<LayoutState>()(
       togglePrecisionSidebar: () =>
         set({ precisionSidebarExpanded: !get().precisionSidebarExpanded }),
       collapsedGroups: {},
-      toggleGroup: (groupKey) =>
+      toggleGroup: (groupKey, currentlyFolded) =>
         set({
           collapsedGroups: {
             ...get().collapsedGroups,
-            [groupKey]: !get().collapsedGroups[groupKey],
+            [groupKey]: !currentlyFolded,
           },
         }),
       groupOrder: [],

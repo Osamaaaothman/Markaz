@@ -3,6 +3,8 @@ import { apiClient } from "../../shared/api/client";
 import { usePermissions } from "../../shared/auth/use-permissions";
 
 export interface StockLevelEntry {
+  readonly baseUnit: string;
+  readonly breakdown?: readonly {quantity:string; unit:string}[];
   readonly itemId: string;
   readonly itemRef: string;
   readonly itemCode: string;

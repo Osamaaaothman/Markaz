@@ -124,7 +124,8 @@ export function PurchaseOrderDetailPage(): React.JSX.Element {
               const entry = stockByItem.get(l.itemId);
               // No row from /v1/stock-levels means nothing recorded for this item in this warehouse.
               if (!entry) return <strong className="erp-field__warning">—</strong>;
-              return entry.belowReorderPoint ? <strong className="erp-field__warning">{entry.quantity}</strong> : entry.quantity;
+              const balance = <bdi>{entry.quantity} {entry.baseUnit}</bdi>;
+              return entry.belowReorderPoint ? <strong className="erp-field__warning">{balance}</strong> : balance;
             }}
           />
         ) : null}

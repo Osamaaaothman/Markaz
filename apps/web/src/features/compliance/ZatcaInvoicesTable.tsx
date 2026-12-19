@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -34,8 +35,8 @@ export function ZatcaInvoicesTable(): React.JSX.Element {
       {select("environment", ["sandbox", "simulation", "production"], "compliance.environment")}
       {select("documentType", ["INVOICE", "CREDIT_NOTE", "DEBIT_NOTE"], "sales.invoices.types")}
     </form>
-    {result.isError ? <p role="alert">{t("status.error")} <Button text label={t("actions.retry")} onClick={() => void result.refetch()} /></p> : <DataTable value={result.data?.data ?? []} loading={result.isPending} className="erp-table" stripedRows size="small" emptyMessage={t("status.empty")}>
-      <Column header={t("purchasing.number")} body={(row: ComplianceInvoiceRow) => <Link to={`/sales/invoices/${row.salesInvoiceId}`}>{row.number}</Link>} />
+    {result.isError ? <p role="alert">{t("status.error")} <Button text label={t("actions.retry")} onClick={() => void result.refetch()} /></p> : <DataTable {...linkedRecords} value={result.data?.data ?? []} loading={result.isPending} className="erp-table" stripedRows size="small" emptyMessage={t("status.empty")}>
+      <Column header={t("purchasing.number")} body={(row: ComplianceInvoiceRow) => <Link data-record-link to={`/sales/invoices/${row.salesInvoiceId}`}>{row.number}</Link>} />
       <Column header={t("sales.customer")} field="customerName" />
       <Column header={t("compliance.invoices.documentType")} body={(row: ComplianceInvoiceRow) => t(`sales.invoices.types.${row.documentType}`)} />
       <Column header={t("purchasing.invoices.invoiceDate")} body={(row: ComplianceInvoiceRow) => formatCalendarDate(row.invoiceDate, i18n.language)} />

@@ -1,3 +1,4 @@
+import { DocumentItem, DocumentUnit } from "../inventory/DocumentUnit";
 import { useDocumentDraft } from "../documents/use-document-draft";
 import { DraftBar } from "../documents/DraftBar";
 import { LineField } from "../../shared/ui/LineField";
@@ -23,6 +24,7 @@ import { Money } from "@erp/shared";
 import { CreatedDialog, type CreatedInfo } from "../../shared/ui/CreatedDialog";
 
 const lineSchema = z.object({
+  unitName:z.string().optional(),
   itemId: z.string().min(1, "required"),
   quantity: z.string().min(1, "required"),
   unitCost: z.string().min(1, "required"),
@@ -50,6 +52,7 @@ export function GoodsReceiptPage(): React.JSX.Element {
 
   const {
     control,
+    setValue,
     register,
     handleSubmit,
     reset,
@@ -178,14 +181,14 @@ export function GoodsReceiptPage(): React.JSX.Element {
                 control={control}
                 name={`lines.${index}.itemId`}
                 render={({ field: f }) => (
-                  <LineField label={t("inventory.items.title")}><Dropdown
-                    value={f.value}
-                    onChange={(e) => f.onChange(e.value)}
-                    options={(items ?? []).map((i) => ({ label: `${i.code} — ${localizedName(i, i18n.language)}`, value: i.id }))}
-                    filter
-                    placeholder={t("inventory.items.title")}
-                    className={errors.lines?.[index]?.itemId ? "p-invalid erp-lines__account" : "erp-lines__account"}
-                  /></LineField>
+                  <>
+                    <DocumentItem items={items} id={f.value} invalid={!!errors.lines?.[index]?.itemId} onChange={selected=>{
+                      f.onChange(selected.itemId);
+                      setValue(`lines.${index}.unitName`,selected.unitName);
+
+                    }}/>
+                    <DocumentUnit items={items} id={f.value} name={watch(`lines.${index}.unitName`)} onChange={selected=>setValue(`lines.${index}.unitName`,selected.unitName,{shouldDirty:true})}/>
+                  </>
                 )}
               />
               <LineField label={t("inventory.goodsReceipt.quantity")}><InputText placeholder={t("inventory.goodsReceipt.quantity")} dir="ltr" {...register(`lines.${index}.quantity`)} className={`erp-lines__amount${errors.lines?.[index]?.quantity ? " p-invalid" : ""}`} /></LineField>

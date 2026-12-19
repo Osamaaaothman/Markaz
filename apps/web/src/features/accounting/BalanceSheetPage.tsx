@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { AccountDrillLink } from "./AccountDrillLink";
 import { useTranslation } from "react-i18next";
 import { DataTable } from "primereact/datatable";
@@ -122,7 +123,7 @@ function BalanceSheetTable({
   const accountLabel = useAccountLabel();
   const labelKey = useAccountLabelKey();
   return (
-    <DataTable
+    <DataTable {...linkedRecords}
       key={labelKey}
       value={[...lines]}
       className="erp-table"

@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { linkedRecords } from "../../shared/ui/record-row";
 import { useQuery } from "@tanstack/react-query";
 import { Column } from "primereact/column";
 import { DataTable } from "primereact/datatable";
@@ -34,8 +36,8 @@ export function ControlEntriesDialog({ visible, onHide }: { readonly visible: bo
     <Dialog header={t("controlAccounts.report.title")} visible={visible} onHide={onHide} className="erp-dialog" modal style={{ width: "min(70rem, 95vw)" }}>
       <p className="erp-page__subtitle">{t("controlAccounts.report.subtitle")}</p>
       {isError ? <p className="erp-auth-card__error">{t("status.error")}</p> : null}
-      <DataTable value={data ?? []} loading={isPending && !isError} emptyMessage={t("controlAccounts.report.empty")} className="erp-table" showGridlines>
-        <Column header={t("controlAccounts.report.number")} body={(r: ManualControlEntry) => <span dir="ltr">{r.number}</span>} />
+      <DataTable {...linkedRecords} value={data ?? []} loading={isPending && !isError} emptyMessage={t("controlAccounts.report.empty")} className="erp-table" showGridlines>
+        <Column header={t("controlAccounts.report.number")} body={(r: ManualControlEntry) => <Link data-record-link to={"/accounting/journal-entries?view=" + encodeURIComponent(r.journalEntryId)}><bdi>{r.number}</bdi></Link>} />
         <Column header={t("controlAccounts.report.date")} body={(r: ManualControlEntry) => <span dir="ltr">{r.entryDate.slice(0, 10)}</span>} />
         <Column header={t("controlAccounts.report.account")} body={(r: ManualControlEntry) => `${r.accountCode} — ${localizedName({ name: r.accountName, nameAr: r.accountNameAr }, i18n.language)}`} />
         <Column header={t("controlAccounts.report.source")} body={(r: ManualControlEntry) => t(`controlAccounts.sources.${r.controlSource}`)} />

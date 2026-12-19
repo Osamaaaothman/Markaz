@@ -23,6 +23,7 @@ import { SetupModule } from "./setup/setup.module.js";
 import { AuditModule } from "./audit/audit.module.js";
 import { AttachmentsModule } from "./attachments/attachments.module.js";
 import { ComplianceModule } from "./compliance/compliance.module.js";
+import { BankingModule } from "./banking/banking.module.js";
 import { AiModule } from "./ai/ai.module.js";
 import { BotsModule } from "./bots/bots.module.js";
 import { AddonsModule } from "./addons/addons.module.js";
@@ -73,6 +74,7 @@ import { HttpExceptionFilter } from "./common/http-exception.filter.js";
     AttachmentsModule,
     ComplianceModule,
     AiModule,
+    BankingModule,
     BotsModule,
     AddonsModule,
   ],

@@ -2,6 +2,7 @@ import { defineReadTool, type DisplayBlock, type ErpTool, type ToolContext } fro
 import type { TrialBalanceService } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { z } from "zod";
+import { companyCalendar, ToolInputError, validateRange } from "./accounting-dates.js";
 
 // Read-only lists of every document type the ERP keeps, so the assistant can answer "show me the
 // last 3 journal entries / open quotations / this month's payments". Each query is filtered by the
@@ -23,6 +24,7 @@ const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
 type DayFilter = { gte?: Date; lte?: Date };
 // { [key]: { gte, lte } } for a date range, or {} when no date was given.
 function within<K extends string>(key: K, from?: string, to?: string): { [P in K]?: DayFilter } {
+  validateRange(from, to);
   if (!from && !to) return {};
   const filter: DayFilter = { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T23:59:59.999Z`) } : {}) };
   return { [key]: filter } as { [P in K]?: DayFilter };
@@ -40,24 +42,25 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
     description:
       "Posted journal entries, newest first, with their lines (account, debit, credit). Filter by date range, entry number, " +
       "or account code. Use for 'last N journal entries' or 'entries on account X'.",
-    input: z.object({ limit: limit.default(5), from: date.optional(), to: date.optional(), number: z.string().trim().max(40).optional(), accountCode: z.string().trim().max(20).optional() }),
+    input: z.object({ id: z.string().optional(), limit: limit.default(5), from: date.optional(), to: date.optional(), number: z.string().trim().max(40).optional(), accountCode: z.string().trim().max(20).optional() }),
     permission: { resource: "journal_entry", action: "read" },
     run: async (ctx, a) => {
       const entries = await db.journalEntry.findMany({
         where: {
           companyId: ctx.actor.companyId,
+          ...(a.id ? { id: a.id } : {}),
           ...within("entryDate", a.from, a.to),
           ...(a.number ? { number: contains(a.number) } : {}),
           ...(a.accountCode ? { lines: { some: { account: { code: a.accountCode } } } } : {}),
         },
         orderBy: [{ entryDate: "desc" }, { createdAt: "desc" }],
         take: a.limit,
-        select: { id: true, number: true, entryDate: true, sourceDocumentType: true, reversalOfEntryId: true, lines: { orderBy: { lineNumber: "asc" }, select: { debit: true, credit: true, description: true, account: { select: { code: true, name: true, nameAr: true } } } } },
+        select: { id: true, number: true, entryDate: true, sourceDocumentType: true, reversalOfEntryId: true, reversedBy: { select: { id: true } }, lines: { orderBy: { lineNumber: "asc" }, select: { debit: true, credit: true, description: true, account: { select: { code: true, name: true, nameAr: true } } } } },
       });
       const data = entries.map((e) => {
         const total = e.lines.reduce((sum, l) => sum.add(l.debit), new Prisma.Decimal(0));
         return {
-          number: e.number,
+          id: e.id, number: e.number, originalEntryId: e.reversalOfEntryId, reversingEntryIds: e.reversedBy.map(r => r.id),
           date: day(e.entryDate),
           source: e.sourceDocumentType,
           reversal: e.reversalOfEntryId ? "yes" : "no",
@@ -76,6 +79,8 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
     input: z.object({ from: date.optional(), to: date.optional() }),
     permission: { resource: "trial_balance", action: "read" },
     run: async (ctx, a) => {
+      validateRange(a.from, a.to);
+      if (Boolean(a.from) !== Boolean(a.to)) throw new ToolInputError("BOTH_DATES_REQUIRED", a.from ? "to" : "from");
       if (a.from && a.to) {
         const r = await s.trialBalance.computeForPeriod(ctx.actor.companyId, new Date(`${a.from}T00:00:00Z`), new Date(`${a.to}T00:00:00Z`));
         const rows = r.lines.map((l) => ({ code: l.accountCode, name: l.accountName, closingDebit: l.closingDebit, closingCredit: l.closingCredit }));
@@ -91,6 +96,23 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
   const partySelect = { select: { name: true, nameAr: true } } as const;
   const docInput = z.object({ limit, query, from: date.optional(), to: date.optional(), status: z.string().trim().max(30).optional().describe("Exact status, e.g. OPEN, CONVERTED, CANCELLED") });
 
+  const quotationDetail = defineReadTool({
+    name: "quotations_get",
+    description: "Retrieve a customer quotation by ID or number. Includes the exact ledger amount, customer-facing amount and optional quotation PDF.",
+    input: z.object({ quotation: z.string().trim().min(1).max(100), includePdf: z.boolean().default(false) }),
+    permission: { resource: "quotation", action: "read" },
+    run: async (ctx, a) => {
+      const q = await db.quotation.findFirst({ where: { companyId: ctx.actor.companyId, OR: [{id: a.quotation}, {number: a.quotation}] },
+        include: { lines: { orderBy: {lineNumber: "asc"} } } });
+      if (!q) return { data: { found: false } };
+      const data = { found: true, id: q.id, number: q.number, currency: q.currency, date: day(q.quotationDate),
+        totalGross: money(q.totalGross), ledgerGross: q.totalGross.toFixed(4),
+        lines: q.lines.map(l => ({description: l.description, quantity: l.quantity.toString(), unitPrice: l.unitPrice.toFixed(4), net: money(l.netAmount), vat: money(l.taxAmount)})) };
+      return { data, ...(a.includePdf ? {display: {kind: "file" as const, titleKey: "ai.blocks.quotations", label: q.number,
+        apiPath: `/v1/quotations/${q.id}/pdf`, filename: q.number, openPath: "/sales/quotations", currency: q.currency, meta: []}} : {}) };
+    },
+  });
+
   const quotations = defineReadTool({
     name: "quotations_search",
     description: "Sales quotations (price offers), newest first, with customer, status and total.",
@@ -100,9 +122,9 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
       const list = await db.quotation.findMany({
         where: { companyId: ctx.actor.companyId, ...(a.status ? { status: a.status } : {}), ...within("quotationDate", a.from, a.to), ...(a.query ? { OR: [{ number: contains(a.query) }, { customer: { name: contains(a.query) } }, { customer: { nameAr: contains(a.query) } }] } : {}) },
         orderBy: [{ quotationDate: "desc" }, { createdAt: "desc" }], take: a.limit,
-        select: { number: true, quotationDate: true, validUntil: true, status: true, totalGross: true, customer: partySelect },
+        select: { id: true, currency: true, number: true, quotationDate: true, validUntil: true, status: true, totalGross: true, customer: partySelect },
       });
-      const rows = list.map((q) => ({ number: q.number, date: day(q.quotationDate), validUntil: day(q.validUntil), customer: nameOf(ctx, q.customer), status: q.status, total: money(q.totalGross) }));
+      const rows = list.map((q) => ({ id: q.id, currency: q.currency, ledgerGross: q.totalGross.toFixed(4), number: q.number, date: day(q.quotationDate), validUntil: day(q.validUntil), customer: nameOf(ctx, q.customer), status: q.status, total: money(q.totalGross) }));
       return { data: rows, display: table("ai.blocks.quotations", [col("number"), col("date", "date"), col("customer"), col("status"), col("total", "money")], rows, "/sales/quotations") };
     },
   });
@@ -141,34 +163,34 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
 
   const supplierInvoices = defineReadTool({
     name: "supplierInvoices_search",
-    description: "Supplier (purchase) invoices and debit notes, newest first, with supplier, due date and total.",
-    input: docInput.omit({ status: true }),
+    description: "Supplier bills increase payables. Supplier debit notes reduce them. For reconciliation pass supplierId and paged=true, then follow nextCursor.",
+    input: docInput.omit({ status: true }).extend({ supplierId: z.string().optional(), paged: z.boolean().default(false), cursor: z.string().optional() }),
     permission: { resource: "supplier_invoice", action: "read" },
     run: async (ctx, a) => {
       const list = await db.supplierInvoice.findMany({
-        where: { companyId: ctx.actor.companyId, ...within("invoiceDate", a.from, a.to), ...(a.query ? { OR: [{ number: contains(a.query) }, { supplierInvoiceNumber: contains(a.query) }, { supplier: { name: contains(a.query) } }, { supplier: { nameAr: contains(a.query) } }] } : {}) },
-        orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }], take: a.limit,
-        select: { number: true, documentType: true, supplierInvoiceNumber: true, invoiceDate: true, dueDate: true, totalGross: true, supplier: partySelect },
+        where: { companyId: ctx.actor.companyId, ...(a.supplierId ? { supplierId: a.supplierId } : {}), ...(a.paged && a.cursor ? { id: { gt: a.cursor } } : {}), ...within("invoiceDate", a.from, a.to), ...(a.query ? { OR: [{ number: contains(a.query) }, { supplierInvoiceNumber: contains(a.query) }, { supplier: { name: contains(a.query) } }, { supplier: { nameAr: contains(a.query) } }] } : {}) },
+        orderBy: a.paged ? { id: "asc" } : [{ invoiceDate: "desc" }, { createdAt: "desc" }], take: a.limit + (a.paged ? 1 : 0),
+        select: { id: true, currency: true, number: true, documentType: true, supplierInvoiceNumber: true, invoiceDate: true, dueDate: true, totalGross: true, supplier: partySelect },
       });
-      const rows = list.map((i) => ({ number: i.number, type: i.documentType, supplierRef: i.supplierInvoiceNumber ?? "", date: day(i.invoiceDate), dueDate: day(i.dueDate), supplier: nameOf(ctx, i.supplier), total: money(i.totalGross) }));
-      return { data: rows, display: table("ai.blocks.supplierInvoices", [col("number"), col("date", "date"), col("supplier"), col("dueDate", "date"), col("total", "money")], rows, "/purchasing/invoices") };
+      const rows = list.slice(0,a.limit).map((i) => ({ id: i.id, currency: i.currency, ledgerGross: i.totalGross.toFixed(4), number: i.number, type: i.documentType, supplierRef: i.supplierInvoiceNumber ?? "", date: day(i.invoiceDate), dueDate: day(i.dueDate), supplier: nameOf(ctx, i.supplier), total: money(i.totalGross) }));
+      return { data: a.paged ? { rows, nextCursor: list.length > a.limit ? rows.at(-1)?.id : null } : rows, display: table("ai.blocks.supplierInvoices", [col("number"), col("date", "date"), col("supplier"), col("dueDate", "date"), col("total", "money")], rows, "/purchasing/invoices") };
     },
   });
 
   const payments = defineReadTool({
     name: "payments_search",
     description: "Customer receipts (RECEIPT) and supplier payments (PAYMENT), newest first, with party, method and amount. The total of the listed rows is returned.",
-    input: z.object({ limit, query, from: date.optional(), to: date.optional(), direction: z.enum(["RECEIPT", "PAYMENT", "ANY"]).default("ANY") }),
+    input: z.object({ limit, query, from: date.optional(), to: date.optional(), supplierId: z.string().optional(), paged: z.boolean().default(false), cursor: z.string().optional(), direction: z.enum(["RECEIPT", "PAYMENT", "ANY"]).default("ANY") }),
     permission: { resource: "payment", action: "read" },
     run: async (ctx, a) => {
       const list = await db.payment.findMany({
-        where: { companyId: ctx.actor.companyId, ...(a.direction !== "ANY" ? { direction: a.direction } : {}), ...within("paymentDate", a.from, a.to), ...(a.query ? { OR: [{ number: contains(a.query) }, { reference: contains(a.query) }, { party: { name: contains(a.query) } }, { party: { nameAr: contains(a.query) } }] } : {}) },
-        orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }], take: a.limit,
-        select: { number: true, direction: true, paymentDate: true, amount: true, method: true, voidedAt: true, party: partySelect },
+        where: { companyId: ctx.actor.companyId, ...(a.supplierId ? { partyId: a.supplierId, AND: [{ OR: [{ counterpartyKind: "SUPPLIER" }, { counterpartyKind: null, direction: "PAYMENT" }] }] } : {}), ...(a.paged && a.cursor ? { id: { gt: a.cursor } } : {}), ...(a.direction !== "ANY" ? { direction: a.direction } : {}), ...within("paymentDate", a.from, a.to), ...(a.query ? { OR: [{ number: contains(a.query) }, { reference: contains(a.query) }, { party: { name: contains(a.query) } }, { party: { nameAr: contains(a.query) } }] } : {}) },
+        orderBy: a.paged ? { id: "asc" } : [{ paymentDate: "desc" }, { createdAt: "desc" }], take: a.limit + (a.paged ? 1 : 0),
+        select: { id: true, reversesPaymentId: true, currency: true, number: true, direction: true, paymentDate: true, amount: true, method: true, voidedAt: true, party: partySelect },
       });
-      const rows = list.map((p) => ({ number: p.number, direction: p.direction, date: day(p.paymentDate), party: nameOf(ctx, p.party), method: p.method, amount: money(p.amount), voided: p.voidedAt ? "yes" : "no" }));
-      const total = list.filter((p) => !p.voidedAt).reduce((sum, p) => sum.add(p.amount), new Prisma.Decimal(0));
-      return { data: { rows, totalOfListedNotVoided: money(total) }, display: table("ai.blocks.payments", [col("number"), col("date", "date"), col("direction"), col("party"), col("method"), col("amount", "money")], rows, "/payments/receipts") };
+      const rows = list.slice(0,a.limit).map((p) => ({ id: p.id, reversalOf: p.reversesPaymentId ?? "", currency: p.currency, ledgerAmount: p.amount.toFixed(4), number: p.number, direction: p.direction, date: day(p.paymentDate), party: nameOf(ctx, p.party), method: p.method, amount: money(p.amount), voided: p.voidedAt ? "yes" : "no" }));
+      const total = list.slice(0,a.limit).filter((p) => !p.voidedAt).reduce((sum, p) => sum.add(p.amount), new Prisma.Decimal(0));
+      return { data: { rows, ...(a.paged ? { nextCursor: list.length > a.limit ? rows.at(-1)?.id : null } : {}), totalOfListedNotVoided: money(total) }, display: table("ai.blocks.payments", [col("number"), col("date", "date"), col("direction"), col("party"), col("method"), col("amount", "money")], rows, "/payments/receipts") };
     },
   });
 
@@ -192,28 +214,29 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
   const stockMovements = defineReadTool({
     name: "inventory_stockMovements",
     description: "Stock movements (in/out per item and warehouse), newest first. Filter by item code, warehouse code or date range.",
-    input: z.object({ limit, itemCode: z.string().trim().max(20).optional(), warehouseCode: z.string().trim().max(20).optional(), from: date.optional(), to: date.optional() }),
+    input: z.object({ limit, sourceDocumentId: z.string().trim().max(100).optional(), itemCode: z.string().trim().max(20).optional(), warehouseCode: z.string().trim().max(20).optional(), from: date.optional(), to: date.optional() }),
     permission: { resource: "stock", action: "read" },
     run: async (ctx, a) => {
+      const clock = await companyCalendar(db, ctx.actor.companyId);
       const list = await db.stockMovement.findMany({
-        where: { companyId: ctx.actor.companyId, ...(a.itemCode ? { item: { code: a.itemCode } } : {}), ...(a.warehouseCode ? { warehouse: { code: a.warehouseCode } } : {}), ...within("createdAt", a.from, a.to) },
+        where: { companyId: ctx.actor.companyId, ...(a.sourceDocumentId ? {sourceDocumentId:a.sourceDocumentId} : {}), ...(a.itemCode ? { item: { code: a.itemCode } } : {}), ...(a.warehouseCode ? { warehouse: { code: a.warehouseCode } } : {}), ...(a.from || a.to ? { createdAt: clock.range(a.from, a.to) } : {}) },
         orderBy: { createdAt: "desc" }, take: a.limit,
-        select: { createdAt: true, movementType: true, quantity: true, unitCost: true, value: true, sourceDocumentType: true, item: { select: { code: true, name: true, nameAr: true } }, warehouse: { select: { code: true } } },
+        select: { id: true, sourceDocumentId: true, createdAt: true, movementType: true, quantity: true, unitCost: true, value: true, sourceDocumentType: true, item: { select: { code: true, name: true, nameAr: true } }, warehouse: { select: { code: true } } },
       });
-      const rows = list.map((m) => ({ date: day(m.createdAt), item: `${m.item.code} ${nameOf(ctx, m.item)}`, warehouse: m.warehouse.code, movementType: m.movementType, quantity: m.quantity.toString(), value: money(m.value), source: m.sourceDocumentType }));
+      const rows = list.map((m) => ({ id:m.id, sourceDocumentId:m.sourceDocumentId, date: clock.dateOf(m.createdAt), item: `${m.item.code} ${nameOf(ctx, m.item)}`, warehouse: m.warehouse.code, movementType: m.movementType, quantity: m.quantity.toString(), value: money(m.value), source: m.sourceDocumentType }));
       return { data: rows, display: table("ai.blocks.stockMovements", [col("date", "date"), col("item"), col("warehouse"), col("movementType"), col("quantity", "number"), col("value", "money")], rows, "/inventory/movements") };
     },
   });
 
   const warehouses = defineReadTool({
     name: "inventory_warehouses",
-    description: "Warehouses with their code and whether they are active.",
+    description: "List warehouses and their actual codes. For dispatch use the active entry's exact code, never guess one. If multiple names match, ask the user which code.",
     input: z.object({}),
     permission: { resource: "warehouse", action: "read" },
     run: async (ctx) => {
-      const list = await db.warehouse.findMany({ where: { companyId: ctx.actor.companyId }, orderBy: { code: "asc" }, select: { code: true, name: true, nameAr: true, isActive: true } });
+      const list = await db.warehouse.findMany({ where: { companyId: ctx.actor.companyId }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, nameAr: true, isActive: true } });
       const rows = list.map((w) => ({ code: w.code, name: nameOf(ctx, w), active: w.isActive ? "yes" : "no" }));
-      return { data: rows, display: table("ai.blocks.warehouses", [col("code"), col("name"), col("active")], rows, "/inventory/warehouses") };
+      return { data: list.map((w, i) => ({ ...rows[i], id: w.id, nameAr: w.nameAr, nameEn: w.name })), display: table("ai.blocks.warehouses", [col("code"), col("name"), col("active")], rows, "/inventory/warehouses") };
     },
   });
 
@@ -253,6 +276,37 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
     },
   });
 
+  const trace = defineReadTool({
+    name: "audit_toolTrace", description: "Follow an MCP auditReference to the approved change, document, journal entries and their reversals.",
+    input: z.object({ conversationId: z.string().max(100), item: z.string().max(80) }), permission: { resource: "audit_log", action: "read" },
+    run: async (ctx, a) => {
+      const companyId = ctx.actor.companyId;
+      const change = await db.aiChangeItem.findFirst({ where: { companyId, conversationId: a.conversationId, itemKey: a.item },
+        select: { id: true, tool: true, status: true, decidedAt: true, result: true, args: true, messageId: true } });
+      if (!change) return { data: { found: false } };
+      const result = (change.result as { data?: Record<string, unknown> } | null)?.data;
+      const args = change.args as Record<string, unknown>;
+      const id = typeof result?.id === "string" ? result.id : undefined;
+      const [journals, approval] = id ? await Promise.all([
+        db.journalEntry.findMany({ where: { companyId, OR: [{ id }, { sourceDocumentId: id }, { reversalOfEntryId: id }] },
+          select: { id: true, number: true, sourceDocumentType: true, reversalOfEntryId: true, reversedBy: { select: { id: true } } } }),
+        db.approvalRequest.findFirst({ where: { companyId, subjectId: id }, select: { id: true, status: true, decidedAt: true } }),
+      ]) : [[], null];
+      return { data: { found: true, requestId: change.messageId, changeId: change.id, tool: change.tool, status: change.status, decidedAt: change.decidedAt,
+        partyId: args.supplierId ?? args.customerId ?? args.partyId ?? null, number: result?.number ?? result?.goodsReceipt ?? null, documentId: id ?? null, approval, journals } };
+    },
+  });
+  const categories = defineReadTool({
+    name: "assets_categories", description: "Find active fixed asset categories for registration and capitalization, including useful life and configured posting accounts.",
+    input: z.object({}), permission: { resource: "fixed_asset_category", action: "read" },
+    run: async ctx => ({ data: await db.fixedAssetCategory.findMany({ where: { companyId: ctx.actor.companyId, isActive: true }, orderBy: { code: "asc" },
+      select: { id: true, code: true, name: true, nameAr: true, isDepreciable: true, defaultUsefulLifeMonths: true, assetAccountId: true, accumulatedDepreciationAccountId: true, depreciationExpenseAccountId: true } }) }),
+  });
+  const costCenters = defineReadTool({
+    name: "costCenters_list", description: "Find active cost center IDs and codes for an internal warehouse stock issue.",
+    input: z.object({}), permission: { resource: "stock_issue", action: "create" },
+    run: async ctx => ({ data: await db.costCenter.findMany({ where: { companyId: ctx.actor.companyId, isActive: true }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, nameAr: true, kind: true } }) }),
+  });
   const fixedAssets = defineReadTool({
     name: "fixedAssets_search",
     description: "Fixed assets with category, status, cost, accumulated depreciation and net book value (computed here).",
@@ -301,5 +355,5 @@ export function buildDocumentTools(s: DocumentToolServices): ErpTool[] {
     },
   });
 
-  return [journalEntries, trialBalance, quotations, salesOrders, deliveryNotes, supplierInvoices, payments, cashExpenses, stockMovements, warehouses, goodsReceipts, purchaseRequests, fixedAssets, payrollRuns, salaryAdvances];
+  return [trace, categories, costCenters, journalEntries, trialBalance, quotationDetail, quotations, salesOrders, deliveryNotes, supplierInvoices, payments, cashExpenses, stockMovements, warehouses, goodsReceipts, purchaseRequests, fixedAssets, payrollRuns, salaryAdvances];
 }

@@ -18,5 +18,5 @@ import "./motion.css";
 import "./auth-life.css";
 import "./directions.css";
 import "./component-directions.css";
-import "./ledger-shell.css";
+import "./table-refresh.css";
 import "./document-history.css";

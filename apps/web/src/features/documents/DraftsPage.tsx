@@ -1,3 +1,4 @@
+import { activateRecord, openLinkedRecord } from "../../shared/ui/record-row";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -75,8 +76,8 @@ export function DraftsPage(): React.JSX.Element {
         />
       ) : null}
       {(drafts.data ?? []).map((draft) => (
-        <div className="erp-draft-bar" key={draft.id}>
-          <Link to={`${DRAFT_ROUTES[draft.kind] ?? "/documents/drafts"}?draft=${draft.id}`}>
+        <div className="erp-draft-bar mk-record-row" key={draft.id} data-record-container tabIndex={0} onKeyDownCapture={activateRecord} onClick={openLinkedRecord}>
+          <Link data-record-link to={`${DRAFT_ROUTES[draft.kind] ?? "/documents/drafts"}?draft=${draft.id}`}>
             {t(`drafts.kinds.${draft.kind}`)}
           </Link>
           <time dateTime={draft.updatedAt}>

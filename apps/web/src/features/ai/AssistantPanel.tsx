@@ -11,7 +11,7 @@ import { ChatView } from "./components/ChatView";
 import { ConversationList } from "./components/ConversationList";
 import "./ai.css";
 
-// The assistant as a side panel available on every screen (Ctrl/⌘ + J, or the ✨ button in the top bar).
+// The assistant as a side panel available on every screen (Ctrl/⌘ + J, or the sidebar shortcut).
 // It opens on the inline-end side, so it flips with the text direction.
 export function AssistantPanel(): React.JSX.Element | null {
   const { t } = useTranslation();
@@ -23,6 +23,7 @@ export function AssistantPanel(): React.JSX.Element | null {
   const [history, setHistory] = useState(false);
   const allowed = perms.can("ai_assistant:use");
   const visible = useAssistantVisible();
+  useEffect(() => { if (!open) setHistory(false); }, [open]);
 
   // Ctrl+J only while the assistant is shown; the panel itself still opens from the Claude/MCP bell
   // so cards sent by an external app can be approved even when the assistant is switched off.
@@ -64,7 +65,7 @@ export function AssistantPanel(): React.JSX.Element | null {
             <button type="button" className={`ai-icon-btn${history ? " ai-icon-btn--on" : ""}`} onClick={() => setHistory(!history)} aria-label={t("ai.history.title")} title={t("ai.history.title")}>
               <i className="pi pi-history" aria-hidden="true" />
             </button>
-            <button type="button" className="ai-icon-btn" onClick={() => { close(); void navigate("/assistant"); }} aria-label={t("ai.panel.expand")} title={t("ai.panel.expand")}>
+            <button type="button" className="ai-icon-btn" onClick={() => { void navigate("/assistant"); }} aria-label={t("ai.panel.expand")} title={t("ai.panel.expand")}>
               <i className="pi pi-window-maximize" aria-hidden="true" />
             </button>
             <button type="button" className="ai-icon-btn" onClick={close} aria-label={t("ai.panel.close")} title={t("ai.panel.close")}>
@@ -78,8 +79,8 @@ export function AssistantPanel(): React.JSX.Element | null {
   );
 }
 
-// The ✨ button for the top bar.
-export function AssistantButton(): React.JSX.Element | null {
+// Sidebar shortcut for the assistant panel. The full-page link remains independent.
+export function AssistantButton({ onOpen }: { onOpen: () => void }): React.JSX.Element | null {
   const { t } = useTranslation();
   const perms = usePermissions();
   const toggle = useAiStore((s) => s.togglePanel);
@@ -87,9 +88,10 @@ export function AssistantButton(): React.JSX.Element | null {
   const orb = useOrbState();
   if (!perms.can("ai_assistant:use") || !visible) return null;
   return (
-    <button type="button" className={`ai-topbar-btn ai-topbar-btn--${orb}`} onClick={toggle} aria-label={t("ai.panel.open")} title={`${t("ai.panel.open")} (Ctrl J)`}>
+    <button type="button" className={`ai-topbar-btn ai-topbar-btn--${orb}`} onClick={() => { onOpen(); toggle(); }} aria-label={t("ai.panel.open")} title={`${t("ai.panel.open")} (Ctrl J)`}>
       <AssistantOrb size={22} state={orb} interactive />
-      <span>{t("ai.panel.short")}</span>
+      <span className="erp-sidebar__label">{t("nav.assistant")}</span>
+      <kbd dir="ltr" aria-hidden="true">Ctrl J</kbd>
     </button>
   );
 }

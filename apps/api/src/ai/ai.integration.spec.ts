@@ -1,4 +1,5 @@
-import { ScriptedChatModel, type ScriptedReply } from "@erp/ai";
+import { defineWriteTool, ScriptedChatModel, type ScriptedReply } from "@erp/ai";
+import { z } from "zod";
 import {
   AccountMappingService,
   AgingService,
@@ -30,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildPurchasingTools } from "./tools/purchasing-tools.js";
 import { PrismaClient } from "@erp/db";
+import { scopedPrisma } from "../prisma/scoped-transaction.js";
 import { newId } from "@erp/shared";
 import { AiChatError, AiChatService, type ChatEvent } from "./ai-chat.service.js";
 import { AiSettingsService } from "./ai-settings.service.js";
@@ -45,7 +47,7 @@ import { buildSalesTools } from "./tools/sales-tools.js";
 process.env["AI_FALLBACK_MODELS"] = "none";
 
 (process.env.DATABASE_URL ? describe : describe.skip)("AI assistant — real PostgreSQL", () => {
-  const db = new PrismaClient();
+  const db = scopedPrisma(new PrismaClient());
   const companyId = newId();
   const owner = { id: newId(), companyId };
   const other = { id: newId(), companyId };
@@ -147,7 +149,7 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     const form = await chat.itemForm(owner, id, "c1");
     expect(Object.keys((form.schema as { properties: Record<string, unknown> }).properties)).toEqual(expect.arrayContaining(["name", "phone", "vatNumber"]));
     const revised = await chat.reviseItem(owner, id, "c1", { name: "QA Waiting Co", phone: "0530031266" }, "en");
-    expect((revised.preview as { fields: unknown[] }).fields).toContainEqual({ labelKey: "ai.col.phone", value: "0530031266" });
+    expect(revised.preview.fields).toContainEqual({ labelKey: "ai.col.phone", value: "0530031266" });
     await expect(chat.reviseItem(owner, id, "c1", { name: "QA Waiting Co", vatNumber: "123" }, "en")).rejects.toThrow(AiChatError);
     await expect(chat.reviseItem(other, id, "c1", { name: "Hijack" }, "en")).rejects.toThrow(AiChatError);
 
@@ -351,7 +353,7 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     // Every document list too, with filters set so each optional branch reaches the real schema.
     reports.push(...buildDocumentTools({ prisma: db, trialBalance: new TrialBalanceService(db) }));
     const ctx = { actor: { userId: owner.id, companyId }, locale: "ar" as const, conversationId: "t", correlationId: "ai:t", can: () => Promise.resolve(true) };
-    const args: Record<string, unknown> = { parties_statement: { party: "QA Supplier Co", side: "SUPPLIER" }, accounts_statement: { code: "NOPE" }, salesInvoices_get: { number: "INV-NOPE" }, journalEntries_search: { from: "2026-01-01", to: "2026-12-31", number: "JE", accountCode: "1" }, reports_trialBalance: { from: "2026-01-01", to: "2026-12-31" }, quotations_search: { query: "x", status: "OPEN", from: "2026-01-01" }, payments_search: { direction: "RECEIPT", query: "x" }, fixedAssets_search: { query: "x" }, hr_salaryAdvances: { employee: "x" } };
+    const args: Record<string, unknown> = { quotations_get: {quotation:"missing"}, audit_toolTrace: { conversationId: "unknown", item: "c1" }, parties_statement: { party: "QA Supplier Co", side: "SUPPLIER" }, accounts_statement: { code: "NOPE" }, salesInvoices_get: { number: "INV-NOPE" }, journalEntries_search: { from: "2026-01-01", to: "2026-12-31", number: "JE", accountCode: "1" }, reports_trialBalance: { from: "2026-01-01", to: "2026-12-31" }, quotations_search: { query: "x", status: "OPEN", from: "2026-01-01" }, payments_search: { direction: "RECEIPT", query: "x" }, fixedAssets_search: { query: "x" }, hr_salaryAdvances: { employee: "x" } };
     for (const tool of reports) {
       if (tool.kind !== "read") continue;
       const input = tool.input.parse(args[tool.name] ?? {});
@@ -581,7 +583,194 @@ process.env["AI_FALLBACK_MODELS"] = "none";
     expect(await db.party.count({ where: { companyId, name: "MCP Rejected" } })).toBe(0);
   });
 
-  it("an MCP write token saves every change at once, high-risk included, but needs the user's auto permission", async () => {
+  it("preserves earlier commits, rolls back an interrupted middle write and resumes the same remaining cards", async () => {
+    script = [{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "Recovery One" } },
+      { name: "parties_createCustomer", args: { name: "Recovery Two" } },
+      { name: "parties_createSupplier", args: { name: "Recovery Three", nameAr: "$ref:c2.name" } },
+    ] }, { text: "Review the cards." }];
+    const conversationId = conversationOf(await run((emit) => chat.send(owner, { text: "create three records", mode: "review", locale: "en" }, emit)));
+    const interruptedTools = tools.map((tool) => tool.kind !== "write" || tool.name !== "parties_createCustomer" ? tool : {
+      ...tool,
+      execute: async (...args: Parameters<typeof tool.execute>) => {
+        // The domain operation and its audit both succeeded. Simulate a post-write interruption.
+        await tool.execute(...args);
+        throw new Error("lost the response");
+      },
+    });
+    const interrupted = new AiChatService(db, permissions, audit, settings, interruptedTools);
+    const input = { conversationId, decisions: { c1: "approve", c2: "approve", c3: "approve" }, locale: "en" } as const;
+    const events: ChatEvent[] = [];
+    const edits = { c2: { phone: "123" }, c3: { phone: "456" } };
+    await expect(interrupted.decide(owner, { ...input, edits }, (e) => events.push(e))).rejects.toThrow("REVIEW_INTERRUPTED");
+    expect(events.filter((e) => e.type === "outcome").map((e) => e.outcome.key)).toEqual(["c1"]);
+    expect(await db.aiConversation.findUniqueOrThrow({ where: { id: conversationId } })).toMatchObject({
+      resumable: true, turnOwner: null, status: "AWAITING_APPROVAL",
+    });
+    const saved = await db.aiChangeItem.findMany({ where: { conversationId }, orderBy: { itemKey: "asc" } });
+    expect(saved.map((row) => row.status)).toEqual(["EXECUTED", "PROPOSED", "PROPOSED"]);
+    expect(saved[1]).toMatchObject({ args: { name: "Recovery Two", phone: "123" }, editedFields: ["phone"] });
+    expect(saved[2]).toMatchObject({ args: { name: "Recovery Three", phone: "456" }, editedFields: ["phone"] });
+    expect(await db.auditLog.count({ where: { action: "party.created", correlationId: `ai:${conversationId}` } })).toBe(1);
+    expect(await db.party.count({ where: { companyId, name: { startsWith: "Recovery " } } })).toBe(1);
+    script = [{ text: "All three saved." }];
+    await chat.decide(owner, input, () => undefined);
+    const parties = await db.party.findMany({ where: { companyId, name: { startsWith: "Recovery " } }, orderBy: { name: "asc" } });
+    expect(parties.map((p) => p.name)).toEqual(["Recovery One", "Recovery Three", "Recovery Two"]);
+    expect(parties[1]?.nameAr).toBe("Recovery Two");
+    expect(parties[1]?.phone).toBe("456");
+    expect(parties[2]?.phone).toBe("123");
+    expect(await db.auditLog.count({ where: { action: "party.created", correlationId: `ai:${conversationId}` } })).toBe(3);
+    expect(JSON.stringify(lastModel?.seen[0]?.map((m) => m.content))).toContain("c1: EXECUTED");
+  });
+
+  it("rolls back a successful domain operation if PostgreSQL rejects its receipt", async () => {
+    script = [{ toolCalls: [{ name: "parties_createSupplier", args: { name: "Receipt failure" } }] }, { text: "Review this." }];
+    const conversationId = conversationOf(await run((emit) => chat.send(owner, { text: "create supplier", mode: "review", locale: "en" }, emit)));
+    const malformedResult = tools.map((tool) => tool.kind !== "write" || tool.name !== "parties_createSupplier" ? tool : {
+      ...tool,
+      execute: async (...args: Parameters<typeof tool.execute>) => {
+        const result = await tool.execute(...args);
+        // PostgreSQL jsonb refuses U+0000. The service and its audit already returned.
+        return { ...result, data: { ...result.data, invalid: "\u0000" } };
+      },
+    });
+    const service = new AiChatService(db, permissions, audit, settings, malformedResult);
+    const request = { conversationId, key: "c1", decision: "approve", locale: "en" } as const;
+    await expect(service.decideOne(owner, request)).rejects.toThrow("REVIEW_INTERRUPTED");
+    expect(await db.party.count({ where: { companyId, name: "Receipt failure" } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "party.created", correlationId: `ai:${conversationId}` } })).toBe(0);
+    expect(await db.aiChangeItem.findFirst({ where: { conversationId } })).toMatchObject({ status: "PROPOSED", result: null });
+    await expect(chat.decideOne(owner, request)).resolves.toMatchObject({ status: "EXECUTED" });
+    expect(await db.party.count({ where: { companyId, name: "Receipt failure" } })).toBe(1);
+  });
+
+  it.each(["approve", "reject", "refresh", "forbidden"] as const)("rolls back failed inserts, retains dependent drafts and follows a replacement parent on %s", async (next) => {
+    script = [{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "Rolled back" } },
+      { name: "parties_createCustomer", args: { name: "Wait for corrected supplier", nameAr: "$ref:c1.name" } },
+      { name: "parties_createSupplier", args: { name: "Final " + next, nameAr: "$ref:c2.name" } },
+    ] }, { text: "Review the cards." }];
+    const conversationId = conversationOf(await run((emit) => chat.send(owner, { text: "prepare two records", mode: "review", locale: "en" }, emit)));
+    const domainFailure = tools.map((tool) => tool.kind !== "write" || tool.name !== "parties_createSupplier" ? tool : {
+      ...tool,
+      execute: async (...args: Parameters<typeof tool.execute>) => {
+        await tool.execute(...args);
+        throw Object.assign(new Error("invalid address"), { code: "ADDRESS_INVALID" });
+      },
+    });
+    const service = new AiChatService(db, permissions, audit, settings, domainFailure);
+    await expect(service.decideOne(owner, { conversationId, key: "c1", decision: "approve", locale: "en" }))
+      .resolves.toMatchObject({ status: "FAILED", errorCode: "ADDRESS_INVALID" });
+    expect(await db.party.count({ where: { companyId, name: "Rolled back" } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "party.created", correlationId: `ai:${conversationId}` } })).toBe(0);
+    const rows = await db.aiChangeItem.findMany({ where: { conversationId }, orderBy: { itemKey: "asc" } });
+    expect(rows.map((row) => row.status)).toEqual(["FAILED", "PROPOSED", "PROPOSED"]);
+    await expect(service.decideOne(owner, { conversationId, key: "c2", decision: "approve", locale: "en" })).rejects.toThrow("DEPENDENCY_PENDING");
+    const revision = await chat.reviseItem(owner, conversationId, "c1", { name: "Corrected " + next }, "en");
+    expect(revision.key).toBe("c4");
+    const child = await db.aiChangeItem.findFirstOrThrow({ where: { conversationId, itemKey: "c2" } });
+    expect(child).toMatchObject({ dependsOn: ["c4"], args: { nameAr: "$ref:c4.name" } });
+    if (next === "forbidden") denied.add(`${owner.id}:party:create`);
+    script = [{ text: "Reviewed." }];
+    const decisions = next === "approve"
+      ? { c2: "approve", c3: "approve", c4: "approve" } as const
+      : { c4: next === "reject" ? "reject" : "approve" } as const;
+    const events = await run((emit) => chat.decide(owner, { conversationId, decisions, locale: "en" }, emit));
+    const outcomes = events.filter((e) => e.type === "outcome").map((e) => [e.outcome.key, e.outcome.status]);
+    if (next === "refresh") {
+      expect(outcomes).toEqual([["c4", "EXECUTED"]]);
+      expect(events.find((e) => e.type === "preview_updated")).toMatchObject({ key: "c2", revision: child.revision + 1 });
+      const saved = await db.aiChangeItem.findFirstOrThrow({ where: { conversationId, itemKey: "c2" } });
+      expect(JSON.stringify(saved.preview)).toContain("Corrected refresh");
+    } else if (next === "approve") {
+      expect(outcomes).toEqual([["c4", "EXECUTED"], ["c2", "EXECUTED"], ["c3", "EXECUTED"]]);
+      expect(await db.party.count({ where: { companyId, nameAr: "Corrected approve" } })).toBe(1);
+    } else {
+      expect(outcomes).toEqual([["c4", next === "reject" ? "REJECTED" : "FAILED"], ["c2", "SKIPPED"], ["c3", "SKIPPED"]]);
+      expect(await db.party.count({ where: { companyId, name: "Final " + next } })).toBe(0);
+    }
+  });
+
+  it("serializes replicas, refuses stale approvals and keeps a receipt when the client disconnects after commit", async () => {
+    script = [{ toolCalls: [{ name: "parties_createSupplier", args: { name: "Before edit" } }] }, { text: "Review this." }];
+    const conversationId = conversationOf(await run((emit) => chat.send(owner, { text: "add a supplier", mode: "review", locale: "en" }, emit)));
+    await chat.reviseItem(owner, conversationId, "c1", { name: "After edit" }, "en");
+    const replica = new AiChatService(db, permissions, audit, settings, tools);
+    const request = { conversationId, decisions: { c1: "approve" }, locale: "en" } as const;
+    await expect(replica.decide(owner, { ...request, versions: { c1: 0 } }, () => undefined)).rejects.toThrow("CHANGE_STALE");
+    const disconnected = (event: ChatEvent) => { if (event.type === "outcome") throw new Error("disconnected"); };
+    const attempts = await Promise.allSettled([chat.decide(owner, request, disconnected), replica.decide(owner, request, disconnected)]);
+    const errors = attempts.map((attempt) => attempt.status === "rejected" ? (attempt.reason as Error).message : "");
+    expect(errors).toContain("disconnected");
+    expect(errors.some((e) => e === "TURN_RUNNING" || e === "NOTHING_TO_DECIDE")).toBe(true);
+    expect(await db.party.count({ where: { companyId, name: "Before edit" } })).toBe(0);
+    expect(await db.party.count({ where: { companyId, name: "After edit" } })).toBe(1);
+    expect(await db.aiChangeItem.findFirst({ where: { conversationId } })).toMatchObject({ status: "EXECUTED", args: { name: "After edit" } });
+    expect(await db.aiConversation.findUniqueOrThrow({ where: { id: conversationId } })).toMatchObject({ resumable: true, status: "IDLE" });
+    await expect(replica.decide(owner, request, disconnected)).rejects.toThrow("NOTHING_TO_DECIDE");
+  });
+
+  it("does not consume approval if sales values or blockers change after preview", async () => {
+    const token = { id: newId(), name: "Fresh preview", scope: "review" as const };
+    await db.aiAccessToken.create({ data: { ...token, companyId, userId: owner.id, tokenHash: newId(), tokenPrefix: "mkz_mcp_test" } });
+    let total = "49";
+    let warningKeys: string[] = [];
+    const execute = jest.fn(() => Promise.resolve({ data: { total } }));
+    const quotation = defineWriteTool({
+      name: "sales_createQuotation", description: "Test dynamic preview", risk: "low",
+      input: z.object({}), permission: { resource: "quotation", action: "create" },
+      preview: () => Promise.resolve({ entity: "quotation", titleKey: "ai.preview.createQuotation",
+        fields: [{ labelKey: "ai.col.total", value: total }], warningKeys }),
+      execute,
+    });
+    const service = new AiChatService(db, permissions, audit, settings, [quotation]);
+    const proposal = await service.externalWrite(owner, token, quotation.name, {});
+    const approve = () => service.decideOne(owner, { conversationId: proposal.conversationId, key: proposal.id, decision: "approve", locale: "en" });
+    total = "50";
+    await expect(approve()).rejects.toThrow("CHANGE_STALE");
+    expect(await db.aiChangeItem.findFirst({ where: { conversationId: proposal.conversationId } }))
+      .toMatchObject({ revision: 1, status: "PROPOSED", preview: { fields: [{ value: "50" }] } });
+    warningKeys = ["ai.error.INSUFFICIENT_STOCK"];
+    await expect(approve()).rejects.toThrow("CHANGE_STALE");
+    expect(execute).not.toHaveBeenCalled();
+    warningKeys = [];
+    await expect(approve()).resolves.toMatchObject({ status: "EXECUTED" });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ executionKey: `ai:${proposal.conversationId}:${proposal.id}` }), {});
+  });
+
+  it("replays MCP writes with the original receipt and rejects mismatched retries even when archived", async () => {
+    const token = { id: newId(), name: "Retrying client", scope: "write" as const };
+    await db.aiAccessToken.create({ data: { ...token, companyId, userId: owner.id, tokenHash: newId(), tokenPrefix: "mkz_mcp_test" } });
+    const key = newId();
+    const first = await chat.externalWrite(owner, token, "parties_createSupplier", { name: "Retry test", phone: "123" }, key);
+    await chat.update(owner, first.conversationId, { archived: true });
+    await expect(chat.externalWrite(owner, token, "parties_createSupplier", { phone: "123", name: "Retry test" }, key)).resolves.toEqual(first);
+    await expect(chat.externalWrite(owner, token, "parties_createSupplier", { name: "Different" }, key)).rejects.toThrow("CHANGE_STALE");
+    expect(await db.aiChangeItem.count({ where: { conversationId: first.conversationId } })).toBe(1);
+    expect(await db.party.count({ where: { companyId, name: "Retry test" } })).toBe(1);
+  });
+
+  it("an MCP write token cannot execute sensitive tools before an in-app decision", async () => {
+    const token = { id: newId(), name: "High risk", scope: "write" as const };
+    await db.aiAccessToken.create({ data: { ...token, companyId, userId: owner.id, tokenHash: newId(), tokenPrefix: "mkz_mcp_test" } });
+    const execute = jest.fn(() => Promise.resolve({ data: { ok: true } }));
+    const high = defineWriteTool({
+      name: "payments_test", description: "Test sensitive operation", risk: "high", input: z.object({}),
+      permission: { resource: "payment", action: "create" },
+      preview: () => Promise.resolve({ titleKey: "test", entity: "payment", fields: [] }), execute,
+    });
+    const service = new AiChatService(db, permissions, audit, settings, [high]);
+    const proposal = await service.externalWrite(owner, token, high.name, {}, "retry");
+    expect(proposal.status).toBe("PROPOSED");
+    expect(await service.externalWrite(owner, token, high.name, {}, "retry")).toEqual(proposal);
+    expect(execute).not.toHaveBeenCalled();
+    await service.decideOne(owner, { conversationId: proposal.conversationId, key: proposal.id, decision: "approve", locale: "en" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("an MCP write token can run low-risk changes only with the user's auto permission", async () => {
     const token = { id: newId(), name: "Claude Code", scope: "write" as const };
     await db.aiAccessToken.create({ data: { id: token.id, companyId, userId: owner.id, name: token.name, scope: "write", tokenHash: newId(), tokenPrefix: "mkz_mcp_test" } });
     // No company auto-mode switch needed: the client asks its own user before the call.

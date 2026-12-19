@@ -1,5 +1,6 @@
 import { PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
+import { ItemService } from "./item.service.js";
 import { ReplenishmentService } from "./replenishment.service.js";
 import { PurchaseRequestService } from "../purchasing/purchase-request.service.js";
 import { PrismaAuditLogger } from "../audit/audit-logger.js";
@@ -98,6 +99,18 @@ import { PrismaAuditLogger } from "../audit/audit-logger.js";
       (await service.list(companyId, warehouseId))!.data.find((r) => r.itemId === itemId),
     ).toMatchObject({ requested: "2.0000", incoming: "4.0000", suggested: "11.0001" });
   });
+  it("counts open packs and individual pieces together against a base-unit target",async()=>{
+    const { id } = await new ItemService(db, new PrismaAuditLogger(db)).create(
+      {
+        code: "P", unit: "pc", name: "Packaged", reorderPoint: "1200",
+        units: [{ name: "pc", ratio: "1" }, { name: "box", ratio: "100" }],
+      },
+      actor, newId(),
+    );
+    await requests.create({warehouseId,lines:[{itemId:id,quantity:"2",unitName:"box"},{itemId:id,quantity:"5"}]},actor,newId());
+    expect((await service.list(companyId,warehouseId))!.data.find(r=>r.itemId===id)).toMatchObject({requested:"205.0000",suggested:"995.0000"});
+  });
+
   it("prevents double replenishment and replays the same submission safely", async () => {
     const input = { warehouseId, lines: [{ itemId: zeroItem, quantity: "5" }] };
     const key = newId();

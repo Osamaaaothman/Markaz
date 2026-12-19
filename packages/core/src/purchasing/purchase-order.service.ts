@@ -1,3 +1,4 @@
+import { resolveUnit, baseQuantity } from "../inventory/item-units.js";
 import { lockSubmission } from "../documents/submission-lock.js";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { newId } from "@erp/shared";
@@ -24,6 +25,7 @@ export type PurchaseOrderStatus =
 
 export interface PurchaseOrderLineInput {
   readonly itemId: string;
+  readonly unitName?: string | null;
   readonly quantity: string;
   readonly unitPrice: string;
   readonly taxCodeId: string;
@@ -104,6 +106,7 @@ export interface PurchaseOrderListPage {
 }
 
 export interface PurchaseOrderCreated {
+  readonly replayed?: boolean;
   readonly id: string;
   readonly number: string;
   readonly status: PurchaseOrderStatus;
@@ -153,6 +156,7 @@ export class PurchaseOrderService {
     actor: PurchaseOrderActor,
     correlationId: string,
     submissionKey?: string,
+    requestHash?: string,
   ): Promise<PurchaseOrderCreated> {
     if (input.lines.length === 0) throw new PurchaseOrderError("EMPTY_ORDER", "A purchase order needs at least one line");
 
@@ -161,6 +165,7 @@ export class PurchaseOrderService {
       await lockSubmission(tx, actor.companyId, "purchase_order", submissionKey);
       if (submissionKey) {
         const existing = await tx.purchaseOrder.findFirst({ where: { companyId: actor.companyId, submissionKey } });
+        if (existing && requestHash && existing.requestHash !== requestHash) throw Object.assign(new Error("Operation key already used with different arguments"), { code: "OPERATION_KEY_CONFLICT" });
         if (existing) return { id: existing.id, number: existing.number, status: existing.status as PurchaseOrderStatus };
       }
       const supplier = await tx.party.findFirst({
@@ -187,6 +192,13 @@ export class PurchaseOrderService {
       const currency = await companyCurrency(tx, actor.companyId);
       // Net and tax are an estimate for display only — the order posts nothing to the ledger, and the
       // supplier invoice computes its own tax independently when the line is matched.
+      const sources = input.purchaseRequestId ? await tx.purchaseRequestLine.findMany({where:{purchaseRequestId:input.purchaseRequestId,purchaseRequest:{companyId:actor.companyId}}}) : [];
+      const units = await Promise.all(input.lines.map(async l=>{
+        const source = l.purchaseRequestLineId ? sources.find(s=>s.id===l.purchaseRequestLineId) : undefined;
+        const unit=await resolveUnit(tx,actor.companyId,l.itemId,l.unitName,source);
+        baseQuantity(new Prisma.Decimal(l.quantity),unit);
+        return unit;
+      }));
       const lineRecords = input.lines.map((l, index) => {
         const quantity = new Prisma.Decimal(l.quantity);
         const unitPrice = new Prisma.Decimal(l.unitPrice);
@@ -214,7 +226,7 @@ export class PurchaseOrderService {
 
       await tx.purchaseOrder.create({
         data: {
-          submissionKey: submissionKey ?? null,
+          submissionKey: submissionKey ?? null, requestHash: requestHash ?? null,
           id,
           companyId: actor.companyId,
           number,
@@ -233,6 +245,7 @@ export class PurchaseOrderService {
           lines: {
             create: lineRecords.map((l) => ({
               id: l.id,
+              ...units[l.lineNumber-1]!,
               itemId: l.itemId,
               quantity: l.quantity,
               unitPrice: l.unitPrice,
@@ -252,7 +265,7 @@ export class PurchaseOrderService {
     });
 
     if (created.id === id) await this.audit.log({ actorId: actor.id, action: "purchase_order.created", entityType: "PurchaseOrder", entityId: id, after: { ...created }, correlationId });
-    return created;
+    return { ...created, replayed: created.id !== id };
   }
 
   async list(companyId: string, query: PurchaseOrderListQuery): Promise<PurchaseOrderListPage> {
@@ -293,7 +306,7 @@ export class PurchaseOrderService {
         itemCode: l.item.code,
         itemName: l.item.name,
         itemNameAr: l.item.nameAr,
-        unit: l.item.unit,
+        unit: l.unitName ?? l.item.unit,
         quantity: l.quantity.toFixed(4),
         unitPrice: l.unitPrice.toFixed(4),
         receivedQuantity: l.receivedQuantity.toFixed(4),

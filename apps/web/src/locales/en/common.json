@@ -1,4 +1,33 @@
 {
+  "packs": {
+    "group": "Item group",
+    "all": "All groups",
+    "ungrouped": "No group",
+    "addGroup": "Add group",
+    "editGroup": "Edit group",
+    "groupName": "Group name",
+    "parent": "Parent group",
+    "root": "Top level",
+    "ITEM_GROUP": "Check the group name and parent group",
+    "base": "Stock unit",
+    "section": "Sales and purchase units",
+    "barcode": "Barcode",
+    "price": "Selling price",
+    "add": "Add larger unit",
+    "ratio": "Units inside",
+    "equivalent": "Equivalent",
+    "name": "Unit name",
+    "remove": "Remove unit",
+    "ITEM_UNIT": "Check each unit name and price. Enter a whole number greater than 1 for each larger unit",
+    "BARCODE_IN_USE": "Barcode already in use",
+    "BASE_IN_USE": "The stock unit is locked after the item is used on a document",
+    "code": "Unit code",
+    "stock": "Base",
+    "count": "Contains ({{unit}})",
+    "search": "Search by code, name, group or barcode",
+    "hint": "Set a barcode and price or define larger packs",
+    "balance": "Stock in {{unit}}"
+  },
   "feedback": {
     "success": "Completed",
     "warn": "Partially completed",
@@ -90,9 +119,13 @@
     "fixedAssetReports": "Asset reports",
     "assistant": "AI assistant",
     "aiSettings": "AI assistant",
-    "aiAccessTokens": "AI apps (MCP)"
+    "aiAccessTokens": "AI apps (MCP)",
+    "bankReconciliation": "Bank reconciliation",
+    "creditControl": "Credit control"
   },
   "actions": {
+    "export": "Export",
+    "exportOptions": "Export options",
     "save": "Save",
     "cancel": "Cancel",
     "confirm": "Confirm",
@@ -444,6 +477,7 @@
         "sales_credit_note": "Sales credit note",
         "customer_receipt": "Customer receipt",
         "supplier_payment": "Supplier payment",
+        "bank_adjustment": "Bank adjustment",
         "payroll_run": "Payroll run",
         "salary_advance": "Salary advance",
         "end_of_service_settlement": "End-of-service settlement"
@@ -562,6 +596,9 @@
         "payment": "Payments",
         "customer_receipt": "Customer receipts",
         "supplier_payment": "Supplier payments",
+        "bank_reconciliation": "Bank reconciliation",
+        "credit_control": "Credit control",
+        "credit_limit": "Credit limit",
         "aging_report": "Ageing reports",
         "party_statement": "Customer and supplier statements",
         "attachment": "Attached documents",
@@ -597,6 +634,7 @@
         "cancel": "Cancel",
         "delete": "Delete",
         "manage": "Manage",
+        "override": "Override",
         "use": "Use (questions)",
         "interact": "Propose changes",
         "sell": "Sell and manage own shift",
@@ -627,6 +665,15 @@
     "positiveAmount": "Enter an amount greater than zero.",
     "exactlyOneAmount": "Enter either a debit or a credit, not both.",
     "atLeastOneLine": "At least one line is required."
+  },
+  "stockLists": {
+    "search": "Search documents",
+    "searchHint": "Document number, item name or code",
+    "excel": "Export Excel",
+    "error": "Export failed. Try filtering to 20,000 lines or fewer",
+    "allCustomers": "All customers",
+    "allSuppliers": "All suppliers",
+    "eitherParty": "Includes movements for either selected party"
   },
   "inventory": {
     "id": "ID",
@@ -969,7 +1016,8 @@
       "title": "Approval limits",
       "subtitle": "Above this amount a document waits for approval. Leave it empty to never require approval.",
       "subjects": {
-        "purchase_order": "Purchase orders"
+        "purchase_order": "Purchase orders",
+        "mcp_manual_journal": "Manual journals submitted by an assistant (MCP)"
       },
       "noThreshold": "No limit set: orders never need approval.",
       "currentThreshold": "Orders above {{amount}} need approval.",
@@ -1104,11 +1152,14 @@
       "badRequest": "Check that Settings > Account mapping has the receivable, revenue, VAT and cost-of-goods accounts set, and that the date is in an open period.",
       "INSUFFICIENT_STOCK": "Not enough stock in that warehouse for this line.",
       "INSUFFICIENT_STOCK_WARN": "Quantity exceeds available stock or availability could not be checked. You can continue; shortages use provisional costs settled on receipt.",
+      "PACK_CODE_REQUIRED": "The pack on this line has no standard unit code. Set the code on the item before issuing an electronic invoice.",
       "BELOW_COST": "Selling price is below the known average cost. Increase it before saving.",
       "FUTURE_DATE": "The date cannot be after today.",
       "ALREADY_VOIDED": "This invoice was already voided.",
       "VOID_NOT_ALLOWED": "This invoice cannot be voided: remove its payments and credit or debit notes first, or it sold stock that was not on hand.",
       "VOIDED_INVOICE": "This invoice was voided after ZATCA rejected it.",
+      "DELIVERY_OVER_INVOICED": "Reduce the quantity to the unbilled balance of the delivery note and the order’s delivered quantity.",
+      "DELIVERY_WAREHOUSE_MISMATCH": "Use the warehouse recorded on the delivery note.",
       "OVER_INVOICED": "More than the quantity still to invoice on the order.",
       "CUSTOMER_MISMATCH": "An order line belongs to a different customer.",
       "WAREHOUSE_REQUIRED": "A line with an item needs a warehouse.",
@@ -1121,7 +1172,10 @@
       "DEBIT_EXCEEDS_INVOICE": "The debit notes would be worth more than the invoice.",
       "EGS_UNIT_REQUIRED": "This company has more than one active ZATCA issuing unit. Choose which one issues this document.",
       "EGS_UNIT_NOT_FOUND": "The chosen ZATCA issuing unit was not found or is not active.",
-      "ORDER_LINE_MISMATCH": "Item, price and tax code must match the linked sales order."
+      "ORDER_LINE_MISMATCH": "Item, price and tax code must match the linked sales order.",
+      "CREDIT_LIMIT_EXCEEDED": "This customer would exceed the credit limit.",
+      "CUSTOMER_OVERDUE": "This customer has overdue invoices.",
+      "CREDIT_OVERRIDE_NOT_ALLOWED": "You are not allowed to override the credit check."
     },
     "quotations": {
       "title": "Quotations",
@@ -1260,10 +1314,18 @@
         "BANK_TRANSFER": "Bank transfer",
         "CARD": "Card"
       },
-      "fromDeliveryNote": "Invoicing delivery note {{note}} of order {{order}}.",
+      "fromDeliveryNote": "Sales order ⁦{{order}}⁩ · Delivery notes ⁦{{note}}⁩",
       "sourceOrder": "Sales order",
       "noSourceOrder": "No sales order (direct invoice)",
-      "sourceOrderHint": "Pick a sales order to invoice what is left on it, or one of its delivery notes to invoice what was handed over.",
+      "sourceOrderHint": "Start with the remaining order quantities or select delivery notes for this order.",
+      "ordered": "Ordered",
+      "availableToInvoice": "Available to invoice",
+      "noteAfterInvoice": "Note balance after invoice",
+      "orderAfterInvoice": "Order balance after invoice",
+      "deliverySources": "Delivery notes",
+      "deliveryHint": "Select one or more notes. Reduce quantities or remove lines for a partial invoice.",
+      "delivered": "Delivered",
+      "nothingRemaining": "No quantity remains to invoice from this selection.",
       "sourceDeliveryNote": "Delivery note",
       "wholeOrder": "Everything left on the order",
       "noDeliveryNotes": "This order has no delivery notes.",
@@ -1375,7 +1437,9 @@
       "PARTY_KIND_INVALID": "The party does not match the selected type. Select it again.",
       "COUNTER_ACCOUNT_INVALID": "Choose an active account for the party, different from the bank or cash account.",
       "ALLOCATION_NOT_ALLOWED": "This voucher type cannot allocate amounts to invoices.",
-      "BANK_FEE_INVALID": "Check the bank fee: its VAT cannot exceed the fee.",
+      "BANK_FEE_INVALID": "Check the bank fee and the VAT calculated from the selected tax rate",
+      "BANK_FEE_TAX_INVALID": "Select an active tax code and confirm that the VAT is deductible",
+      "PAYMENT_KEY_CONFLICT": "This draft was used for a different voucher. Check the posted vouchers before creating a new payment",
       "ACCOUNT_NOT_MAPPED": "Map the bank fees and input VAT accounts in Settings → Account mappings first."
     },
     "voided": "Voided",
@@ -1414,6 +1478,10 @@
     },
     "bankFee": "Bank transfer fee (before VAT)",
     "bankFeeTax": "VAT on the fee",
+    "feeTaxCode": "Tax on bank fees",
+    "feeDeductible": "I confirm that VAT on this fee is deductible",
+    "feeNoTax": "The bank charged no VAT",
+    "feeNoCodes": "No active tax codes available. Check the company’s tax settings or your access",
     "totalFromBank": "Total taken from bank",
     "posReversalBlocked": "This payment belongs to a POS sale. Open its receipt in Point of sale to process the return and update the shift balance."
   },
@@ -1479,7 +1547,9 @@
     "tax": "VAT",
     "lineTotal": "Total",
     "vat": {
-      "title": "Input VAT on cash expenses",
+      "title": "Input VAT on cash expenses and bank fees",
+      "cashOnly": "Input VAT on cash expenses",
+      "fee": "Bank fee",
       "from": "From",
       "to": "To",
       "supplierName": "Supplier name",
@@ -1542,6 +1612,8 @@
     "back": "Go back",
     "profile": "Your profile",
     "profileRole": "Role",
+    "searchPermissions": "Search permissions",
+    "searchLabel": "Search Markaz or go to a page",
     "profileCanDo": "What you can do",
     "search": "Search or jump to…",
     "searchPlaceholder": "Search by name, number or screen",
@@ -1678,7 +1750,7 @@
     "kbdEsc": "Close a dialog or the palette",
     "gallery": {
       "title": "Operational components",
-      "note": "The same controls used across the application, with local sample data. Change the design or palette in the topbar to compare them without clearing your input.",
+      "note": "Application controls with local sample data. Change the layout and palette in Interface settings.",
       "actions": "Action variants and permissions",
       "success": "Success action",
       "warning": "Warning action",
@@ -1805,7 +1877,7 @@
   "interfaceSettings": {
     "direction": "Design style",
     "directionHint": "Three complete styles for navigation, cards, fields, tables and dialogs. Switch instantly without leaving your work. Your choice is remembered in this browser.",
-    "directionRestore": "Style controls shape and layout. Choose colours separately below; changing one keeps the other. The existing style is also available in the topbar.",
+    "directionRestore": "Choose colours independently below. Your selected layout stays in place.",
     "directionPalette": "Use this style’s original colours",
     "originalLook": "Existing style",
     "recommended": "Recommended",
@@ -1850,7 +1922,9 @@
       "canvasdark": "Canvas gold",
       "precision": "Precision blue",
       "precisiondark": "Precision blue"
-    }
+    },
+    "dates": "Dates",
+    "showHijri": "Show the Hijri date beside the Gregorian date"
   },
   "created": {
     "title": "Saved successfully",
@@ -3878,7 +3952,8 @@
       "assets_capitalize": "Capitalizing an asset",
       "assets_depreciationRun": "Preparing depreciation",
       "load_tools": "Opening the right tools",
-      "withdraw_proposal": "Withdrawing a card to replace it"
+      "withdraw_proposal": "Withdrawing a card to replace it",
+      "plan_workflow": "Planning the requested steps"
     },
     "blocks": {
       "overview": "Company overview",
@@ -4031,7 +4106,12 @@
       "city": "City",
       "postalCode": "Postal code",
       "isActive": "Active",
-      "group": "Group account"
+      "group": "Group account",
+      "actualDeliveryDate": "Actual supply date",
+      "goodsDeliveryNoteId": "Delivery note",
+      "availableStock": "Requested / available",
+      "egsUnitId": "Issuing unit",
+      "returnConfirmed": "Physical return confirmed"
     },
     "arg": {
       "documentTotals": "Printed totals",
@@ -4121,11 +4201,19 @@
       "commercialRegistration": "Commercial registration",
       "from": "From",
       "to": "To",
-      "query": "Search"
+      "query": "Search",
+      "actualDeliveryDate": "Actual supply date",
+      "goodsDeliveryNoteId": "Delivery note number or ID",
+      "egsUnitId": "Issuing unit ID",
+      "returnConfirmed": "I confirm the goods were physically returned",
+      "salesOrderLineId": "Sales order line ID",
+      "originalLineId": "Original invoice line ID"
     },
     "value": {
       "saudi": "Saudi",
-      "nonSaudi": "Non-Saudi"
+      "nonSaudi": "Non-Saudi",
+      "yes": "Yes",
+      "no": "No"
     },
     "preview": {
       "createCustomer": "New customer",
@@ -4195,7 +4283,7 @@
       "purchase": "Purchase to payment",
       "sale": "Sale to collection",
       "actions": "Action details",
-      "progress": "{{done}} of {{total}} complete",
+      "progress": "{{done}} of {{total}} saved",
       "attention": "Needs attention",
       "review": "Review",
       "queued": "Queued",
@@ -4245,7 +4333,14 @@
       "saveEdit": "Save changes",
       "cancelEdit": "Cancel",
       "addLine": "Add line",
-      "removeLine": "Remove line"
+      "removeLine": "Remove line",
+      "issueInvoice": "Issue invoice",
+      "issueCredit": "Issue credit note",
+      "recordDelivery": "Record delivery",
+      "awaitingDelivery": "Awaiting delivery note",
+      "deliveryImpact": "Records delivery only. Issuing an invoice requires separate approval.",
+      "salesInvoiceImpact": "Posts the invoice and issues any stock items from the selected warehouse.",
+      "creditImpact": "Posts the credit note against the original invoice. Confirm any physical return first."
     },
     "error": {
       "PROVIDER_ERROR": "The AI provider returned an error. Try again in a moment.",
@@ -4327,7 +4422,32 @@
       "MODEL_NO_FILES": "The selected AI model cannot read images or files. Choose a model that does in Settings → AI.",
       "ORDER_NEEDS_APPROVAL": "The purchase order is not approved yet. Approve it first, then record the receipt.",
       "ORDER_NOT_RECEIVABLE": "Goods cannot be received on this order in its current state (cancelled or fully received).",
-      "CHANGE_NOT_FOUND": "This card is no longer waiting for a decision."
+      "CHANGE_NOT_FOUND": "This card is no longer waiting for a decision.",
+      "CHANGE_STALE": "This step changed. Refresh and review the latest version before approving.",
+      "RECOVERY_REQUIRED": "The outcome is unconfirmed. Check the saved records before attempting another change.",
+      "CHECK_UNAVAILABLE": "Could not verify all requirements. Recheck them before approving.",
+      "DUPLICATE_STEP": "This step was already attempted. Review the existing record or correct the previous step.",
+      "PLAN_INCOMPLETE": "The plan is incomplete. Review the remaining steps and resume.",
+      "REVIEW_INTERRUPTED": "Could not confirm this change. Refresh the conversation to check its status before continuing.",
+      "EGS_UNIT_REQUIRED": "Select the issuing unit for this invoice.",
+      "EGS_UNIT_NOT_FOUND": "The issuing unit was not found. Verify its ID.",
+      "ORDER_LINE_MISMATCH": "Check the order line against the item on the delivery note.",
+      "ORDER_LINE_NOT_FOUND": "Choose a valid line from the sales order.",
+      "CUSTOMER_MISMATCH": "The customer differs from the source document. Check the customer and reference.",
+      "OVER_INVOICED": "Reduce the quantity to the amount still awaiting invoicing.",
+      "INVALID_STATE": "The current document status does not allow this step. Check the source document.",
+      "OVER_DELIVERY": "The delivery quantity exceeds the remaining order quantity.",
+      "FUTURE_DATE": "Select a date that is not in the future.",
+      "VOIDED_INVOICE": "The original invoice was voided. Choose a valid invoice.",
+      "INVALID_RETURN": "Verify the original invoice and the returned quantities.",
+      "OVER_RETURN": "The return exceeds the quantity still eligible for return.",
+      "CREDIT_EXCEEDS_INVOICE": "Reduce the credit to the amount available on the original invoice.",
+      "DEBIT_EXCEEDS_INVOICE": "Check the debit amount against the original invoice.",
+      "INSUFFICIENT_STOCK": "The selected warehouse has insufficient stock. Check the quantity and warehouse.",
+      "RETURN_CONFIRMATION_REQUIRED": "Confirm physical receipt of the returned goods before posting.",
+      "BELOW_COST": "The price is below cost. Review the selling price.",
+      "EMPTY_DOCUMENT": "Add at least one line.",
+      "ZERO_DOCUMENT": "The document total must be greater than zero."
     },
     "history": {
       "title": "Conversations",
@@ -4336,10 +4456,15 @@
       "waiting": "Changes waiting for your review",
       "pin": "Pin",
       "unpin": "Unpin",
-      "delete": "Delete",
-      "confirmDelete": "Delete this conversation? Records it created are not affected.",
       "hide": "Hide conversations",
-      "show": "Show conversations"
+      "show": "Show conversations",
+      "activeTab": "Active",
+      "archiveTab": "Archive",
+      "emptyArchive": "No archived conversations",
+      "archived": "Restore this conversation to continue.",
+      "archive": "Archive",
+      "restore": "Restore",
+      "more": "Show older conversations"
     },
     "suggest": {
       "newEmployee": "Create a new employee",
@@ -4663,7 +4788,7 @@
       "scopeHints": {
         "read": "Reports, balances and searches. It can never change anything.",
         "review": "It can prepare any change, but nothing is saved until you approve its card in the assistant.",
-        "write": "Full access: every change, payments and posting included, is saved at once. Your AI client asks you before each call, not this app."
+        "write": "Low-risk changes can run immediately. Payments, posting and other high-risk changes require approval in Markaz."
       },
       "howTo": "Add it to your AI app using one of these:",
       "serverUrl": "MCP server address",
@@ -4679,7 +4804,13 @@
     },
     "mcpBell": {
       "title": "From AI apps (MCP)",
-      "open": "AI apps activity, {{count}} new",
+      "open": "Notifications, {{count}} new",
+      "heading": "Notifications",
+      "filter": "Filter by status",
+      "all": "All",
+      "empty": "No notifications yet",
+      "emptyStatus": "No notifications with this status",
+      "loadError": "Couldn’t load notifications",
       "status": {
         "PROPOSED": "Waiting",
         "EXECUTED": "Saved",
@@ -4699,6 +4830,38 @@
       "allDone": "Nothing waiting for your approval",
       "openAssistant": "Open the assistant",
       "noDecidePermission": "You can see this card, but deciding it needs the interactive assistant permission."
+    },
+    "plan": {
+      "title": "Work plan",
+      "tools": {
+        "parties_createCustomer": "Customer",
+        "parties_createSupplier": "Supplier",
+        "parties_update": "Update customer or supplier",
+        "sales_createQuotation": "Quotation",
+        "sales_convertQuotation": "Sales order from quotation",
+        "sales_createOrder": "Sales order",
+        "sales_createDeliveryNote": "Delivery note",
+        "sales_createInvoice": "Sales invoice",
+        "sales_createCreditNote": "Sales credit note",
+        "sales_createDebitNote": "Sales debit note"
+      },
+      "skips": "The following dependent steps will also stop.",
+      "needsReview": "Review these details before continuing",
+      "future": "This step is planned. Its details will appear when the required records are ready.",
+      "recheck": "Recheck requirements",
+      "manualInvoice": "Open the invoice form for this delivery",
+      "deliveryLines": "This invoice includes all remaining quantities on the selected delivery note.",
+      "history": "Previous attempts ({{count}})"
+    },
+    "recovery": {
+      "resume": "Resume from the last saved step",
+      "interrupted": "The response stopped. You can continue from the saved records.",
+      "refresh": "Refresh saved status",
+      "unsent": "Message receipt unconfirmed",
+      "retry": "Retry the same request",
+      "toDraft": "Restore draft",
+      "restoredEdit": "Your unsaved edits are back. Review them before saving.",
+      "draft": "You have an unsent draft in this tab."
     }
   },
   "controlAccounts": {
@@ -4770,5 +4933,133 @@
       "fixed_asset_disposal_no": "Asset disposal",
       "pos_session_no": "POS shift"
     }
+  },
+  "banking": {
+    "title": "Bank reconciliation",
+    "subtitle": "Import the bank statement, match it to your records and check the balances agree.",
+    "account": "Bank account",
+    "chooseAccount": "Choose a bank account",
+    "noAccounts": "No bank accounts are set up. Set the bank accounts group under Settings > Account mapping.",
+    "tabs": {
+      "lines": "Statement lines",
+      "report": "Reconciliation report",
+      "rules": "Rules"
+    },
+    "status": {
+      "UNMATCHED": "Unmatched",
+      "MATCHED": "Matched",
+      "ALL": "All"
+    },
+    "date": "Date",
+    "description": "Description",
+    "amount": "Amount",
+    "entry": "Entry number",
+    "matchedTo": "Matched to",
+    "ruleSuggests": "Rule: {{text}}",
+    "autoMatch": "Match automatically",
+    "autoMatched": "{{count}} lines matched.",
+    "unmatch": "Unmatch",
+    "match": {
+      "title": "Match with recorded entries",
+      "submit": "Match",
+      "selected": "Selected total",
+      "none": "No unmatched entries near this date."
+    },
+    "newEntry": {
+      "title": "Record the missing entry",
+      "short": "New entry",
+      "account": "Other account",
+      "hint": "Posts between this account and the bank. For a charge with VAT, record a cash expense instead; for customers and suppliers use a receipt or payment voucher.",
+      "submit": "Post entry"
+    },
+    "report": {
+      "asOf": "As of",
+      "statementBalance": "Balance on bank statement",
+      "outstandingDeposits": "Add: deposits not yet on the statement",
+      "outstandingPayments": "Less: payments not yet on the statement",
+      "bookBalance": "Balance in the books",
+      "difference": "Difference",
+      "noStatementBalance": "No imported statement has a closing balance up to this date. Enter it when you import.",
+      "unmatched": "{{count}} statement lines are not matched (net {{amount}}).",
+      "outstandingTitle": "Entries not yet on a statement",
+      "markCleared": "Already cleared",
+      "markClearedHint": "For opening balances and items that cleared before your first imported statement",
+      "truncated": "Only the first 500 entries are listed; the totals include all of them."
+    },
+    "rules": {
+      "hint": "A rule suggests the other account for statement lines that contain a text.",
+      "contains": "Text contains",
+      "direction": "Direction",
+      "IN": "Money in",
+      "OUT": "Money out",
+      "add": "Add rule",
+      "delete": "Delete rule"
+    },
+    "import": {
+      "title": "Import statement",
+      "hint": "CSV, Excel, OFX, MT940 or CAMT.053. Lines imported before are skipped.",
+      "file": "Statement file",
+      "notUsed": "Not used",
+      "dateOrder": "Date format",
+      "orders": {
+        "DMY": "Day / month / year",
+        "MDY": "Month / day / year",
+        "YMD": "Year / month / day"
+      },
+      "columns": {
+        "date": "Date column",
+        "description": "Description column",
+        "amount": "Signed amount column",
+        "moneyIn": "Money in column",
+        "moneyOut": "Money out column",
+        "reference": "Reference column",
+        "balance": "Running balance column"
+      },
+      "closingBalance": "Closing balance (optional)",
+      "closingHint": "Overrides the balance read from the file.",
+      "submit": "Import",
+      "done": "Imported {{imported}} lines, skipped {{skipped}} already imported."
+    },
+    "errors": {
+      "GENERIC": "Could not complete this.",
+      "FILE_LIMIT": "The file is too large (2 MB or 5000 lines at most).",
+      "INVALID_FILE": "The file could not be read.",
+      "STATEMENT_INVALID_FILE": "The file could not be read.",
+      "STATEMENT_INVALID_DATE": "A date could not be read. Check the date column and format.",
+      "STATEMENT_INVALID_AMOUNT": "An amount could not be read. Check the amount columns.",
+      "STATEMENT_NO_LINES": "No transactions were found in the file.",
+      "STATEMENT_MAPPING_INCOMPLETE": "Choose the date, description and amount columns.",
+      "STATEMENT_TOO_MANY_LINES": "The file has too many lines.",
+      "ACCOUNT_INVALID": "Choose a postable asset account for the bank.",
+      "ALREADY_MATCHED": "This is already matched. Refresh and try again.",
+      "AMOUNT_MISMATCH": "The selected entries do not add up to the statement amount.",
+      "LEDGER_LINE_INVALID": "A selected entry does not belong to this bank account.",
+      "COUNTER_ACCOUNT_INVALID": "Choose another active account.",
+      "COUNTER_ACCOUNT_CONTROL": "This account needs a receipt or payment voucher, not a direct entry.",
+      "NO_OPEN_PERIOD": "No open fiscal period covers the statement date."
+    }
+  },
+  "credit": {
+    "title": "Credit control",
+    "subtitle": "Credit limits and payment terms for your customers and suppliers.",
+    "mode": "When a customer is over the limit or overdue",
+    "modes": {
+      "OFF": "Do not check",
+      "WARN": "Warn only",
+      "BLOCK": "Block unless a manager overrides"
+    },
+    "overdueDays": "Count invoices overdue after (days)",
+    "overdueDaysHint": "Leave empty to ignore overdue invoices.",
+    "addParty": "Set terms for a party",
+    "edit": "Credit terms",
+    "party": "Customer or supplier",
+    "limit": "Credit limit",
+    "outstanding": "Outstanding",
+    "termDays": "Payment term (days)",
+    "emptyMeansNone": "Leave empty for no limit.",
+    "exceeded": "Over the credit limit of {{limit}} (currently owes {{outstanding}}).",
+    "overdue": "Has overdue invoices of {{amount}}.",
+    "overrideReason": "Reason for selling anyway",
+    "askManager": "Ask a manager with the override permission."
   }
 }

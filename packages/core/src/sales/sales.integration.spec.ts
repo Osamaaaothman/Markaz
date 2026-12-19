@@ -148,6 +148,12 @@ describeIfDb("Sales (M6, quotation to invoice) — real database", () => {
     const card = await new StockMovementService(prisma).list(companyId, { itemId });
     expect(card.data.find((m) => m.sourceDocumentType === "sales_invoice")).toMatchObject({ partyName: "Customer Co", partyNameAr: "شركة العميل" });
     expect(card.data.find((m) => m.sourceDocumentType === "goods_receipt")).toMatchObject({ partyName: null, partyNameAr: null });
+    const movements = new StockMovementService(prisma);
+    const sales = await movements.list(companyId, { itemId, customerId });
+    expect(sales.data.map((movement) => movement.sourceDocumentType)).toEqual(["sales_invoice"]);
+    expect(await movements.listForExport(companyId, { itemId, customerId })).toEqual(sales.data);
+    expect(await movements.listForExport(companyId, { itemId, supplierId: customerId })).toEqual([]);
+    expect(await movements.listForExport(newId(), { itemId, customerId })).toEqual([]);
 
     expect(await balance(acc.ar!)).toBeCloseTo(ar + 345, 4);
     expect(await balance(acc.revenue!)).toBeCloseTo(revenue - 300, 4);
@@ -399,6 +405,121 @@ describeIfDb("Sales (M6, quotation to invoice) — real database", () => {
     expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: second.id } })).quotationId).toBe(quote.id);
   });
 
+  it("receives cartons and sells boxes and pieces from one balance, preserving document units", async () => {
+    const root=await items.saveGroup(null,{name:"Electrical"},actor,cid());
+    const child=await items.saveGroup(null,{name:"Wires",parentId:root.id},actor,cid());
+    const leaf=await items.saveGroup(null,{name:"Copper",parentId:child.id},actor,cid());
+    await expect(items.saveGroup(root.id,{name:"Electrical",parentId:leaf.id},actor,cid())).rejects.toMatchObject({code:"ITEM_GROUP"});
+    await expect(items.saveGroup(null,{name:"Other",parentId:leaf.id},{...actor,companyId:newId()},cid())).rejects.toMatchObject({code:"ITEM_GROUP"});
+    const units=[
+      {name:"pc",ratio:"1",barcode:"0000101",price:"1.25"},
+      {name:"box",ratio:"100",barcode:"0000102",price:"110"},
+      {name:"carton",ratio:"10",barcode:"0000103",price:"980"},
+    ];
+    const product=await items.create({code:"CU",name:"Connector",unit:"pc",groupId:leaf.id,units},actor,cid());
+    expect(product.units.map(u=>u.factor)).toEqual(["1","100","1000"]);
+    expect((await items.list(companyId,{groupId:root.id,q:"0000102"})).data).toEqual([product]);
+    expect((await items.list(companyId,{q:"Wires"})).data).toEqual([product]);
+    await expect(items.create({code:"OTHER",name:"Other",unit:"pc",units},actor,cid())).rejects.toMatchObject({code:"BARCODE_IN_USE"});
+    expect(await prisma.item.count({where:{companyId,code:"OTHER"}})).toBe(0);
+    const stock={itemId:product.id,warehouseId};
+    const receipt=await receipts.create({warehouseId,documentDate:today,lines:[{itemId:product.id,quantity:"2",unitName:"carton",unitCost:"123.4567"}]},actor,cid(),newId());
+    const balance=async()=> (await stockLevels.list(companyId,{itemId:product.id}))[0]!;
+    expect(await balance()).toMatchObject({quantity:"2000.0000",value:"246.9134"});
+    const sale=await invoices.createInvoice({customerId,invoiceDate:today,lines:[
+      {...stock,unitName:"box",quantity:"3",unitPrice:"110",taxCodeId:vat15},
+      {...stock,unitName:"pc",quantity:"5",unitPrice:"1.25",taxCodeId:vat15}
+    ]},actor,cid(),newId());
+    expect(await balance()).toMatchObject({quantity:"1695.0000",breakdown:[
+      {quantity:"1",unit:"carton"},{quantity:"6",unit:"box"},{quantity:"95",unit:"pc"},
+    ]});
+    await expect(items.update(product.id,{unit:"kg"},actor,cid())).rejects.toMatchObject({code:"BASE_IN_USE"});
+    await items.update(product.id,{units:units.slice(0,1)},actor,cid());
+    expect((await receipts.get(receipt.id,companyId))?.lines[0]).toMatchObject({quantity:"2.0000",unit:"carton",unitCost:"123.4567"});
+    const detail=await invoices.get(companyId,sale.id);
+    expect(detail.lines[0]).toMatchObject({unitName:"box",unitFactor:"100",quantity:"3.0000",unitPrice:"110.0000"});
+    await expect(receipts.create({warehouseId,documentDate:today,lines:[{itemId:product.id,quantity:"1",unitName:"carton",unitCost:"120"}]},actor,cid(),newId())).rejects.toMatchObject({code:"ITEM_UNIT"});
+    expect((await balance()).quantity).toBe("1695.0000");
+  });
+
+  it("bills partial deliveries together at the quoted unit and price, without duplicate stock or allocations", async () => {
+    const units = (ratio: string) => [{ name: "piece", ratio: "1" }, { name: "box", ratio, unitCode: "BX" }];
+    const item = await items.create({ code: "BOX", name: "Screws", unit: "piece", units: units("10") }, actor, cid());
+    await receipts.create({ warehouseId, documentDate: today, lines: [{ itemId: item.id, quantity: "1000", unitCost: "1" }] }, actor, cid(), newId());
+    const balanceOfItem = async () => (await stockLevels.list(companyId, { itemId: item.id }))[0]!.quantity;
+    const quoted = { itemId: item.id, unitName: "box", quantity: "100", unitPrice: "12", taxCodeId: vat15 };
+    await expect(quotations.create({ customerId, quotationDate: today, lines: [{ ...quoted, unitPrice: "9.9999" }] }, actor, cid()))
+      .rejects.toMatchObject({ code: "BELOW_COST" });
+    const quote = await quotations.create({ customerId, quotationDate: today, lines: [quoted] }, actor, cid());
+    // Repacking later must not change an accepted quote, its deliveries or its invoice.
+    await items.update(item.id, { units: units("20") }, actor, cid());
+    const order = await orders.createFromQuotation(quote.id, today, actor, cid());
+    const source = (await orders.get(companyId, order.id)).lines[0]!;
+    expect(source).toMatchObject({ unitName: "box", unitFactor: "10.0000", unitCode: "BX" });
+    const notes = new GoodsDeliveryNoteService(prisma, audit);
+    const deliver = (...quantities: string[]) => notes.create({
+      salesOrderId: order.id, deliveryDate: today, warehouseId,
+      lines: quantities.map((quantity) => ({ salesOrderLineId: source.id, quantity })),
+    }, actor, cid());
+    const a = await deliver("10", "30");
+    const b = await deliver("30");
+    expect((await notes.getById(a.id, companyId)).lines[0]).toMatchObject({ unitName: "box", unitFactor: "10.0000" });
+    expect(await balanceOfItem()).toBe("1000.0000");
+
+    const line = (quantity: string, note?: { id: string }) => ({
+      ...quoted, warehouseId, salesOrderLineId: source.id, quantity,
+      ...(note ? { goodsDeliveryNoteId: note.id } : {}),
+    });
+    const post = (lines: ReturnType<typeof line>[], key = newId()) =>
+      invoices.createInvoice({ customerId, invoiceDate: today, lines }, actor, cid(), key);
+    await expect(post([line("20", a), line("20.0001", a)])).rejects.toMatchObject({ code: "DELIVERY_OVER_INVOICED" });
+    await expect(post([line("1", a), line("1")])).rejects.toMatchObject({ code: "ORDER_LINE_MISMATCH" });
+    await expect(post([{ ...line("1", a), warehouseId: newId() }])).rejects.toMatchObject({ code: "DELIVERY_WAREHOUSE_MISMATCH" });
+    await expect(post([{ ...line("1", a), unitPrice: "13" }])).rejects.toMatchObject({ code: "ORDER_LINE_MISMATCH" });
+    await expect(post([{ ...line("1", a), unitName: "piece" }])).rejects.toMatchObject({ code: "ORDER_LINE_MISMATCH" });
+    const key = newId();
+    const posted = await post([line("25", a), line("10", b)], key);
+    expect(await post([line("25", a), line("10", b)], key)).toEqual(posted);
+    const detail = await invoices.get(companyId, posted.id);
+    expect(detail.goodsDeliveryNote).toBeNull();
+    for (const goodsDeliveryNoteId of [a.id, b.id]) {
+      expect((await invoices.list(companyId, { goodsDeliveryNoteId })).data.map((invoice) => invoice.id)).toEqual([posted.id]);
+      expect((await invoices.list(newId(), { goodsDeliveryNoteId })).data).toEqual([]);
+    }
+    expect(detail.salesOrder?.id).toBe(order.id);
+    expect(detail.lines.map((l) => [l.goodsDeliveryNote?.id, l.quantity, l.unitPrice, l.unitName])).toEqual([
+      [a.id, "25.0000", "12.0000", "box"], [b.id, "10.0000", "12.0000", "box"],
+    ]);
+    expect(await balanceOfItem()).toBe("650.0000");
+    const listed = (await notes.list(companyId, { salesOrderId: order.id })).data;
+    expect(listed.find((note) => note.id === a.id)?.billingLines).toEqual([
+      { salesOrderLineId: source.id, deliveredQuantity: "40.0000", invoicedQuantity: "25.0000", remainingQuantity: "15.0000" },
+    ]);
+    expect((await notes.list(newId(), { salesOrderId: order.id })).data).toEqual([]);
+    await expect(post([line("16", a)])).rejects.toMatchObject({ code: "DELIVERY_OVER_INVOICED" });
+
+    // The same remaining delivery cannot be allocated twice by concurrent posts.
+    const attempts = await Promise.allSettled([post([line("15", a)]), post([line("15", a)])]);
+    expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "DELIVERY_OVER_INVOICED" } });
+    const last = await post([line("20", b)]);
+    expect(await balanceOfItem()).toBe("300.0000");
+    expect((await orders.get(companyId, order.id)).lines[0]).toMatchObject({ deliveredQuantity: "70.0000", invoicedQuantity: "70.0000" });
+    await expect(post([line("1", b)])).rejects.toMatchObject({ code: "DELIVERY_OVER_INVOICED" });
+
+    const guarded = new SalesInvoiceService(prisma, engine, mappings, audit, undefined, async () => {});
+    await guarded.voidRejectedInvoice({ invoiceId: last.id, reason: "Test rejection" }, actor, cid());
+    expect(await balanceOfItem()).toBe("500.0000");
+    expect((await notes.getById(b.id, companyId)).billingLines?.[0]?.remainingQuantity).toBe("20.0000");
+    // Direct order billing stays possible. It reduces the shared delivery cap, too.
+    await post([line("5")]);
+    await expect(post([line("16", b)])).rejects.toMatchObject({ code: "DELIVERY_OVER_INVOICED" });
+    await post([line("15", b)]);
+    await post([line("30")]);
+    expect((await orders.get(companyId, order.id)).status).toBe("INVOICED");
+    expect((await trialBalance.compute(companyId)).isBalanced).toBe(true);
+  });
+
   it("invoices what a delivery note handed over and links the invoice to the note", async () => {
     const order = await orders.create({ customerId, orderDate: today, lines: [{ itemId, quantity: "2", unitPrice: "100", taxCodeId: vat15 }] }, actor, cid());
     const lineId = (await orders.get(companyId, order.id)).lines[0]!.id;
@@ -422,6 +543,24 @@ describeIfDb("Sales (M6, quotation to invoice) — real database", () => {
     expect(detail.goodsDeliveryNote).toEqual({ id: note.id, number: note.number });
     expect(detail.salesOrder?.id).toBe(order.id);
     expect(detail.journalEntryId).toBe(result.journalEntryId);
+    // The order still has one unit, but the referenced note has none. A replay
+    // with a new submission key must not invoice the same handover twice.
+    await expect(invoices.createInvoice(
+      { customerId, goodsDeliveryNoteId: note.id, invoiceDate: today, lines: [{ itemId, warehouseId, salesOrderLineId: lineId, quantity: "1", unitPrice: "100", taxCodeId: vat15 }] },
+      actor, cid(), newId(),
+    )).rejects.toMatchObject({ code: "OVER_INVOICED" });
+    expect(await prisma.salesInvoice.count({ where: { companyId, goodsDeliveryNoteId: note.id } })).toBe(1);
+  });
+
+  it("rolls back a stock shortage at posting when the assistant requires available inventory", async () => {
+    const before = await prisma.itemWarehouseStock.findFirstOrThrow({ where: { companyId, itemId, warehouseId } });
+    const count = await prisma.salesInvoice.count({ where: { companyId } });
+    await expect(invoices.createInvoice(
+      { customerId, invoiceDate: today, requireStockOnHand: true, lines: [{ itemId, warehouseId, quantity: "9999", unitPrice: "100", taxCodeId: vat15 }] },
+      actor, cid(), newId(),
+    )).rejects.toMatchObject({ code: "INSUFFICIENT_STOCK" });
+    expect(await prisma.salesInvoice.count({ where: { companyId } })).toBe(count);
+    expect((await prisma.itemWarehouseStock.findUniqueOrThrow({ where: { id: before.id } })).quantity.equals(before.quantity)).toBe(true);
   });
 
 });

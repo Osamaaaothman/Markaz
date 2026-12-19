@@ -9,6 +9,9 @@ interface Page<T> {
 }
 
 export interface SalesLineView {
+  readonly unitName?: string | null;
+  readonly unitFactor?: string;
+  readonly unitCode?: string | null;
   readonly id: string;
   readonly itemId: string | null;
   readonly description: string;
@@ -25,6 +28,7 @@ export interface SalesLineView {
 }
 
 export interface SalesLinePayload {
+  readonly unitName?: string | null;
   readonly itemId?: string;
   readonly description?: string;
   readonly quantity: string;
@@ -32,6 +36,7 @@ export interface SalesLinePayload {
   readonly taxCodeId: string;
   readonly warehouseId?: string;
   readonly salesOrderLineId?: string;
+  readonly goodsDeliveryNoteId?: string;
 }
 
 // ── Quotations ────────────────────────────────────────────────────────────────
@@ -230,6 +235,7 @@ export function useSalesOrder(id: string | null) {
 }
 
 export interface CreateSalesOrderPayload {
+  readonly creditOverrideReason?: string;
   readonly customerId: string;
   readonly orderDate: string;
   readonly notes?: string;
@@ -264,6 +270,9 @@ export function useCancelSalesOrder(id: string) {
 // (docs/01-OPEN-DECISIONS.md E1). Optional, not a gate before invoicing.
 
 export interface GoodsDeliveryNoteLineView {
+  readonly unitName?: string | null;
+  readonly unitFactor?: string;
+  readonly unitCode?: string | null;
   readonly id: string;
   readonly salesOrderLineId: string;
   readonly itemId: string | null;
@@ -275,6 +284,12 @@ export interface GoodsDeliveryNoteLineView {
 }
 
 export interface GoodsDeliveryNoteSummary {
+  readonly billingLines?: readonly {
+    readonly salesOrderLineId: string;
+    readonly deliveredQuantity: string;
+    readonly invoicedQuantity: string;
+    readonly remainingQuantity: string;
+  }[];
   readonly id: string;
   readonly number: string;
   readonly salesOrderId: string;
@@ -404,8 +419,11 @@ export interface SalesInvoiceDetail extends SalesInvoiceSummary {
   readonly lines: readonly {
     readonly id: string;
     readonly taxCodeId: string;
+    readonly unitName?:string|null;
+    readonly unitFactor?:string;
     readonly originalLineId: string | null;
     readonly salesOrderLineId?: string | null;
+    readonly goodsDeliveryNote?: { readonly id: string; readonly number: string } | null;
     readonly returnableQuantity: string;
     readonly itemId: string | null;
     readonly warehouseId: string | null;
@@ -420,16 +438,17 @@ export interface SalesInvoiceDetail extends SalesInvoiceSummary {
   }[];
 }
 
-export function useSalesInvoices(documentType: "INVOICE" | "CREDIT_NOTE" | "DEBIT_NOTE" | null) {
+export function useSalesInvoices(documentType: "INVOICE" | "CREDIT_NOTE" | "DEBIT_NOTE" | null, goodsDeliveryNoteId?: string) {
   const { can } = usePermissions();
   return useInfiniteQuery({
-    queryKey: ["salesInvoices", "list", documentType],
+    queryKey: ["salesInvoices", "list", documentType, goodsDeliveryNoteId],
     queryFn: async ({ pageParam }) =>
       (
         await apiClient.get<Page<SalesInvoiceSummary>>("/v1/sales-invoices", {
           params: {
             limit: "50",
             ...(documentType ? { documentType } : {}),
+            ...(goodsDeliveryNoteId ? { goodsDeliveryNoteId } : {}),
             ...(pageParam ? { cursor: pageParam } : {}),
           },
         })
@@ -451,6 +470,7 @@ export function useSalesInvoice(id: string) {
 }
 
 export interface CreateSalesInvoicePayload {
+  readonly creditOverrideReason?: string;
   readonly actualDeliveryDate?: string;
   readonly customerId: string;
   readonly goodsDeliveryNoteId?: string;
@@ -466,6 +486,7 @@ export interface CreateSalesInvoicePayload {
 
 function invalidateAfterPosting(qc: ReturnType<typeof useQueryClient>): void {
   void qc.invalidateQueries({ queryKey: ["salesInvoices"] });
+  void qc.invalidateQueries({ queryKey: ["goodsDeliveryNotes"] });
   void qc.invalidateQueries({ queryKey: ["salesOrders"] });
   void qc.invalidateQueries({ queryKey: ["stockLevels"] });
   void qc.invalidateQueries({ queryKey: ["stockMovements"] });

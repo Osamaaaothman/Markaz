@@ -1,3 +1,4 @@
+import { DocumentItem, DocumentUnit } from "../inventory/DocumentUnit";
 import { useDocumentDraft } from "../documents/use-document-draft";
 import { DraftBar } from "../documents/DraftBar";
 import { StockHint } from "./StockHint";
@@ -22,6 +23,7 @@ import { useStockLevels } from "./use-stock-levels";
 import { stockAvailability } from "./stock-availability";
 
 const lineSchema = z.object({
+  unitName:z.string().optional(),
   itemId: z.string().min(1, "required"),
   quantity: z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "required").refine((v) => /[1-9]/.test(v), "required"),
 });
@@ -45,6 +47,7 @@ export function StockIssuePage(): React.JSX.Element {
 
   const {
     control,
+    setValue,
     register,
     handleSubmit,
     reset,
@@ -62,7 +65,7 @@ export function StockIssuePage(): React.JSX.Element {
   const selectedWarehouseId = watch("warehouseId") || null;
   const stockQuery = useStockLevels({ warehouseId: selectedWarehouseId, belowReorderOnly: false });
   const stockLevels = stockQuery.isError ? undefined : stockQuery.data;
-  const availability = stockAvailability(watch("lines").map((l) => ({ ...l, warehouseId: selectedWarehouseId ?? "" })), stockLevels);
+  const availability = stockAvailability(watch("lines").map((l) => ({ ...l, unitFactor:items?.find(i=>i.id===l.itemId)?.units?.find(u=>u.name===l.unitName)?.factor??"1", warehouseId: selectedWarehouseId ?? "" })), stockLevels);
 
   // A line the auto-new-line-on-Enter feature added but the user never touched — dropped silently
   // right before validation runs, instead of blocking the save button or forcing a manual delete.
@@ -156,18 +159,18 @@ export function StockIssuePage(): React.JSX.Element {
                 control={control}
                 name={`lines.${index}.itemId`}
                 render={({ field: f }) => (
-                  <LineField label={t("inventory.items.title")}><Dropdown
-                    value={f.value}
-                    onChange={(e) => f.onChange(e.value)}
-                    options={(items ?? []).map((i) => ({ label: `${i.code} — ${localizedName(i, i18n.language)}`, value: i.id }))}
-                    filter
-                    placeholder={t("inventory.items.title")}
-                    className={errors.lines?.[index]?.itemId ? "p-invalid erp-lines__account" : "erp-lines__account"}
-                  /></LineField>
+                  <>
+                    <DocumentItem items={items} id={f.value} invalid={!!errors.lines?.[index]?.itemId} onChange={selected=>{
+                      f.onChange(selected.itemId);
+                      setValue(`lines.${index}.unitName`,selected.unitName);
+
+                    }}/>
+                    <DocumentUnit items={items} id={f.value} name={watch(`lines.${index}.unitName`)} onChange={selected=>setValue(`lines.${index}.unitName`,selected.unitName,{shouldDirty:true})}/>
+                  </>
                 )}
               />
               <div style={{ flex: "1 1 6rem", display: "flex", flexDirection: "column", gap: "0.15rem" }}>
-                <LineField label={t("inventory.goodsReceipt.quantity")} hint={<StockHint {...stock} />}><InputText
+                <LineField label={t("inventory.goodsReceipt.quantity")} hint={<StockHint {...stock} unit={items?.find(i=>i.id===watch("lines")[index]?.itemId)?.unit} />}><InputText
                   placeholder={t("inventory.goodsReceipt.quantity")}
                   dir="ltr"
                   {...register(`lines.${index}.quantity`)}

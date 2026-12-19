@@ -1,3 +1,5 @@
+import { Money } from "@erp/shared";
+import { remainingQuantity } from "./invoice-sources";
 import { DocumentTrail } from "../documents/DocumentTrail";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -121,13 +123,13 @@ function ConvertQuotationDialog({ visible, onHide }: { visible: boolean; onHide:
   // Editable values belong to the row: PrimeReact memoizes cells against row data.
   const rows = (quotation?.id === quotationId ? quotation.lines : [])
     .map((l) => {
-      const open = remainingOf(l.quantity, l.convertedQuantity);
+      const open = remainingQuantity(l.quantity, l.convertedQuantity);
       const pick = picks[l.id] ?? { included: true, quantity: open };
       return { ...l, open, included: pick.included, orderQuantity: pick.quantity };
     })
     .filter((l) => l.open !== "0");
   const chosen = rows.filter((l) => l.included);
-  const lineValid = (l: (typeof rows)[number]): boolean => QTY.test(l.orderQuantity) && /[1-9]/.test(l.orderQuantity) && Number(l.orderQuantity) <= Number(l.open);
+  const lineValid = (l: (typeof rows)[number]): boolean => QTY.test(l.orderQuantity) && /[1-9]/.test(l.orderQuantity) && Money.of(l.orderQuantity, "QTY").compareTo(Money.of(l.open, "QTY")) <= 0;
   const valid = chosen.length > 0 && chosen.every(lineValid);
   const setPick = (id: string, open: string, patch: Partial<{ included: boolean; quantity: string }>): void =>
     setPicks((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { included: true, quantity: open }), ...patch } }));
@@ -162,6 +164,7 @@ function ConvertQuotationDialog({ visible, onHide }: { visible: boolean; onHide:
                 )}
               />
               <Column header={t("sales.description")} body={(l: (typeof rows)[number]) => l.description} />
+              <Column header={t("inventory.items.unit")} body={(l: SalesLineView) => l.unitName ?? "—"} />
               <Column header={t("purchasing.quantity")} align="right" style={{ width: "7rem" }} body={(l: (typeof rows)[number]) => trimQty(l.quantity)} />
               <Column header={t("sales.orders.stillOpen")} align="right" style={{ width: "7rem" }} body={(l: (typeof rows)[number]) => l.open} />
               <Column header={t("purchasing.unitPrice")} align="right" style={{ width: "9rem" }} body={(l: (typeof rows)[number]) => formatMoney(l.unitPrice, quotation?.currency ?? "")} />
@@ -208,13 +211,6 @@ function ConvertQuotationDialog({ visible, onHide }: { visible: boolean; onHide:
 const QTY = /^\d{1,15}(\.\d{1,4})?$/;
 const trimQty = (value: string): string => (value.includes(".") ? value.replace(/\.?0+$/, "") : value);
 
-// Quantity still open on a quotation line, as a plain decimal string ("6", "2.5"). Display and
-// input prefill only; the server checks the bound with exact decimals.
-function remainingOf(quantity: string, converted: string | undefined): string {
-  const left = Number(quantity) - Number(converted ?? "0");
-  return left > 0 ? String(Number(left.toFixed(4))) : "0";
-}
-
 export function SalesOrderDetailPage(): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const { id = "" } = useParams();
@@ -258,8 +254,11 @@ export function SalesOrderDetailPage(): React.JSX.Element {
 
       <DataGrid value={[...order.lines]} className="erp-table" stripedRows showGridlines size="small">
         <Column header={t("sales.description")} body={(l: SalesLineView) => l.description} />
+        <Column header={t("inventory.items.unit")} body={(l: SalesLineView) => l.unitName ?? "—"} />
         <Column header={t("purchasing.quantity")} align="right" body={(l: SalesLineView) => l.quantity} />
+        <Column header={t("sales.invoices.delivered")} align="right" body={(l: SalesLineView) => l.deliveredQuantity ?? "0.0000"} />
         <Column header={t("sales.invoiced")} align="right" body={(l: SalesLineView) => l.invoicedQuantity ?? "0.0000"} />
+        <Column header={t("purchasing.remainingQuantity")} align="right" body={(l: SalesLineView) => remainingQuantity(l.quantity, l.invoicedQuantity)} />
         <Column header={t("purchasing.unitPrice")} align="right" body={(l: SalesLineView) => formatMoney(l.unitPrice, order.currency)} />
         <Column header={t("purchasing.invoices.net")} align="right" body={(l: SalesLineView) => formatMoney(l.netAmount, order.currency)} />
         <Column header={t("purchasing.invoices.tax")} align="right" body={(l: SalesLineView) => formatMoney(l.taxAmount, order.currency)} />

@@ -1,4 +1,5 @@
 import { type BaseMessage, mapChatMessagesToStoredMessages, mapStoredMessagesToChatMessages, type StoredMessage, ToolMessage } from "@langchain/core/messages";
+import { DEFAULT_COMPACTION, estimateTokens, type CompactionLimits } from "./graph/compaction.js";
 
 // LangChain's own (de)serialisation, so provider extras survive a round trip through the database
 // (Gemini 3 rejects a follow-up turn if the "thought signature" of an earlier tool call is lost).
@@ -10,13 +11,26 @@ export function fromStored(stored: readonly unknown[]): BaseMessage[] {
   return mapStoredMessagesToChatMessages(stored as StoredMessage[]);
 }
 
-// Long conversations cost tokens on every turn. Keep the most recent messages, never starting the
-// window on a tool result (a tool result without the AI call that asked for it is rejected by
-// every provider).
-export function trimHistory(messages: readonly BaseMessage[], max = 40): BaseMessage[] {
-  if (messages.length <= max) return [...messages];
-  let start = messages.length - max;
-  while (start < messages.length && messages[start]?.getType() !== "human") start++;
+// Apply after shortening old tool results. A failed summary (or a resumed
+// request with no compaction pass) must not discard short exchanges just
+// because there were 40 internal rows. The newest turn stays intact even
+// when it alone exceeds the budget. An explicit number remains a row cap.
+export function trimHistory(messages: readonly BaseMessage[], limits: CompactionLimits | number = DEFAULT_COMPACTION): BaseMessage[] {
+  if (typeof limits === "number") {
+    if (messages.length <= limits) return [...messages];
+    let first = messages.length - limits;
+    while (first < messages.length && messages[first]?.getType() !== "human") first++;
+    return messages.slice(first);
+  }
+  let remaining = limits.maxTokens;
+  let start = messages.length;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    remaining -= estimateTokens([message]);
+    if (remaining < 0 && start < messages.length) break;
+    // A tool result must travel with its model call. Never start between them.
+    if (message.getType() === "human") start = i;
+  }
   return messages.slice(start);
 }
 

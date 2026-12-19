@@ -1,0 +1,38 @@
+{
+  "model": "markaz-local",
+  "taskBudgetMs": null,
+  "cacheProtocol": "first and repeat in sequence",
+  "provider": "local",
+  "catalogCount": 69,
+  "encoding": "o200k_base",
+  "results": [
+    {
+      "mode": "loaded",
+      "task": "known",
+      "run": "first",
+      "correct": false,
+      "cacheCleared": false,
+      "calls": 0,
+      "discoveryCalls": 0,
+      "retries": 0,
+      "turns": 1,
+      "inputTokens": null,
+      "outputTokens": null,
+      "cachedInput": null,
+      "providerCost": null,
+      "definitionTokens": 13820,
+      "resultTokens": 0,
+      "attachmentBytes": 0,
+      "selected": [],
+      "firstAttemptCorrect": null,
+      "firstAttemptArgumentsCorrect": null,
+      "mcpCalls": 0,
+      "latencyMs": 311073,
+      "failure": {
+        "kind": "TimeoutError",
+        "status": null
+      },
+      "toolErrors": 0
+    }
+  ]
+}

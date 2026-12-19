@@ -1,3 +1,4 @@
+import { linkedRecords } from "../../shared/ui/record-row";
 import { cameFrom } from "../../shared/lib/document-path";
 import { RangeStatus } from "./RangeStatus";
 import { useReportRange, calendarDate } from "./use-report-range";
@@ -138,7 +139,7 @@ export function AccountStatementPage(): React.JSX.Element {
             </span>
           </div>
           {data.truncated ? <Message severity="warn" text={t("accounting.accountStatement.truncated")} /> : null}
-          <DataTable
+          <DataTable {...linkedRecords}
             value={[...data.lines]}
             className="erp-table"
             stripedRows
@@ -151,7 +152,7 @@ export function AccountStatementPage(): React.JSX.Element {
               field="entryNumber"
               header={t("accounting.accountStatement.entry")}
               body={(line: LedgerStatementLine) => (
-                <Link
+                <Link data-record-link
                   className="mk-drill"
                   state={{ fromLedger: true }}
                   to={"/accounting/journal-entries?view=" + encodeURIComponent(line.entryId)}

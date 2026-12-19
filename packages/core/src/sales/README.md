@@ -22,9 +22,26 @@ Sales invoices accept an explicitly supplied `actualDeliveryDate` (calendar date
   each order back to its quotation.
 - A delivery note records the warehouse the goods leave (`warehouse_id`). It still moves no stock
   and posts nothing: stock and COGS move only when the invoice posts (docs/01-OPEN-DECISIONS.md E1).
-- An invoice can be raised from a delivery note (`goods_delivery_note_id`). The screen prefills only
-  what that note handed over, capped at what is still to invoice, from the note's warehouse. The
-  service checks the note belongs to the same order as the invoice lines.
+- `POST /v1/sales-invoices` accepts `goodsDeliveryNoteId` on each line, alongside
+  `salesOrderLineId`. This can combine partial deliveries from one order. Each posted line
+  retains its source, agreed price, tax code and unit snapshot. Stock items use the note's
+  warehouse when specified. Single-note invoices also retain the header link for older clients.
+  Historical header-only links count once without modifying old invoices.
+- The order-filtered delivery note list and note detail return `billingLines` grouped by
+  order line. The picker prefills unbilled quantities, permits partial edits and stores the
+  selection in drafts. Posted invoice detail returns `lines[].goodsDeliveryNote` with ID and number.
+- With invoice read access, `GET /v1/sales-invoices?goodsDeliveryNoteId=...` returns invoices
+  linked by their header or lines. The note screen uses it for direct links back to invoices.
+- The posting transaction locks order lines, sums duplicate rows and checks both the individual
+  note balance and the order line's total delivered minus total invoiced. A direct invoice
+  still uses the ordered quantity cap and does not require delivery. Its quantity reduces
+  the aggregate delivery cap without attaching it to an arbitrary note. Voiding releases
+  both caps. A credit note does not re-open a delivery.
+- With 100 ordered and notes for 40 and 30, billing 25 and 10 leaves 15 and 20 on the notes
+  and 65 on the order. The 30 undelivered units can still be billed directly.
+- Quotation conversion and delivery preserve the agreement's unit, factor and unit code.
+  Quantities on commercial documents and their counters are in the agreed unit. The stock
+  ledger is in the base unit. A later catalog change does not rewrite the agreement.
 - The invoice journal entry prints on its own sheet (`GET /v1/sales-invoices/:id/journal/pdf`,
   needs `journal_entry:read`), never on the customer's copy.
 
@@ -42,8 +59,5 @@ Decision and open points: docs/01-OPEN-DECISIONS.md, "Correcting an invoice ZATC
 - Refuses an invoice with payments, credit or debit notes, an inventory shortfall, or a closed period.
 - Simplified (B2C) rejected invoices are refused until the procedure is confirmed (D-VOID-2).
 - Order-linked lines of the corrected copy keep the order's price and tax code.
-- Partial delivery notes are not tracked against invoices: invoicing from one note does not stop the
-  same quantity being invoiced again from the order directly (the order's invoiced quantity still
-  caps the total). Tracking "invoiced per delivery note" would need its own counter.
 - The invoice form no longer asks for the payment method; every invoice sends the default UNCL4461
   code 42 (bank transfer) in the ZATCA XML. REVIEW with the accountant whether cash sales need 10.

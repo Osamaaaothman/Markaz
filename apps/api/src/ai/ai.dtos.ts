@@ -13,6 +13,11 @@ export class PageContextDto {
 }
 
 export class SendMessageDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  clientMessageId?: string;
+
   @IsString()
   @IsNotEmpty()
   @MaxLength(4000)
@@ -35,7 +40,17 @@ export class SendMessageDto {
   page?: PageContextDto;
 }
 
+export class ResumeDto {
+  @IsIn(["ar", "en"])
+  locale!: "ar" | "en";
+}
+
 export class DecideDto {
+  @IsOptional()
+  @IsObject()
+  versions?: Record<string, number>;
+
+
   // { "c1": "approve", "c2": "reject" } — validated per value in the controller.
   @IsObject()
   decisions!: Record<string, string>;
@@ -50,6 +65,11 @@ export class DecideDto {
 }
 
 export class DecideItemDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  revision?: number;
+
   @IsIn(["approve", "reject"])
   decision!: "approve" | "reject";
 
@@ -58,6 +78,11 @@ export class DecideItemDto {
 }
 
 export class ReviseItemDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  revision?: number;
+
   // The whole corrected argument object of one waiting card; the tool's own schema validates it.
   @IsObject()
   args!: Record<string, unknown>;

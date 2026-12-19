@@ -8,6 +8,8 @@ import { usePermissions } from "../../shared/auth/use-permissions";
 import { aiKeys, ChatHttpError, fetchConversation, streamChat } from "./ai-api";
 import { useAiStore } from "./ai-store";
 import { groupChanges } from "./change-groups";
+import { decisionVersions } from "./workflow";
+import { issueMessage } from "./issue-message";
 import { ChangeCards, type Decisions } from "./components/ChangeCards";
 
 type Target = { conversationId: string; key: string };
@@ -41,12 +43,12 @@ export function McpCardDialog({ target, onClose }: { target: Target | null; onCl
     try {
       if (entries.length === 1) {
         const [key, decision] = entries[0]!;
-        await apiClient.post(`/v1/ai/conversations/${id}/items/${key}/decision`, { decision, locale });
+        await apiClient.post(`/v1/ai/conversations/${id}/items/${key}/decision`, { decision, locale, revision: changes?.find((c) => c.key === key)?.revision });
       } else if (entries.length && entries.every(([, decision]) => decision === "reject")) {
         // A rejection-only batch never invokes a model. MCP approvals always use the single-item endpoint.
         let failure: string | undefined;
         let completed = false;
-        await streamChat(`/v1/ai/conversations/${id}/decisions`, { decisions, locale }, (e) => {
+        await streamChat(`/v1/ai/conversations/${id}/decisions`, { decisions, locale, versions: decisionVersions(changes ?? [], decisions) }, (e) => {
           if (e.type === "error") failure = e.code;
           if (e.type === "done") completed = true;
         }, new AbortController().signal);
@@ -54,17 +56,17 @@ export function McpCardDialog({ target, onClose }: { target: Target | null; onCl
       }
     } catch (e) {
       const code = e instanceof ChatHttpError ? e.code : isAxiosError(e) ? (e.response?.data as { code?: string } | undefined)?.code : undefined;
-      setError(t(`ai.error.${code ?? "TOOL_FAILED"}`, { defaultValue: t("ai.error.TOOL_FAILED") }));
+      setError(issueMessage(t, code ?? "REVIEW_INTERRUPTED"));
     } finally {
       // Include changes to dependent steps and keep a matching open chat in sync.
       const fresh = await detail.refetch();
       const chat = useAiStore.getState();
       if (fresh.isSuccess && chat.conversationId === id && !chat.busy) {
-        chat.setConversation(id, fresh.data.messages, fresh.data.conversation.status);
+        chat.setConversation(fresh.data);
       }
       setBusy(false);
       void qc.invalidateQueries({ queryKey: aiKeys.mcpActivity });
-      void qc.invalidateQueries({ queryKey: aiKeys.conversations, exact: true });
+      void qc.invalidateQueries({ queryKey: [...aiKeys.conversations, "list"] });
     }
   };
 
@@ -75,7 +77,7 @@ export function McpCardDialog({ target, onClose }: { target: Target | null; onCl
       {detail.isError || (detail.isSuccess && !changes) ? <p className="erp-page__error">{t(detail.isError ? "ai.error.NETWORK" : "ai.error.CHANGE_NOT_FOUND")}</p> : null}
       {error ? <p className="ai-error" role="alert">{error}</p> : null}
       {changes && target && detail.isSuccess ? (
-        <ChangeCards key={id + target.key} target={target} changes={changes} busy={busy || chatBusy || detail.isFetching}
+        <ChangeCards key={id + target.key} target={{ ...target, cards: detail.data.messages.flatMap((m) => m.changes) }} changes={changes} busy={busy || chatBusy || detail.isFetching || detail.data.conversation.running === true}
           canDecide={perms.can("ai_assistant:interact")} onDecide={(d) => void decide(d)} onOpenLink={close} />
       ) : null}
     </Dialog>

@@ -2399,3 +2399,12 @@ html body .p-dialog .erp-table .p-datatable-thead > tr > th {
 html body .p-dialog.invoice-mail-dialog { max-width: min(36rem, 96vw) !important; }
 html body .invoice-mail .erp-form { gap: .875rem; }
 html body .invoice-mail .erp-form__actions { margin-block: 0; padding-block: 0; }
+
+.p-calendar[data-hijri] { flex-wrap: wrap; }
+.p-calendar[data-hijri]::after {
+  content: attr(data-hijri);
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}

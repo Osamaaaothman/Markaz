@@ -1,4 +1,4 @@
-import { SalesInvoiceIssueError, type SalesInvoiceIssueValidator, type SalesInvoiceVoidGuard } from "@erp/core";
+import { SalesInvoiceIssueError, type SalesInvoiceIssueContext, type SalesInvoiceIssueValidator, type SalesInvoiceVoidGuard, type TransactionClient } from "@erp/core";
 import { invoiceIssueProblems, readInvoiceArtifacts } from "@erp/compliance-zatca-sa";
 import { buyerParty, sellerParty } from "./zatca-invoice-mapper.js";
 
@@ -21,12 +21,25 @@ export class SalesInvoiceIssueGuard {
   };
 
   readonly validate: SalesInvoiceIssueValidator = async (tx, input) => {
-    if (!input.egsUnitId) return;
-    const unit = await tx.egsUnit.findFirst({
-      where: { id: input.egsUnitId, companyId: input.companyId, isActive: true },
-      select: { status: true },
-    });
-    if (unit?.status !== "ACTIVE") throw new SalesInvoiceIssueError("COMPLIANCE_UNIT_NOT_READY");
+    const [first] = await this.problems(tx, input);
+    if (first) throw new SalesInvoiceIssueError(first);
+  };
+
+  // Previews return every known issue. A null unit means compliance is disabled,
+  // whereas undefined means a unit is required but the choice is still pending.
+  async problems(
+    tx: TransactionClient,
+    input: Omit<SalesInvoiceIssueContext, "egsUnitId"> & { egsUnitId: string | null | undefined },
+  ): Promise<string[]> {
+    if (input.egsUnitId === null) return [];
+    const errors: string[] = [];
+    if (input.egsUnitId) {
+      const unit = await tx.egsUnit.findFirst({
+        where: { id: input.egsUnitId, companyId: input.companyId, isActive: true },
+        select: { status: true },
+      });
+      if (unit?.status !== "ACTIVE") errors.push("COMPLIANCE_UNIT_NOT_READY");
+    }
     const seller = await tx.company.findFirstOrThrow({
       where: { id: input.companyId },
       select: {
@@ -67,6 +80,6 @@ export class SalesInvoiceIssueGuard {
       customer: buyer.vatNumber ? buyerParty(buyer) : undefined,
       actualDeliveryDate: input.actualDeliveryDate?.toISOString().slice(0, 10),
     });
-    if (problems[0]) throw new SalesInvoiceIssueError(problems[0]);
-  };
+    return [...errors, ...problems];
+  }
 }

@@ -239,7 +239,7 @@ export function StockCountPage(): React.JSX.Element {
           </button>
         </div>
       ) : (
-        <DataGrid value={counts ?? []} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
+        <DataGrid onRowClick={(e) => void navigate("/inventory/stock-counts/" + (e.data as { id: string }).id)} value={counts ?? []} className="erp-table" stripedRows showGridlines size="small" emptyMessage={t("status.empty")}>
           <Column field="number" header={t("inventory.stockCount.number")} style={{ width: "10rem" }} body={(row: StockCountSummary) => <button type="button" className="erp-button-link coa-code" onClick={() => void navigate(`/inventory/stock-counts/${row.id}`)}>{row.number}</button>} />
           <Column header={t("inventory.stockLevels.warehouse")} body={(row: StockCountSummary) => localizedName({ name: row.warehouseName, nameAr: row.warehouseNameAr }, i18n.language)} />
           <Column header={t("inventory.goodsReceipt.documentDate")} body={(row: StockCountSummary) => formatCalendarDate(row.documentDate, i18n.language)} />

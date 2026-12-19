@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
+import { isOffline } from "../../shared/offline/offline-error";
 import { useAuthStore } from "../../shared/auth/auth-store";
 
 // HTTP surface of apps/api/src/ai (docs/Planning/ai-assistant-plan.md). The provider key is write-only.
@@ -24,12 +25,15 @@ export interface ChangePreview {
   entity: string;
   fields: Array<{ labelKey: string; value: string; before?: string }>;
   warningKeys?: string[];
+  // Checks for a future invoice do not prevent saving the delivery itself.
+  invoiceWarningKeys?: string[];
 }
 
 export type ChangeStatus = "PROPOSED" | "EXECUTED" | "REJECTED" | "SKIPPED" | "FAILED";
 
 export interface ChangeItem {
   key: string;
+  revision?: number;
   tool: string;
   args: Record<string, unknown>;
   preview: ChangePreview;
@@ -41,6 +45,25 @@ export interface ChangeItem {
   errorCode: string | null;
 }
 
+export interface PlanStep {
+  id: string;
+  tool: string;
+  status: ChangeStatus | "PLANNED" | "BLOCKED";
+  dependsOn: string[];
+  key?: string;
+  attemptKeys?: string[];
+  fallbackPath?: string;
+  warningKeys: string[];
+  errorCode?: string;
+  link?: { label: string; path: string };
+}
+
+export interface WorkflowPlan {
+  id: string;
+  goal: string;
+  steps: PlanStep[];
+}
+
 export interface TimelineStep {
   callId?: string;
   tool: string;
@@ -48,6 +71,7 @@ export interface TimelineStep {
   ms?: number;
   errorCode?: string;
   running?: boolean;
+  proposed?: boolean;
 }
 
 export interface ChatMessage {
@@ -74,8 +98,10 @@ export interface ConversationSummary {
 }
 
 export interface ConversationDetail {
-  conversation: { id: string; title: string; mode: AssistantMode; status: "IDLE" | "AWAITING_APPROVAL"; pinned: boolean; running?: boolean };
+  conversation: { id: string; title: string; mode: AssistantMode; status: "IDLE" | "AWAITING_APPROVAL"; pinned: boolean; running?: boolean; archived?: boolean };
   messages: ChatMessage[];
+  plans?: WorkflowPlan[];
+  resumable?: boolean;
 }
 
 export interface AiMe {
@@ -118,15 +144,16 @@ export type ChatEvent =
   | { type: "conversation"; id: string; title: string }
   | { type: "token"; text: string }
   | { type: "tool_start"; callId: string; tool: string }
-  | { type: "tool_end"; callId: string; tool: string; ok: boolean; ms: number; errorCode?: string }
+  | { type: "tool_end"; callId: string; tool: string; ok: boolean; ms: number; errorCode?: string; proposed?: boolean }
   | { type: "display"; block: DisplayBlock }
   | { type: "clarify"; question: string; options: string[] }
   | { type: "needs_mode" }
   | { type: "provider_busy"; next: number }
-  | { type: "proposed"; item: { id: string; tool: string; args: Record<string, unknown>; preview: ChangePreview; risk: "low" | "high"; dependsOn: string[] } }
+  | { type: "plans"; plans: WorkflowPlan[] }
+  | { type: "proposed"; item: { id: string; revision?: number; tool: string; args: Record<string, unknown>; preview: ChangePreview; risk: "low" | "high"; dependsOn: string[] } }
   | { type: "executed"; item: { id: string; tool: string; args: Record<string, unknown>; result: { data: Record<string, unknown>; link?: { label: string; path: string } } } }
   | { type: "outcome"; outcome: { key: string; status: "EXECUTED" | "REJECTED" | "SKIPPED" | "FAILED"; link?: { label: string; path: string } | null; errorCode?: string } }
-  | { type: "preview_updated"; key: string; preview: ChangePreview }
+  | { type: "preview_updated"; key: string; preview: ChangePreview; revision?: number }
   | { type: "step_limit" }
   | { type: "compacted"; compactions: number }
   | { type: "done"; messageId: string; status: "IDLE" | "AWAITING_APPROVAL"; usage: { input: number; output: number } }
@@ -145,8 +172,15 @@ export function useAiMe(enabled: boolean) {
   return useQuery({ queryKey: aiKeys.me, enabled, staleTime: 60_000, queryFn: async () => (await apiClient.get<AiMe>("/v1/ai/me")).data });
 }
 
-export function useConversations(enabled: boolean) {
-  return useQuery({ queryKey: aiKeys.conversations, enabled, queryFn: async () => (await apiClient.get<ConversationSummary[]>("/v1/ai/conversations")).data });
+export function useConversations(archived: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...aiKeys.conversations, "list", archived],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => (await apiClient.get<ConversationSummary[]>("/v1/ai/conversations", {
+      params: { archived, before: pageParam },
+    })).data,
+    getNextPageParam: (page) => page.length < 100 ? undefined : page.at(-1)?.id,
+  });
 }
 
 // Only this stops a turn: closing the tab or refreshing leaves it running on the server.
@@ -155,22 +189,17 @@ export async function stopConversation(id: string): Promise<void> {
 }
 
 export async function fetchConversation(id: string): Promise<ConversationDetail> {
-  return (await apiClient.get<ConversationDetail>(`/v1/ai/conversations/${id}`)).data;
+  return (await apiClient.get<ConversationDetail>(`/v1/ai/conversations/${id}`, { timeout: 15_000 })).data;
+}
+
+export async function recheckConversation(id: string, locale: string): Promise<void> {
+  await apiClient.post(`/v1/ai/conversations/${id}/recheck`, { locale: locale === "ar" ? "ar" : "en" });
 }
 
 export function useUpdateConversation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...patch }: { id: string; title?: string; pinned?: boolean; archived?: boolean }) => { await apiClient.patch(`/v1/ai/conversations/${id}`, patch); },
-    onSuccess: () => qc.invalidateQueries({ queryKey: aiKeys.conversations }),
-  });
-}
-
-export function useDeleteConversation() {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { successKey: "feedback.deleted" },
-    mutationFn: async (id: string) => { await apiClient.delete(`/v1/ai/conversations/${id}`); },
     onSuccess: () => qc.invalidateQueries({ queryKey: aiKeys.conversations }),
   });
 }
@@ -207,6 +236,7 @@ export class ChatHttpError extends Error {
 // response body by hand. Axios is not used because it buffers the whole response.
 // A 401 refreshes the session once through the axios client (same refresh logic) and retries.
 export async function streamChat(path: string, body: unknown, onEvent: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  if (isOffline()) throw new ChatHttpError(0, "NETWORK");
   // FormData (a message with a file) sets its own multipart content type.
   const form = body instanceof FormData;
   const send = (): Promise<Response> =>
@@ -224,7 +254,10 @@ export async function streamChat(path: string, body: unknown, onEvent: (e: ChatE
   }
   if (!res.ok || !res.body) {
     let code = "INTERNAL";
-    try { code = ((await res.json()) as { code?: string; error?: { code?: string } }).code ?? "HTTP_" + res.status; } catch { /* not JSON */ }
+    try {
+      const data = (await res.json()) as { code?: string; error?: { code?: string } };
+      code = data.code ?? data.error?.code ?? "HTTP_" + res.status;
+    } catch { /* not JSON */ }
     throw new ChatHttpError(res.status, code);
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -232,18 +265,15 @@ export async function streamChat(path: string, body: unknown, onEvent: (e: ChatE
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += value;
+    buffer = (buffer + value).replaceAll("\r\n", "\n");
     let index: number;
     while ((index = buffer.indexOf("\n\n")) >= 0) {
       const frame = buffer.slice(0, index);
       buffer = buffer.slice(index + 2);
       const line = frame.split("\n").find((l) => l.startsWith("data: "));
       if (!line) continue;
-      try {
-        onEvent(JSON.parse(line.slice(6)) as ChatEvent);
-      } catch {
-        // A malformed frame is skipped, never shown.
-      }
+      // Treat corrupted state as a broken stream. Never silently skip an outcome.
+      onEvent(JSON.parse(line.slice(6)) as ChatEvent);
     }
   }
 }
@@ -262,18 +292,26 @@ export interface FormSchema {
   maxItems?: number;
 }
 
-export async function fetchItemForm(conversationId: string, key: string): Promise<{ schema: FormSchema; args: Record<string, unknown> }> {
-  return (await apiClient.get<{ schema: FormSchema; args: Record<string, unknown> }>(`/v1/ai/conversations/${conversationId}/items/${key}/form`)).data;
+interface ItemForm {
+  schema: FormSchema;
+  args: Record<string, unknown>;
+  revision?: number;
 }
 
-interface RevisedItem {
+export async function fetchItemForm(conversationId: string, key: string): Promise<ItemForm> {
+  return (await apiClient.get<ItemForm>(`/v1/ai/conversations/${conversationId}/items/${key}/form`)).data;
+}
+
+export interface RevisedItem {
+  key?: string;
+  revision?: number;
   args: Record<string, unknown>;
   preview: ChangePreview;
   dependsOn?: string[];
 }
 
-export async function reviseItem(conversationId: string, key: string, args: Record<string, unknown>, locale: string): Promise<RevisedItem> {
-  return (await apiClient.put<RevisedItem>(`/v1/ai/conversations/${conversationId}/items/${key}`, { args, locale: locale === "ar" ? "ar" : "en" })).data;
+export async function reviseItem(conversationId: string, key: string, args: Record<string, unknown>, locale: string, revision?: number): Promise<RevisedItem> {
+  return (await apiClient.put<RevisedItem>(`/v1/ai/conversations/${conversationId}/items/${key}`, { args, revision, locale: locale === "ar" ? "ar" : "en" })).data;
 }
 
 // Personal tokens for the read-only MCP endpoint. `token` exists only in the create response.

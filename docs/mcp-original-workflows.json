@@ -1,0 +1,37 @@
+{
+  "revision": "fa24ad2f38167b4d0da00d61d7f54d3cc4796f9d",
+  "catalogCount": 69,
+  "purchase": {
+    "first": "PO-FY2026-000010",
+    "cancelAccepted": true,
+    "retry": "PO-FY2026-000010",
+    "reused": true
+  },
+  "sale": {
+    "first": "SO-FY2026-000007",
+    "cancelAccepted": true,
+    "retry": "SO-FY2026-000007",
+    "reused": true
+  },
+  "quotation": {
+    "created": "1.1499",
+    "searched": "1.15"
+  },
+  "arabic": {
+    "أسامة": 1,
+    "اسامة": 0,
+    "أسامه": 0,
+    "اسامه": 1
+  },
+  "invoiceSearch": {
+    "first": "FIX-03",
+    "returned": 10,
+    "matches": 21,
+    "cursorAvailable": false
+  },
+  "assetCategoryDiscovery": false,
+  "receiptBackedDebitNote": {
+    "accepted": false,
+    "error": "ACCOUNT_REQUIRED"
+  }
+}

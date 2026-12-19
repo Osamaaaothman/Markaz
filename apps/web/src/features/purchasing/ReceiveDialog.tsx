@@ -8,6 +8,8 @@ import { DataTable } from "primereact/datatable";
 import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
+import { Money } from "@erp/shared";
+import { trimQuantity } from "./request-lines";
 import { toDateOnlyIsoString } from "../../shared/lib/format-date";
 import { localizedName } from "../../shared/lib/localized-name";
 import type { CreatedInfo } from "../../shared/ui/CreatedDialog";
@@ -18,8 +20,8 @@ const QTY = /^\d{1,15}(\.\d{1,4})?$/;
 
 // Quantity still to receive on a line, as a plain decimal string ("6", "2.5").
 function outstanding(line: PurchaseOrderLine): string {
-  const left = Number(line.quantity) - Number(line.receivedQuantity);
-  return left > 0 ? String(Number(left.toFixed(4))) : "0";
+  const left = Money.of(line.quantity, "SAR").subtract(Money.of(line.receivedQuantity, "SAR"));
+  return left.isPositive() ? trimQuantity(left.toDecimalString(4)) : "0";
 }
 
 // A quantity cell inside a PrimeReact table. The table does not re-render its cells when the parent's
@@ -77,7 +79,7 @@ export function ReceiveDialog({
   });
   const hasBadInput = order.lines.some((l) => {
     const q = quantities[l.id] ?? "";
-    return q !== "" && q !== "0" && !QTY.test(q);
+    return q !== "" && (!QTY.test(q) || Money.of(q, "SAR").compareTo(Money.of(outstanding(l), "SAR")) > 0);
   });
   const status = (receive.error as { response?: { status?: number } } | null)?.response?.status;
 
@@ -107,6 +109,7 @@ export function ReceiveDialog({
 
         <DataTable value={[...order.lines]} className="erp-table" size="small" showGridlines>
           <Column header={t("inventory.items.displayName")} body={(l: PurchaseOrderLine) => `${l.itemCode} — ${localizedName({ name: l.itemName, nameAr: l.itemNameAr }, i18n.language)}`} />
+          <Column header={t("inventory.items.unit")} body={(l: PurchaseOrderLine) => <bdi>{l.unit}</bdi>} />
           <Column header={t("purchasing.outstanding")} align="right" style={{ width: "8rem" }} body={(l: PurchaseOrderLine) => outstanding(l)} />
           <Column
             header={t("purchasing.receiveNow")}
@@ -121,6 +124,7 @@ export function ReceiveDialog({
           />
         </DataTable>
 
+        {hasBadInput ? <p role="alert" className="erp-auth-card__error">{t("purchasing.orders.receiveConflict")}</p> : null}
         {receive.isError ? (
           <p className="erp-auth-card__error">{status === 409 ? t("purchasing.orders.receiveConflict") : t("purchasing.orders.receiveError")}</p>
         ) : null}

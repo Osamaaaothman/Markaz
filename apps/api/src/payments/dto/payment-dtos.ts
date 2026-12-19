@@ -1,6 +1,6 @@
 import { EXPENSE_TAX_MODES, type ExpenseTaxMode } from "@erp/shared";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested , Matches } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested, Matches } from "class-validator";
 import { PAYMENT_METHODS, PAYMENT_COUNTERPARTY_KINDS, type PaymentCounterpartyKind, type PaymentDirection, type PaymentMethod } from "@erp/core";
 import { IsDecimalString } from "../../common/decimal-string.validator.js";
 
@@ -42,6 +42,16 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsDecimalString({ positive: true })
   bankFee?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  bankFeeTaxCodeId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  bankFeeTaxDeductible?: boolean;
 
   @IsOptional()
   @IsDecimalString({ positive: true })

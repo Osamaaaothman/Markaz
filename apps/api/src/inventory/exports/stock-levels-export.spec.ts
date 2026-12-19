@@ -7,6 +7,7 @@ const entry = (over: Partial<StockLevelEntry>): StockLevelEntry => ({
   itemCode: "CEM-50",
   itemName: "Cement 50kg",
   itemNameAr: "أسمنت ٥٠ كجم",
+  baseUnit: "Bag",
   warehouseId: "w1",
   warehouseName: "Main",
   warehouseNameAr: null,
@@ -29,6 +30,7 @@ describe("stock levels export", () => {
     const csv = stockLevelsToCsv([entry({}), entry({ itemCode: "SND", itemRef: "ITM-000002" })], "SAR");
     expect(csv.startsWith("﻿")).toBe(true);
     expect(csv).toContain("ITM-000002");
+    expect(csv).toContain("Bag");
     expect(csv.trimEnd().split("\r\n").pop()).toContain("200.2000");
   });
 
@@ -41,6 +43,7 @@ describe("stock levels export", () => {
     });
     expect(html).toContain('dir="rtl"');
     expect(html).toContain("أسمنت ٥٠ كجم");
+    expect(html).toContain("10.0000 Bag");
     expect(html).not.toContain("<script>");
   });
 });

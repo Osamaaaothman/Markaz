@@ -12,6 +12,7 @@ import { CREATE_ACTIONS } from "./create-actions";
 import { NAV_ITEMS } from "./NavConfig";
 import { useAiStore } from "../../features/ai/ai-store";
 import { useAssistantVisible } from "../../features/ai/use-assistant-visible";
+import { isSearchShortcut } from "./search-shortcut";
 import { useLayoutStore } from "./layout-store";
 
 interface Command {
@@ -49,21 +50,29 @@ export function CommandPalette(): React.JSX.Element | null {
 
   // Global shortcut: Ctrl/Cmd+K anywhere, or "/" when no field has focus.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const typing =
-        e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]") !== null;
-      if (e.isComposing || e.repeat) return;
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
-        e.preventDefault();
-        if (useLayoutStore.getState().paletteOpen) closePalette();
-        else openPalette();
-      } else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        openPalette();
-      }
+    // Claim Ctrl+K before a field or grid can stop the event. Even repeated
+    // keydowns have a browser default, but only the first should toggle search.
+    const onShortcut = (event: KeyboardEvent): void => {
+      if (!isSearchShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (useLayoutStore.getState().paletteOpen) closePalette();
+      else openPalette();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    const onSlash = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.key !== "/") return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      event.preventDefault();
+      openPalette();
+    };
+    window.addEventListener("keydown", onShortcut, { capture: true, passive: false });
+    document.addEventListener("keydown", onSlash);
+    return () => {
+      window.removeEventListener("keydown", onShortcut, true);
+      document.removeEventListener("keydown", onSlash);
+    };
   }, [openPalette, closePalette]);
 
   useLayoutEffect(() => {

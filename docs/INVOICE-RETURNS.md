@@ -19,6 +19,14 @@ Purchasing: debit payables, credit input VAT; expense lines credit the original 
 
 Returns do not automatically move cash. A return against an already paid invoice creates a credit balance handled by the existing party/payment reporting. Old unlinked adjustments still count toward the invoice-wide value cap; they cannot be retroactively assigned physical quantities.
 
+The matched purchase invoice copies the order line's unit and factor. A linked debit note
+copies the invoice snapshot. Returnable quantities, caps and prices remain in the invoice unit.
+The warehouse issues the corresponding base quantity, even when the item's pack changes after
+the order. For example, returning half of an original 1,000-piece carton removes 500 pieces.
+The integration test in `goods-return.integration.spec.ts` also checks all four journal lines
+when a unit invoiced at 12 plus VAT of 1.80 leaves stock at 10. Payables is debited 13.80.
+Inventory, purchase price variance and input VAT are credited 10, 2 and 1.80 respectively.
+
 ## API and integrity
 
 Existing POST endpoints are retained:

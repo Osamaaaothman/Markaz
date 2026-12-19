@@ -1,0 +1,10 @@
+.mk-record-row {
+  cursor: pointer;
+}
+.mk-record-row:hover > td {
+  background-color: var(--surface-hover);
+}
+.mk-record-row:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}

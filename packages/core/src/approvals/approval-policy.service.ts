@@ -3,8 +3,8 @@ import { newId } from "@erp/shared";
 import type { IAuditLogger } from "../contracts.js";
 
 // The document types that can be put behind an approval threshold. Core does not know which modules
-// exist, so the list is held where a module opts in — today only purchase orders.
-export const APPROVABLE_SUBJECT_TYPES = ["purchase_order"] as const;
+// exist, so the list is held where a module opts in — purchase orders and manual journals submitted through MCP.
+export const APPROVABLE_SUBJECT_TYPES = ["purchase_order", "mcp_manual_journal"] as const;
 export type ApprovableSubjectType = (typeof APPROVABLE_SUBJECT_TYPES)[number];
 
 export class ApprovalPolicyError extends Error {

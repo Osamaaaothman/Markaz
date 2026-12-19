@@ -1,8 +1,10 @@
+/* Workflow detail follows the existing Markaz palette and Unslop guidance
+   by Damir Sokolovsky, CC BY 4.0 (https://heydamir.design/unslop). */
 .ai-flow {
   --flow-amber: color-mix(in srgb, var(--mk-warning) 76%, var(--mk-text));
   --flow-tint: color-mix(in srgb, var(--mk-warning) 5%, var(--mk-surface));
   --flow-green: color-mix(in srgb, var(--mk-primary) 92%, var(--mk-text));
-  --flow-inset: clamp(0.7rem, 2vw, 1.25rem);
+  --flow-inset: clamp(0.75rem, 2vw, 1.25rem);
   container: flow / inline-size;
   min-width: 0;
   padding: var(--flow-inset);
@@ -12,11 +14,12 @@
   background: var(--mk-surface);
   text-align: start;
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.65;
+  letter-spacing: 0;
   overflow-wrap: anywhere;
 }
 .ai-flow [hidden] { display: none; }
-.ai-flow small { display: block; font-size: 0.775rem; color: var(--mk-text-muted); font-weight: 450; }
+.ai-flow small { display: block; font-size: 0.8125rem; color: var(--mk-text-muted); font-weight: 400; }
 .ai-flow .pi { font-size: 0.84em; }
 .ai-flow :is(button, a):focus-visible { outline: 2px solid var(--mk-primary); outline-offset: 2px; }
 .ai-flow__header, .ai-flow__footer, .ai-flow__buttons, .ai-flow__row, .ai-flow__note, .ai-flow__care strong {
@@ -24,12 +27,12 @@
 }
 .ai-flow__header, .ai-flow__footer { justify-content: space-between; flex-wrap: wrap; }
 .ai-flow__header > div { flex: 1 1 9rem; min-width: 0; }
-.ai-flow__header strong { font-size: 1.025rem; line-height: 1.35; }
+.ai-flow__header strong { font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
 .ai-flow__header small { margin-block-start: 0.12rem; }
 .ai-flow__btn, .ai-flow__edit, .ai-flow__toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.2rem;
   padding: 0.4rem 0.8rem; border-radius: 9px; border: 1px solid var(--mk-border);
-  font: inherit; font-weight: 650; font-size: 0.8rem; color: var(--mk-text); background: var(--mk-surface);
+  font: inherit; font-weight: 500; font-size: 0.875rem; color: var(--mk-text); background: var(--mk-surface);
   cursor: pointer;
 }
 .ai-flow__btn:disabled, .ai-flow__edit:disabled { opacity: 0.52; cursor: default; }
@@ -38,7 +41,7 @@
 .ai-flow__btn.is-primary { color: var(--mk-on-primary, white); background: var(--mk-primary); border-color: transparent; }
 .ai-flow__btn:not(:disabled):hover { filter: brightness(0.94); }
 .ai-flow__btn.is-danger:not(:disabled):hover { background: var(--mk-danger-soft); filter: none; }
-.ai-flow__progress { margin-block: 1rem 0.8rem; font-size: 0.76rem; color: var(--mk-text-muted); font-variant-numeric: tabular-nums; }
+.ai-flow__progress { margin-block: 1rem 0.75rem; font-size: 0.8125rem; color: var(--mk-text-muted); font-variant-numeric: tabular-nums; }
 .ai-flow__progress > div { display: flex; gap: min(4px, 0.6%); height: 4px; margin-block-start: 0.4rem; overflow: hidden; }
 .ai-flow__progress span { flex: 1; min-width: 0; border-radius: 4px; background: var(--mk-border); }
 .ai-flow__progress [data-status="EXECUTED"] { background: var(--mk-primary); }
@@ -73,16 +76,17 @@
 .ai-flow__toggle:not(:disabled):hover .ai-flow__name strong { color: var(--flow-green); }
 .ai-flow__toggle > i { color: var(--mk-text-muted); font-size: 0.65rem; }
 .ai-flow__name { min-width: 0; }
-.ai-flow__name small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-top: 0.08rem; }
+.ai-flow__name strong { font-weight: 600; font-size: 0.9375rem; }
+.ai-flow__name small { overflow-wrap: anywhere; margin-block-start: 0.125rem; }
 .ai-flow__node {
   display: grid; place-items: center; border-radius: 50%; width: 1.65rem; height: 1.65rem;
-  font-size: 0.8rem; font-weight: 750; background: var(--step-bg); color: var(--node-color);
+  font-size: 0.875rem; font-weight: 600; background: var(--step-bg); color: var(--node-color);
 }
 .ai-flow__node .pi { font-weight: 700; }
 [data-status="queued"] .ai-flow__node { border: 1px solid var(--mk-border); background: var(--mk-surface); }
 [data-status="review"][data-open="true"] .ai-flow__node { background: var(--mk-primary); color: var(--mk-on-primary, white); }
 .ai-flow__status {
-  display: inline-flex; align-items: center; gap: 0.35rem; color: var(--node-color); font-size: 0.75rem;
+  display: inline-flex; align-items: center; gap: 0.5rem; color: var(--node-color); font-size: 0.8125rem;
 }
 [data-status="attention"] .ai-flow__status { border-radius: 6px; padding: 0.2rem 0.48rem; background: var(--mk-warning-soft); }
 .ai-flow__status i, .ai-flow__care .pi { font-size: 0.84rem; }
@@ -112,6 +116,50 @@
 .ai-flow__confirm p { margin: 0.3rem 0; color: var(--mk-text-muted); font-size: 0.82rem; }
 .ai-flow__confirm ul { padding-inline-start: 1.15rem; }
 .ai-flow__confirm li { margin-block: 0.45rem; }
+.ai-flow__issues {
+  border: 1px solid color-mix(in srgb, var(--mk-warning) 40%, var(--mk-surface));
+  border-radius: 12px; padding: 0.75rem 1rem; background: var(--flow-tint); margin-block: 0.75rem;
+}
+.ai-flow__issues strong, .ai-flow__issues li::marker, .ai-steps__issue {
+  color: color-mix(in srgb, var(--mk-warning) 56%, var(--mk-text));
+  font-weight: 600;
+}
+.ai-flow__issues ul { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; }
+.ai-flow__issues :is(button, a) {
+  padding: 0.25rem 0; border: none; text-align: start; color: var(--mk-text); background: transparent;
+  font: inherit; overflow-wrap: anywhere; cursor: pointer;
+}
+.ai-flow__issues button:disabled { cursor: default; }
+.ai-flow__issues button span { font-weight: 500; }
+.ai-flow__issues button:not(:disabled):hover, .ai-flow__attempts summary:hover { text-decoration: underline; }
+.ai-flow__attempts summary { cursor: pointer; }
+.ai-plan-jump {
+  flex: none; display: flex; gap: 0.25rem 0.75rem; align-items: center; flex-wrap: wrap;
+  padding: 0.5rem 1rem; min-height: 3.25rem; font: inherit; font-size: 0.875rem; font-variant-numeric: tabular-nums;
+  background: var(--mk-surface); border: 0; border-block-end: 1px solid var(--mk-border);
+  color: var(--mk-text); cursor: pointer;
+}
+.ai-plan-jump:hover { background: var(--mk-surface-2); }
+.ai-plan-jump .ai-steps__issue { margin-inline-start: auto; font-size: 0.8125rem; }
+.ai-chat--page .ai-plan-jump { padding-inline-start: 3.5rem; }
+[dir="rtl"] .ai-chat--page .ai-plan-jump { padding-inline: 1rem 3.5rem; }
+.ai-chat .ai-plan-jump + .ai-scroll { padding-block-start: 0.5rem; }
+.ai-recoveries { flex: none; max-height: 32%; overflow: auto; }
+.ai-recoveries:not(:empty) + .ai-composer { margin-block-start: 0; padding-block-start: 0.5rem; }
+.ai-chat:has(.ai-recovery) .ai-scroll { padding-block-end: 0.75rem; }
+.ai-chat:has(.ai-recovery) .ai-jump { display: none; }
+.ai-flow__header small { text-align: start; }
+.ai-flow__step:not([data-open=true]) + .ai-flow__step:not([data-open=true]) { border-block-start-color: var(--mk-border); border-radius: 0; }
+.ai-recovery {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem;
+  color: var(--mk-text); background: var(--mk-surface); border-block-start: 1px solid var(--mk-border);
+  font-size: 0.875rem; line-height: 1.65; overflow-wrap: anywhere;
+}
+.ai-recovery span { flex: 1 1 12rem; min-width: 0; }
+.ai-recovery small { display: block; color: var(--mk-text-muted); font-size: 0.8125rem; }
+@media (pointer: coarse) {
+  .ai-flow .ai-flow__btn, .ai-flow__edit, .ai-flow__issues button, .ai-recovery button { min-height: 2.75rem; }
+}
 @container flow (max-width: 29rem) {
   .ai-flow__step { padding-inline: 0.55rem; }
   .ai-flow__row { gap: 0.25rem; }

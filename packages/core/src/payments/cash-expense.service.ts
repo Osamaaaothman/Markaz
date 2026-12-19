@@ -97,14 +97,15 @@ export interface CashExpenseLineDetail {
 
 export interface CashExpenseVatLine {
   readonly id: string;
-  readonly cashExpenseId: string;
+  readonly cashExpenseId: string | null;
+  readonly paymentId: string | null;
   readonly number: string;
   readonly expenseDate: string;
   readonly supplierName: string | null;
   readonly supplierVatNumber: string | null;
   readonly supplierInvoiceNumber: string | null;
   readonly supplierInvoiceDate: string | null;
-  readonly taxRate: string;
+  readonly taxRate: string | null;
   readonly net: string;
   readonly tax: string;
   readonly hasAttachment: boolean;
@@ -340,26 +341,32 @@ export class CashExpenseService {
     };
   }
 
-  // The input VAT paid in cash between two voucher dates, with the supplier invoice behind each line.
-  async vatLines(companyId: string, from: Date, to: Date): Promise<CashExpenseVatReport> {
+  // Only include bank fees for users who may also read payment vouchers.
+  async vatLines(companyId: string, from: Date, to: Date, includePayments = false): Promise<CashExpenseVatReport> {
     const rows = await this.prisma.cashExpenseLine.findMany({
       where: { taxMode: { not: "NONE" }, cashExpense: { companyId, expenseDate: { gte: from, lte: to } } },
       include: { cashExpense: { select: { id: true, number: true, expenseDate: true } } },
       orderBy: [{ cashExpense: { expenseDate: "asc" } }, { id: "asc" }],
     });
-    const attached = new Set(
-      (
-        await this.prisma.attachment.findMany({
-          where: { companyId, ownerType: "CASH_EXPENSE", ownerId: { in: rows.map((r) => r.cashExpenseId) }, deletedAt: null },
-          select: { ownerId: true },
-        })
-      ).map((a) => a.ownerId),
-    );
-    const zero = new Prisma.Decimal(0);
-    return {
-      lines: rows.map((row) => ({
+    // The payment itself owns the VAT. Never join allocations or re-count journal lines.
+    // Keep the original in its own period and subtract the reversal on its posting date.
+    const fees = includePayments ? await this.prisma.payment.findMany({
+      where: { companyId, paymentDate: { gte: from, lte: to }, direction: "PAYMENT", method: "BANK_TRANSFER", bankFeeTax: { gt: 0 } },
+      select: { id: true, number: true, paymentDate: true, bankFee: true, bankFeeTax: true, bankFeeTaxRate: true, reversesPaymentId: true },
+    }) : [];
+    const documents = await this.prisma.attachment.findMany({
+      where: { companyId, deletedAt: null, OR: [
+        { ownerType: "CASH_EXPENSE", ownerId: { in: rows.map((r) => r.cashExpenseId) } },
+        { ownerType: "PAYMENT", ownerId: { in: fees.map((r) => r.id) } },
+      ] },
+      select: { ownerType: true, ownerId: true },
+    });
+    const attached = new Set(documents.map((a) => a.ownerType + ":" + a.ownerId));
+    const lines: CashExpenseVatLine[] = [
+      ...rows.map((row) => ({
         id: row.id,
         cashExpenseId: row.cashExpense.id,
+        paymentId: null,
         number: row.cashExpense.number,
         expenseDate: dateOnly(row.cashExpense.expenseDate),
         supplierName: row.supplierName,
@@ -369,10 +376,31 @@ export class CashExpenseService {
         taxRate: row.taxRate.toFixed(4),
         net: row.amount.toFixed(4),
         tax: row.taxAmount.toFixed(4),
-        hasAttachment: attached.has(row.cashExpenseId),
+        hasAttachment: attached.has("CASH_EXPENSE:" + row.cashExpenseId),
       })),
-      totalNet: rows.reduce((sum, r) => sum.add(r.amount), zero).toFixed(4),
-      totalTax: rows.reduce((sum, r) => sum.add(r.taxAmount), zero).toFixed(4),
+      ...fees.map((fee) => ({
+        id: fee.id,
+        cashExpenseId: null,
+        paymentId: fee.id,
+        number: fee.number,
+        expenseDate: dateOnly(fee.paymentDate),
+        // The payee is not the bank and its invoice is not evidence of the fee.
+        supplierName: null,
+        supplierVatNumber: null,
+        supplierInvoiceNumber: null,
+        supplierInvoiceDate: null,
+        taxRate: fee.bankFeeTaxRate?.toFixed(4) ?? null,
+        net: (fee.reversesPaymentId ? fee.bankFee.negated() : fee.bankFee).toFixed(4),
+        tax: (fee.reversesPaymentId ? fee.bankFeeTax.negated() : fee.bankFeeTax).toFixed(4),
+        hasAttachment: attached.has("PAYMENT:" + fee.id),
+      })),
+    ];
+    lines.sort((a, b) => a.expenseDate.localeCompare(b.expenseDate) || a.number.localeCompare(b.number) || a.id.localeCompare(b.id));
+    const zero = new Prisma.Decimal(0);
+    return {
+      lines,
+      totalNet: lines.reduce((sum, r) => sum.add(r.net), zero).toFixed(4),
+      totalTax: lines.reduce((sum, r) => sum.add(r.tax), zero).toFixed(4),
     };
   }
 

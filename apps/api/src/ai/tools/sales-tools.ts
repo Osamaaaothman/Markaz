@@ -1,6 +1,6 @@
 import { defineReadTool, defineWriteTool, type ErpTool, type ToolContext } from "@erp/ai";
 import { resolveSalesLines, totalsOf, type QuotationService, type SalesLineInput } from "@erp/core";
-import type { PrismaClient } from "@erp/db";
+import { Prisma, type PrismaClient } from "@erp/db";
 import { z } from "zod";
 
 // Sales documents the assistant may prepare. It only creates a quotation (an offer: no ledger entry,
@@ -133,7 +133,7 @@ export function buildSalesTools(s: AiSalesServices): ErpTool[] {
         { id: ctx.actor.userId, companyId: ctx.actor.companyId },
         ctx.correlationId,
       );
-      return { data: { id: q.id, number: q.number, totalGross: q.totalGross }, link: { label: q.number, path: "/sales/quotations" } };
+      return { data: { id: q.id, number: q.number, totalGross: new Prisma.Decimal(q.totalGross).toFixed(2), ledgerGross: new Prisma.Decimal(q.totalGross).toFixed(4), currency: q.currency }, link: { label: q.number, path: "/sales/quotations" } };
     },
   });
 
