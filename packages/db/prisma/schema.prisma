@@ -2952,6 +2952,11 @@ model AiConversation {
   // IDLE, or AWAITING_APPROVAL while proposed changes wait for the user.
   status            String    @default("IDLE")
   nextItemNumber    Int       @default(1) @map("next_item_number")
+  // Durable workflow state lives outside of model history and compaction.
+  plans             Json      @default("[]")
+  resumable         Boolean   @default(false)
+  turnOwner         String?   @map("turn_owner")
+  turnUntil         DateTime? @map("turn_until")
   // Compaction: a model-written summary of every message up to summary_through_seq. Older messages
   // stay in ai_messages (for the user to scroll), but only the summary is sent to the model.
   summary           String?   @map("summary")
@@ -2975,6 +2980,7 @@ model AiConversation {
 // Rows the user sees carry ui_* fields; tool calls and tool results are hidden plumbing.
 model AiMessage {
   id             String   @id
+  requestKey     String?  @unique @map("request_key")
   conversationId String   @map("conversation_id")
   companyId      String   @map("company_id")
   seq            Int
@@ -2999,6 +3005,9 @@ model AiMessage {
 // A change the assistant proposed or ran. Once it leaves PROPOSED it is frozen (DB trigger).
 model AiChangeItem {
   id             String    @id
+  revision       Int       @default(0)
+  // Snapshot of human corrections, retained across failed attempts.
+  editedFields   String[]  @default([]) @map("edited_fields")
   companyId      String    @map("company_id")
   conversationId String    @map("conversation_id")
   messageId      String?   @map("message_id")
