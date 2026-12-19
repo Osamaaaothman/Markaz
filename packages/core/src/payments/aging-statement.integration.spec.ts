@@ -7,7 +7,7 @@ import { AccountMappingService } from "../inventory/account-mapping.service.js";
 import { SupplierInvoiceService } from "../purchasing/supplier-invoice.service.js";
 import { TaxCodeService } from "../purchasing/tax-code.service.js";
 import { SalesInvoiceService } from "../sales/sales-invoice.service.js";
-import { salesIssueInstant } from "../sales/sales-lines.js";
+import * as salesLines from "../sales/sales-lines.js";
 import { AgingService } from "./aging.service.js";
 import { PartyNotFoundError, PartyStatementService } from "./party-statement.service.js";
 import { PaymentService } from "./payment.service.js";
@@ -41,6 +41,23 @@ describeIfDb("Ageing and party statements — real database", () => {
   let invoiceBId: string;
 
   const service = (price: string) => ({ description: "Consulting", quantity: "1", unitPrice: price, taxCodeId: vat0 });
+
+  // Fix only the issuance clock. The service still converts the chosen fiscal date
+  // in PostgreSQL and inserts an immutable document using normal app privileges.
+  async function issueAt<T extends { id: string }>(instant: Date, post: () => Promise<T>): Promise<T> {
+    const convert = salesLines.salesIssueInstant;
+    const clock = jest.spyOn(salesLines, "salesIssueInstant").mockImplementationOnce(
+      (tx, company, date) => convert(tx, company, date, instant),
+    );
+    try {
+      const document = await post();
+      const stored = await prisma.salesInvoice.findUniqueOrThrow({ where: { id: document.id }, select: { invoiceDate: true } });
+      expect(stored.invoiceDate).toEqual(instant);
+      return document;
+    } finally {
+      clock.mockRestore();
+    }
+  }
 
   beforeAll(async () => {
     await prisma.company.create({ data: { id: companyId, name: `Ageing Test ${companyId}`, defaultCurrency: "SAR" } });
@@ -76,17 +93,18 @@ describeIfDb("Ageing and party statements — real database", () => {
 
     // Customer: A 1000 (Jan 10, due Feb 9), B 500 (Mar 20, due Apr 19), C 200 (Dec 10, after the report date).
     const a = await sales.createInvoice({ customerId, invoiceDate: on(1, 10), dueDate: on(2, 9), lines: [service("1000")] }, actor, cid(), newId());
-    const b = await sales.createInvoice({ customerId, invoiceDate: on(3, 20), dueDate: on(4, 19), lines: [service("500")] }, actor, cid(), newId());
-    invoiceBId = b.id;
     // Last millisecond on March 20 in Riyadh. March 19 must exclude it.
-    await prisma.salesInvoice.update({ where: { id: b.id }, data: { invoiceDate: new Date(Date.UTC(year, 2, 20, 20, 59, 59, 999)) } });
+    const b = await issueAt(new Date(Date.UTC(year, 2, 20, 20, 59, 59, 999)), () =>
+      sales.createInvoice({ customerId, invoiceDate: on(3, 20), dueDate: on(4, 19), lines: [service("500")] }, actor, cid(), newId()),
+    );
+    invoiceBId = b.id;
     await sales.createInvoice({ customerId, invoiceDate: on(12, 10), dueDate: on(12, 31), lines: [service("200")] }, actor, cid(), newId());
     await payments.create({ direction: "RECEIPT", partyId: customerId, paymentDate: on(3, 1), amount: "300", cashAccountId: acc.bank!, method: "BANK_TRANSFER", allocations: [{ invoiceId: a.id, amount: "300" }] }, actor, cid(), newId());
     await payments.create({ direction: "RECEIPT", partyId: customerId, paymentDate: on(3, 15), amount: "100", cashAccountId: acc.bank!, method: "BANK_TRANSFER", allocations: [] }, actor, cid(), newId());
-    const credit = await sales.createCreditNote({ originalInvoiceId: b.id, creditDate: on(3, 25), lines: [{ description: "Discount", quantity: "1", unitPrice: "50", taxCodeId: vat0 }] }, actor, cid(), newId());
-
     // March 25 begins on the previous UTC day.
-    await prisma.salesInvoice.update({ where: { id: credit.id }, data: { invoiceDate: new Date(Date.UTC(year, 2, 24, 21)) } });
+    await issueAt(new Date(Date.UTC(year, 2, 24, 21)), () =>
+      sales.createCreditNote({ originalInvoiceId: b.id, creditDate: on(3, 25), lines: [{ description: "Discount", quantity: "1", unitPrice: "50", taxCodeId: vat0 }] }, actor, cid(), newId()),
+    );
 
     // Supplier: 400 (Feb 1, due Mar 3), 150 paid on Mar 10.
     const s = await purchases.create(
@@ -105,9 +123,9 @@ describeIfDb("Ageing and party statements — real database", () => {
 
   it("posts the chosen fiscal day even when UTC and Riyadh have different dates", async () => {
     const midnight = new Date(Date.UTC(year, 2, 25, 21));
-    expect((await salesIssueInstant(prisma, companyId, on(3, 20), midnight)).toISOString())
+    expect((await salesLines.salesIssueInstant(prisma, companyId, on(3, 20), midnight)).toISOString())
       .toBe(new Date(Date.UTC(year, 2, 19, 21)).toISOString());
-    expect((await salesIssueInstant(prisma, companyId, on(3, 20), new Date(midnight.getTime() - 1))).toISOString())
+    expect((await salesLines.salesIssueInstant(prisma, companyId, on(3, 20), new Date(midnight.getTime() - 1))).toISOString())
       .toBe(new Date(Date.UTC(year, 2, 20, 20, 59, 59, 999)).toISOString());
   });
 

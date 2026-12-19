@@ -1,7 +1,7 @@
 import { Prisma } from "@erp/db";
 import type { TransactionClient } from "../contracts.js";
 import { SalesError } from "./sales-lines.js";
-import type { CreateSalesInvoiceInput } from "./sales-invoice.service.js";
+import type { CreateSalesInvoiceInput } from "./sales-invoice-input.js";
 
 interface BillingSource {
   readonly id: string;
