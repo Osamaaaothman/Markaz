@@ -1,0 +1,401 @@
+{
+  "scoring": "A supplier reconciliation requires the underlying invoices, notes and payments. Costs include failed attempts. Unknown usage is null.",
+  "results": [
+    {
+      "mode": "initial loaded timeout",
+      "run": "first",
+      "attempts": 1,
+      "completed": 0,
+      "selectionErrors": 0,
+      "selectionsScored": 0,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 0,
+      "discoveryCalls": 0,
+      "calls": 0,
+      "retries": 0,
+      "turns": 1,
+      "localDefinitionTokens": 14465,
+      "localResultTokens": 0,
+      "inputTokens": null,
+      "outputTokens": null,
+      "cachedInput": null,
+      "reportedUsageRuns": 0,
+      "reportedCacheRuns": 0,
+      "attachmentBytes": 0,
+      "latencyMs": 180157,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": false,
+          "answerMatched": false,
+          "providerFailure": "AbortError"
+        }
+      ],
+      "reportedInputPerCompletedTask": null
+    },
+    {
+      "mode": "baseline loaded",
+      "run": "first",
+      "attempts": 1,
+      "completed": 0,
+      "selectionErrors": 0,
+      "selectionsScored": 0,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 0,
+      "discoveryCalls": 0,
+      "calls": 0,
+      "retries": 0,
+      "turns": 1,
+      "localDefinitionTokens": 13820,
+      "localResultTokens": 0,
+      "inputTokens": null,
+      "outputTokens": null,
+      "cachedInput": null,
+      "reportedUsageRuns": 0,
+      "reportedCacheRuns": 0,
+      "attachmentBytes": 0,
+      "latencyMs": 311073,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": false,
+          "answerMatched": false,
+          "providerFailure": "TimeoutError"
+        }
+      ],
+      "reportedInputPerCompletedTask": null
+    },
+    {
+      "mode": "hybrid",
+      "run": "first",
+      "attempts": 4,
+      "completed": 1,
+      "selectionErrors": 1,
+      "selectionsScored": 4,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 1,
+      "discoveryCalls": 2,
+      "calls": 14,
+      "retries": 5,
+      "turns": 17,
+      "localDefinitionTokens": 42887,
+      "localResultTokens": 2550,
+      "inputTokens": 66002,
+      "outputTokens": 944,
+      "cachedInput": 50670,
+      "reportedUsageRuns": 4,
+      "reportedCacheRuns": 4,
+      "attachmentBytes": 0,
+      "latencyMs": 613474,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": true,
+          "answerMatched": true
+        },
+        {
+          "task": "latest",
+          "completed": false,
+          "answerMatched": false
+        },
+        {
+          "task": "supplier",
+          "completed": false,
+          "answerMatched": true,
+          "readUnderlyingSources": false
+        },
+        {
+          "task": "purchase",
+          "completed": false,
+          "answerMatched": false
+        }
+      ],
+      "reportedInputPerCompletedTask": 66002
+    },
+    {
+      "mode": "hybrid",
+      "run": "repeat",
+      "attempts": 4,
+      "completed": 1,
+      "selectionErrors": 1,
+      "selectionsScored": 4,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 0,
+      "discoveryCalls": 0,
+      "calls": 34,
+      "retries": 24,
+      "turns": 17,
+      "localDefinitionTokens": 12631,
+      "localResultTokens": 2820,
+      "inputTokens": 33721,
+      "outputTokens": 1707,
+      "cachedInput": 29663,
+      "reportedUsageRuns": 4,
+      "reportedCacheRuns": 4,
+      "attachmentBytes": 0,
+      "latencyMs": 468036,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": true,
+          "answerMatched": true
+        },
+        {
+          "task": "latest",
+          "completed": false,
+          "answerMatched": false
+        },
+        {
+          "task": "supplier",
+          "completed": false,
+          "answerMatched": true,
+          "readUnderlyingSources": false
+        },
+        {
+          "task": "purchase",
+          "completed": false,
+          "answerMatched": false
+        }
+      ],
+      "reportedInputPerCompletedTask": 33721
+    },
+    {
+      "mode": "deferred",
+      "run": "first",
+      "attempts": 4,
+      "completed": 1,
+      "selectionErrors": 1,
+      "selectionsScored": 4,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 2,
+      "discoveryCalls": 6,
+      "calls": 21,
+      "retries": 3,
+      "turns": 24,
+      "localDefinitionTokens": 60674,
+      "localResultTokens": 9780,
+      "inputTokens": 117127,
+      "outputTokens": 1816,
+      "cachedInput": 82946,
+      "reportedUsageRuns": 4,
+      "reportedCacheRuns": 4,
+      "attachmentBytes": 0,
+      "latencyMs": 1316933,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": true,
+          "answerMatched": true
+        },
+        {
+          "task": "latest",
+          "completed": false,
+          "answerMatched": false
+        },
+        {
+          "task": "supplier",
+          "completed": false,
+          "answerMatched": false,
+          "readUnderlyingSources": false
+        },
+        {
+          "task": "purchase",
+          "completed": false,
+          "answerMatched": false
+        }
+      ],
+      "reportedInputPerCompletedTask": 117127
+    },
+    {
+      "mode": "deferred",
+      "run": "repeat",
+      "attempts": 4,
+      "completed": 1,
+      "selectionErrors": 1,
+      "selectionsScored": 4,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 2,
+      "discoveryCalls": 6,
+      "calls": 24,
+      "retries": 6,
+      "turns": 26,
+      "localDefinitionTokens": 64672,
+      "localResultTokens": 7345,
+      "inputTokens": 120944,
+      "outputTokens": 1681,
+      "cachedInput": 107458,
+      "reportedUsageRuns": 4,
+      "reportedCacheRuns": 4,
+      "attachmentBytes": 0,
+      "latencyMs": 831493,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": true,
+          "answerMatched": true
+        },
+        {
+          "task": "latest",
+          "completed": false,
+          "answerMatched": false
+        },
+        {
+          "task": "supplier",
+          "completed": false,
+          "answerMatched": false,
+          "readUnderlyingSources": false
+        },
+        {
+          "task": "purchase",
+          "completed": false,
+          "answerMatched": false
+        }
+      ],
+      "reportedInputPerCompletedTask": 120944
+    },
+    {
+      "mode": "combined",
+      "run": "first",
+      "attempts": 4,
+      "completed": 2,
+      "selectionErrors": 1,
+      "selectionsScored": 4,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 0,
+      "discoveryCalls": 0,
+      "calls": 14,
+      "retries": 8,
+      "turns": 17,
+      "localDefinitionTokens": 15385,
+      "localResultTokens": 975,
+      "inputTokens": 32359,
+      "outputTokens": 1060,
+      "cachedInput": 29289,
+      "reportedUsageRuns": 4,
+      "reportedCacheRuns": 4,
+      "attachmentBytes": 0,
+      "latencyMs": 310207,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": true,
+          "answerMatched": true
+        },
+        {
+          "task": "latest",
+          "completed": false,
+          "answerMatched": false
+        },
+        {
+          "task": "supplier",
+          "completed": true,
+          "answerMatched": true,
+          "readUnderlyingSources": true
+        },
+        {
+          "task": "purchase",
+          "completed": false,
+          "answerMatched": false
+        }
+      ],
+      "reportedInputPerCompletedTask": 16180
+    },
+    {
+      "mode": "combined",
+      "run": "repeat",
+      "attempts": 4,
+      "completed": 2,
+      "selectionErrors": 1,
+      "selectionsScored": 4,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 0,
+      "discoveryCalls": 0,
+      "calls": 14,
+      "retries": 7,
+      "turns": 17,
+      "localDefinitionTokens": 15385,
+      "localResultTokens": 844,
+      "inputTokens": 29628,
+      "outputTokens": 825,
+      "cachedInput": 28209,
+      "reportedUsageRuns": 4,
+      "reportedCacheRuns": 4,
+      "attachmentBytes": 0,
+      "latencyMs": 193884,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": true,
+          "answerMatched": true
+        },
+        {
+          "task": "latest",
+          "completed": false,
+          "answerMatched": false
+        },
+        {
+          "task": "supplier",
+          "completed": true,
+          "answerMatched": true,
+          "readUnderlyingSources": true
+        },
+        {
+          "task": "purchase",
+          "completed": false,
+          "answerMatched": false
+        }
+      ],
+      "reportedInputPerCompletedTask": 14814
+    },
+    {
+      "mode": "loaded",
+      "run": "first",
+      "attempts": 1,
+      "completed": 0,
+      "selectionErrors": 0,
+      "selectionsScored": 0,
+      "argumentErrors": 0,
+      "argumentsScored": 0,
+      "toolErrors": 0,
+      "discoveryCalls": 0,
+      "calls": 0,
+      "retries": 0,
+      "turns": 1,
+      "localDefinitionTokens": 14585,
+      "localResultTokens": 0,
+      "inputTokens": null,
+      "outputTokens": null,
+      "cachedInput": null,
+      "reportedUsageRuns": 0,
+      "reportedCacheRuns": 0,
+      "attachmentBytes": 0,
+      "latencyMs": 309841,
+      "providerCost": null,
+      "tasks": [
+        {
+          "task": "known",
+          "completed": false,
+          "answerMatched": false,
+          "providerFailure": "TimeoutError"
+        }
+      ],
+      "reportedInputPerCompletedTask": null
+    }
+  ]
+}

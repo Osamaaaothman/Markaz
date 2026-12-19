@@ -56,21 +56,21 @@ export class PartyStatementService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async statement(companyId: string, partyId: string, side: InvoiceSide, from: Date, to: Date): Promise<PartyStatement> {
-    const party = await this.prisma.party.findFirst({ where: { id: partyId, companyId }, select: { id: true, name: true, nameAr: true } });
+    const party = await this.prisma.party.findFirst({ where: { id: partyId, companyId }, select: { id: true, name: true, nameAr: true, company: { select: { timezone: true } } } });
     if (!party) throw new PartyNotFoundError();
-    const salesBefore = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate() + 1));
+    const zone = party.company.timezone;
 
     const rows =
       side === "SALES"
         ? await this.prisma.$queryRaw<Row[]>`
             SELECT kind, id, number, doc_date, reference, charge::text AS charge, settlement::text AS settlement FROM (
               SELECT CASE WHEN si.document_type = 'CREDIT_NOTE' THEN 'CREDIT_NOTE' WHEN si.document_type = 'DEBIT_NOTE' THEN 'DEBIT_NOTE' ELSE 'INVOICE' END AS kind,
-                     si.id, si.number, si.invoice_date AS doc_date, NULL::text AS reference,
+                     si.id, si.number, (si.invoice_date AT TIME ZONE ${zone})::date AS doc_date, NULL::text AS reference,
                      -- A debit note increases what the customer owes, same side as an invoice; a credit note reduces it.
                      CASE WHEN si.document_type IN ('INVOICE', 'DEBIT_NOTE') THEN si.total_gross ELSE 0 END AS charge,
                      CASE WHEN si.document_type = 'CREDIT_NOTE' THEN si.total_gross ELSE 0 END AS settlement,
                      si.created_at
-              FROM sales_invoices si WHERE si.company_id = ${companyId} AND si.customer_id = ${partyId} AND si.invoice_date < ${salesBefore}
+              FROM sales_invoices si WHERE si.company_id = ${companyId} AND si.customer_id = ${partyId} AND si.invoice_date < ((${to}::date + 1)::timestamp AT TIME ZONE ${zone})
                 AND NOT EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.sales_invoice_id = si.id)
               UNION ALL
               SELECT p.direction, p.id, p.number, p.payment_date, p.reference,

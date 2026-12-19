@@ -8,6 +8,7 @@ import type {
   TransactionClient,
 } from "../contracts.js";
 import { ControlAccountError } from "./control-accounts.js";
+import { PrismaAuditLogger } from "../audit/audit-logger.js";
 import { findOpenFiscalPeriod } from "./fiscal-period.util.js";
 
 export class InvalidPostingCommandError extends Error {}
@@ -142,10 +143,12 @@ export class PrismaAccountingEngine implements IAccountingEngine {
     actorId: string,
     correlationId: string,
     controlOverrideReason?: string,
+    companyId?: string,
   ): Promise<PostingResult> {
     return this.prisma.$transaction(async (tx) => {
-      const original = await tx.journalEntry.findUnique({
-        where: { id: entryId },
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reverse:${entryId}`}, 0))::text`;
+      const original = await tx.journalEntry.findFirst({
+        where: { id: entryId, ...(companyId ? { companyId } : {}) },
         include: { lines: { include: { account: { select: { code: true, controlSource: true } } } }, fiscalPeriod: { include: { fiscalYear: true } } },
       });
       if (!original) {
@@ -156,6 +159,9 @@ export class PrismaAccountingEngine implements IAccountingEngine {
       const controlled = original.lines.find((l) => l.account.controlSource)?.account;
       const overrideReason = controlled ? controlOverrideReason?.trim() : undefined;
       if (controlled && !overrideReason) throw new ControlAccountError(controlled.code, controlled.controlSource!);
+      const prior = await tx.journalEntry.findMany({ where: { companyId: original.companyId, reversalOfEntryId: entryId }, select: { id: true, number: true }, take: 2 });
+      if (prior.length > 1) throw new InvalidPostingCommandError("Multiple historical reversals require accounting review");
+      if (prior[0]) return { journalEntryId: prior[0].id, number: prior[0].number };
 
       // Reversal posts to the CURRENT open period, not necessarily the original
       // entry's period — docs/05-ACCOUNTING-INTEGRITY-RULES.md §2/§3: a reversal is
@@ -191,7 +197,7 @@ export class PrismaAccountingEngine implements IAccountingEngine {
           sourceDocumentId: original.sourceDocumentId,
           actorId,
           correlationId,
-          idempotencyKey: `reversal:${entryId}:${newId()}`,
+          idempotencyKey: `reversal:${entryId}`,
           reversalOfEntryId: original.id,
           controlOverrideReason: overrideReason ?? null,
         },
@@ -215,6 +221,8 @@ export class PrismaAccountingEngine implements IAccountingEngine {
         })),
       });
 
+      await new PrismaAuditLogger(tx).log({ actorId, correlationId, entityType: "JournalEntry", entityId: original.id,
+        action: "journal_entry.reversed", after: { originalEntryId: original.id, reversingEntryId: reversalId } });
       return { journalEntryId: reversalId, number };
     });
   }

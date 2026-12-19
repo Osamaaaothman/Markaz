@@ -1,0 +1,286 @@
+{
+  "review": "Markaz-MCP-Full-Review.html",
+  "encoding": "o200k_base",
+  "catalogSize": 69,
+  "rawCatalogTokens": 14795,
+  "definitionTokens": 13518,
+  "historicalPdfBase64Hypothesis": 661381,
+  "observed": {
+    "dashboard_overview": {
+      "calls": 1,
+      "ok": 1
+    },
+    "reports_monthlyRevenueExpense": {
+      "calls": 1,
+      "ok": 1
+    },
+    "parties_search": {
+      "calls": 3,
+      "ok": 3
+    },
+    "employees_search": {
+      "calls": 2,
+      "ok": 2
+    },
+    "items_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "salesInvoices_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "accounts_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "inventory_stockLevels": {
+      "calls": 2,
+      "ok": 2
+    },
+    "reports_incomeStatement": {
+      "calls": 1,
+      "ok": 1
+    },
+    "reports_balanceSheet": {
+      "calls": 1,
+      "ok": 1
+    },
+    "reports_cashFlow": {
+      "calls": 1,
+      "ok": 1
+    },
+    "reports_aging": {
+      "calls": 1,
+      "ok": 1
+    },
+    "parties_statement": {
+      "calls": 6,
+      "ok": 6
+    },
+    "accounts_statement": {
+      "calls": 4,
+      "ok": 4
+    },
+    "purchaseOrders_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "salesInvoices_get": {
+      "calls": 1,
+      "ok": 1
+    },
+    "taxCodes_list": {
+      "calls": 1,
+      "ok": 1
+    },
+    "journalEntries_search": {
+      "calls": 2,
+      "ok": 2
+    },
+    "reports_trialBalance": {
+      "calls": 2,
+      "ok": 2
+    },
+    "quotations_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "salesOrders_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "deliveryNotes_search": {
+      "calls": 2,
+      "ok": 2
+    },
+    "supplierInvoices_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "payments_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "cashExpenses_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "inventory_stockMovements": {
+      "calls": 2,
+      "ok": 2
+    },
+    "inventory_warehouses": {
+      "calls": 1,
+      "ok": 1
+    },
+    "goodsReceipts_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "purchaseRequests_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "fixedAssets_search": {
+      "calls": 1,
+      "ok": 1
+    },
+    "hr_payrollRuns": {
+      "calls": 5,
+      "ok": 5
+    },
+    "hr_salaryAdvances": {
+      "calls": 2,
+      "ok": 2
+    },
+    "purchasing_invoiceableLines": {
+      "calls": 4,
+      "ok": 4
+    },
+    "parties_createCustomer": {
+      "calls": 2,
+      "ok": 2
+    },
+    "parties_createSupplier": {
+      "calls": 2,
+      "ok": 2
+    },
+    "hr_createEmployee": {
+      "calls": 2,
+      "ok": 2
+    },
+    "inventory_createItem": {
+      "calls": 2,
+      "ok": 2
+    },
+    "accounting_createAccount": {
+      "calls": 2,
+      "ok": 2
+    },
+    "sales_createQuotation": {
+      "calls": 4,
+      "ok": 4
+    },
+    "purchasing_createSupplierInvoice": {
+      "calls": 3,
+      "ok": 3
+    },
+    "sales_cancelQuotation": {
+      "calls": 2,
+      "ok": 2
+    },
+    "sales_rejectQuotation": {
+      "calls": 2,
+      "ok": 2
+    },
+    "sales_convertQuotation": {
+      "calls": 2,
+      "ok": 2
+    },
+    "sales_createOrder": {
+      "calls": 4,
+      "ok": 4
+    },
+    "sales_cancelOrder": {
+      "calls": 3,
+      "ok": 3
+    },
+    "sales_createDeliveryNote": {
+      "calls": 3,
+      "ok": 2
+    },
+    "sales_createInvoice": {
+      "calls": 2,
+      "ok": 2
+    },
+    "sales_createCreditNote": {
+      "calls": 2,
+      "ok": 2
+    },
+    "sales_createDebitNote": {
+      "calls": 2,
+      "ok": 2
+    },
+    "payments_customerReceipt": {
+      "calls": 2,
+      "ok": 2
+    },
+    "payments_supplierPayment": {
+      "calls": 2,
+      "ok": 2
+    },
+    "payments_reverse": {
+      "calls": 3,
+      "ok": 3
+    },
+    "purchasing_createRequest": {
+      "calls": 2,
+      "ok": 2
+    },
+    "purchasing_createOrder": {
+      "calls": 5,
+      "ok": 5
+    },
+    "purchasing_approveOrder": {
+      "calls": 3,
+      "ok": 2
+    },
+    "purchasing_cancelOrder": {
+      "calls": 3,
+      "ok": 3
+    },
+    "purchasing_receiveOrder": {
+      "calls": 3,
+      "ok": 2
+    },
+    "purchasing_supplierDebitNote": {
+      "calls": 3,
+      "ok": 2
+    },
+    "inventory_updateItem": {
+      "calls": 2,
+      "ok": 2
+    },
+    "inventory_updateWarehouse": {
+      "calls": 2,
+      "ok": 2
+    },
+    "parties_update": {
+      "calls": 2,
+      "ok": 2
+    },
+    "inventory_stockIssue": {
+      "calls": 2,
+      "ok": 2
+    },
+    "accounting_journalEntry": {
+      "calls": 2,
+      "ok": 2
+    },
+    "accounting_reverseJournalEntry": {
+      "calls": 2,
+      "ok": 1
+    },
+    "hr_salaryAdvance": {
+      "calls": 2,
+      "ok": 2
+    },
+    "hr_payrollRun": {
+      "calls": 3,
+      "ok": 2
+    },
+    "assets_create": {
+      "calls": 2,
+      "ok": 1
+    },
+    "assets_capitalize": {
+      "calls": 2,
+      "ok": 1
+    },
+    "assets_depreciationRun": {
+      "calls": 2,
+      "ok": 1
+    }
+  }
+}

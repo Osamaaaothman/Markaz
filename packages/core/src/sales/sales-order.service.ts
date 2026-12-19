@@ -57,6 +57,7 @@ export interface SalesOrderListPage {
 }
 
 export interface SalesOrderCreated {
+  readonly replayed?: boolean;
   readonly id: string;
   readonly number: string;
   readonly status: SalesOrderStatus;
@@ -88,24 +89,25 @@ export class SalesOrderService {
     private readonly audit: IAuditLogger,
   ) {}
 
-  async create(input: CreateSalesOrderInput, actor: SalesActor, correlationId: string, submissionKey?: string): Promise<SalesOrderCreated> {
+  async create(input: CreateSalesOrderInput, actor: SalesActor, correlationId: string, submissionKey?: string, requestHash?: string): Promise<SalesOrderCreated> {
     let replay = false;
     let override: CreditOverride | null = null;
     const created = await this.prisma.$transaction(async (tx) => {
       await lockSubmission(tx, actor.companyId, "sales_order", submissionKey);
       if (submissionKey) {
         const existing = await tx.salesOrder.findFirst({ where: { companyId: actor.companyId, submissionKey } });
+        if (existing && requestHash && existing.requestHash !== requestHash) throw Object.assign(new Error("Operation key already used with different arguments"), { code: "OPERATION_KEY_CONFLICT" });
         if (existing) { replay = true; return { id: existing.id, number: existing.number, status: existing.status as SalesOrderStatus }; }
       }
       await lockCustomer(tx, actor.companyId, input.customerId);
       const lines = await resolveSalesLines(tx, actor.companyId, input.lines);
       await assertSellingPrices(tx, actor.companyId, lines);
       override = await enforceCredit(this.prisma, tx, { companyId: actor.companyId, customerId: input.customerId, gross: totalsOf(lines).gross, date: input.orderDate, actorId: actor.id, overrideReason: input.creditOverrideReason });
-      return this.insert(tx, actor, correlationId, input.customerId, input.orderDate, blankToNull(input.notes), lines, submissionKey);
+      return this.insert(tx, actor, correlationId, input.customerId, input.orderDate, blankToNull(input.notes), lines, submissionKey, undefined, requestHash);
     });
     if (!replay) await this.audit.log({ actorId: actor.id, action: "sales_order.created", entityType: "SalesOrder", entityId: created.id, after: { ...created }, correlationId });
     await auditCreditOverride(this.audit, override, { type: "SalesOrder", id: created.id }, actor.id, correlationId);
-    return created;
+    return { ...created, replayed: replay };
   }
 
   // Turns an OPEN quotation, or part of it, into an order at the quoted prices. Without a selection
@@ -164,6 +166,7 @@ export class SalesOrderService {
     lines: Awaited<ReturnType<typeof resolveSalesLines>>,
     submissionKey?: string,
     quotationId?: string,
+    requestHash?: string,
   ): Promise<SalesOrderCreated> {
     const totals = totalsOf(lines);
     const currency = await companyCurrency(tx, actor.companyId);
@@ -175,6 +178,7 @@ export class SalesOrderService {
         id,
         submissionKey: submissionKey ?? null,
         quotationId: quotationId ?? null,
+        requestHash: requestHash ?? null,
         companyId: actor.companyId,
         number,
         customerId,

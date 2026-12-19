@@ -55,6 +55,7 @@ export interface IAccountingEngine {
     actorId: string,
     correlationId: string,
     controlOverrideReason?: string,
+    companyId?: string,
   ): Promise<PostingResult>;
 }
 

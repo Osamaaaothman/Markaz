@@ -83,7 +83,10 @@ try {
             style: document.documentElement.dataset.design,
             mode: document.documentElement.dataset.themeMode,
             rowPadding: parseFloat(table.paddingBlockStart),
+            rowHeight: parseFloat(table.height),
             treePadding: parseFloat(tree.paddingBlockStart),
+            treeRule: parseFloat(tree.borderInlineEndWidth),
+            treeSpace: css(".p-treetable table").borderSpacing,
             rule: parseFloat(table.borderInlineEndWidth),
             space: css('[data-testid="gallery-grid"] table').borderSpacing,
             button: css('[data-testid="gallery-actions"] .p-button').borderRadius,
@@ -101,13 +104,17 @@ try {
         assert.equal(metrics.button, { balance: "6px", canvas: "999px", precision: "2px" }[style]);
         assert.equal(metrics.segment, metrics.button, "Segmented controls must follow the design");
         assert.equal(metrics.input, { balance: "6px", canvas: "12px", precision: "2px" }[style]);
+        // Lists express density through row height; tree views retain their own spacing.
+        assert.equal(metrics.rowPadding, 4, "Lists must not retain Lara padding");
+        assert.equal(metrics.rowHeight, { balance: 52, canvas: 62, precision: 42 }[style]);
+        assert.equal(metrics.rule, 0, "Lists have horizontal separators only");
+        assert.equal(metrics.space, "0px", "List rows have no gaps");
         assert(
-          Math.abs(metrics.rowPadding - { balance: 11.2, canvas: 13.6, precision: 8 }[style]) < 0.2,
-          "Small/gridlined tables must not retain Lara padding",
+          Math.abs(metrics.treePadding - { balance: 11.2, canvas: 13.6, precision: 8 }[style]) < 0.2,
+          "Tree tables must retain design-specific padding",
         );
-        assert.equal(metrics.treePadding, metrics.rowPadding);
-        assert.equal(metrics.rule > 0, style === "precision");
-        assert.equal(metrics.space.includes("6px"), style === "canvas");
+        assert.equal(metrics.treeRule > 0, style === "precision");
+        assert.equal(metrics.treeSpace.includes("6px"), style === "canvas");
         assert(metrics.documentWidth <= metrics.viewport + 2, "Desktop overflow");
         const evenCell = page
           .locator('[data-testid="gallery-grid"] tbody tr')

@@ -477,6 +477,7 @@
         "sales_credit_note": "إشعار دائن مبيعات",
         "customer_receipt": "سند قبض عميل",
         "supplier_payment": "دفعة مورد",
+        "bank_adjustment": "قيد تسوية بنكية",
         "payroll_run": "دورة رواتب",
         "salary_advance": "سلفة راتب",
         "end_of_service_settlement": "تسوية نهاية الخدمة"
@@ -595,6 +596,9 @@
         "payment": "المدفوعات",
         "customer_receipt": "سندات قبض العملاء",
         "supplier_payment": "مدفوعات الموردين",
+        "bank_reconciliation": "التسوية البنكية",
+        "credit_control": "الرقابة الائتمانية",
+        "credit_limit": "حد الائتمان",
         "aging_report": "تقارير أعمار الديون",
         "party_statement": "كشوف حساب العملاء والموردين",
         "attachment": "المستندات المرفقة",
@@ -630,6 +634,7 @@
         "cancel": "إلغاء",
         "delete": "حذف",
         "manage": "إدارة",
+        "override": "تجاوز",
         "use": "الاستخدام (أسئلة)",
         "interact": "اقتراح تغييرات",
         "sell": "البيع وفتح الوردية الشخصية وإغلاقها",
@@ -1011,7 +1016,8 @@
       "title": "حدود الموافقة",
       "subtitle": "فوق هذا المبلغ ينتظر المستند الاعتماد. اتركه فارغاً لعدم طلب اعتماد أبداً.",
       "subjects": {
-        "purchase_order": "أوامر الشراء"
+        "purchase_order": "أوامر الشراء",
+        "mcp_manual_journal": "القيود اليدوية المقدمة عبر المساعد (MCP)"
       },
       "noThreshold": "لا يوجد حد: لا تحتاج الأوامر إلى اعتماد.",
       "currentThreshold": "الأوامر فوق {{amount}} تحتاج إلى اعتماد.",

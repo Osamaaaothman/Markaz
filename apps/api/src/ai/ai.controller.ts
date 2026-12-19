@@ -203,7 +203,7 @@ export class AiController {
 
   @Get("conversations/:id")
   @RequirePermission("ai_assistant", "use")
-  get(@Param("id") id: string, @CurrentUser() actor: CurrentUserPayload) {
+  get(@Param("id") id: string, @CurrentUser() actor: CurrentUserPayload): ReturnType<AiChatService["get"]> {
     return mapAiErrors(this.chat.get(actor, id));
   }
 

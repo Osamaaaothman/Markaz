@@ -126,8 +126,9 @@ export class DebitNoteLineDto {
   @IsString()
   taxCodeId!: string;
 
+  @ValidateIf((line: DebitNoteLineDto) => !line.originalLineId || line.accountId !== undefined)
   @IsString()
-  accountId!: string;
+  accountId?: string;
 }
 
 export class CreateDebitNoteDto {

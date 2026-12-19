@@ -12,6 +12,8 @@ import { Prisma, type PrismaClient } from "@erp/db";
 import { z } from "zod";
 import { employeeInput } from "../employee-intake.js";
 import { partyIdentity } from "./party-input.js";
+import { createHash } from "node:crypto";
+import { companyCalendar, ToolInputError } from "./accounting-dates.js";
 
 // Every tool calls the same core service the web endpoint calls (numbering, audit and validation
 // live there). Reads that have no list service query Prisma directly — always filtered by the
@@ -116,6 +118,21 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
     permission: { resource: "party", action: "read" },
     run: async (ctx, input) => {
       const q = input.query?.trim();
+      if (q && /[\u0600-\u06ff]/u.test(q)) {
+        // Compare derived spellings only. Return every candidate with its registered names and ID.
+        const fold = (value: Prisma.Sql) => Prisma.sql`regexp_replace(translate(regexp_replace(${value}, '[ـً-ْ]', '', 'g'), 'أإآٱى', 'ااااي'), 'ة$', 'ه')`;
+        const rows = await s.prisma.$queryRaw<Array<{ id: string; ref: string; name: string; nameAr: string | null; kind: string; phone: string; exact: boolean }>>`
+          SELECT id, ref, name, name_ar AS "nameAr", kind, coalesce(phone,'') AS phone,
+                 (name = ${q} OR coalesce(name_ar,'') = ${q}) AS exact FROM parties
+          WHERE company_id = ${ctx.actor.companyId} AND is_active AND kind <> 'EMPLOYEE'
+            AND (${input.kind} = 'ANY' OR kind IN (${input.kind}, 'CUSTOMER_SUPPLIER'))
+            AND (strpos(${fold(Prisma.sql`name`)}, ${fold(Prisma.sql`${q}::text`)}) > 0
+              OR strpos(${fold(Prisma.sql`name_ar`)}, ${fold(Prisma.sql`${q}::text`)}) > 0)
+          ORDER BY exact DESC, name, id LIMIT ${LIMIT + 1}`;
+        const matches = rows.slice(0, LIMIT).map(r => ({ ...r, registeredName: r.name, name: localName(ctx, r.name, r.nameAr), match: r.exact ? "exact" : "suggestion" }));
+        return { data: { matches, more: rows.length > LIMIT }, display: table("ai.blocks.parties", [{ key: "ref", labelKey: "ai.col.ref" }, { key: "name", labelKey: "ai.col.name" }],
+          matches.map(r => ({ ref: r.ref, name: r.name })), "/parties") };
+      }
       const page = await s.parties.list(ctx.actor.companyId, { ...(q ? { q } : {}), limit: String(q ? LIMIT : LIST_LIMIT), excludeEmployees: "true", ...(input.kind !== "ANY" ? { kind: input.kind } : {}) });
       const rows = page.data.map((p) => ({ id: p.id, ref: p.ref, name: localName(ctx, p.name, p.nameAr), kind: p.kind, phone: p.phone ?? "" }));
       return {
@@ -159,33 +176,53 @@ export function buildErpTools(s: AiToolServices): ErpTool[] {
   const searchInvoices = defineReadTool({
     name: "salesInvoices_search",
     description:
-      "Find issued sales invoices. Filter by customer name, invoice number, and/or a date range. Returns the newest first " +
-      "with totals and the total of all matches (computed by the system).",
-    input: z.object({ query: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional() }),
+      "Search issued sales invoices. For the latest invoice entered, including backdated invoices, use sortBy=createdAt and limit=1. " +
+      "Use customerId with query to narrow by both customer and invoice number. Totals cover all matches.",
+    input: z.object({ query: z.string().trim().max(100).optional(), customerId: z.string().trim().min(1).max(100).optional().describe("Exact customer ID from parties_search"), from: z.string().optional(), to: z.string().optional(),
+      sortBy: z.enum(["invoiceDate", "createdAt"]).default("invoiceDate").describe("Newest document date or most recently created"),
+      limit: z.number().int().min(1).max(100).default(LIMIT), cursor: z.string().max(1024).optional() }),
     permission: { resource: "sales_invoice", action: "read" },
     run: async (ctx, input) => {
+      const clock = await companyCalendar(s.prisma, ctx.actor.companyId);
+      const range = clock.range(input.from, input.to);
       const where = {
         companyId: ctx.actor.companyId,
         documentType: "INVOICE",
         voidRecord: { is: null },
-        ...(input.from || input.to ? { invoiceDate: { ...(input.from ? { gte: new Date(`${input.from}T00:00:00Z`) } : {}), ...(input.to ? { lte: new Date(`${input.to}T00:00:00Z`) } : {}) } } : {}),
+        ...(input.customerId ? { customerId: input.customerId } : {}),
+        ...(input.from || input.to ? { invoiceDate: range } : {}),
         ...(input.query
           ? { OR: [{ number: { contains: input.query, mode: "insensitive" as const } }, { customer: { name: { contains: input.query, mode: "insensitive" as const } } }, { customer: { nameAr: { contains: input.query } } }] }
           : {}),
       };
+      const sort = input.sortBy;
+      const scope = createHash("sha256").update(JSON.stringify([where, sort])).digest("hex");
+      let after: Prisma.SalesInvoiceWhereInput = {};
+      if (input.cursor) {
+        try {
+          const payload = JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8"));
+          if (payload.scope !== scope || typeof payload.id !== "string" || typeof payload.time !== "string") throw new Error();
+          const time = new Date(payload.time);
+          if (time.toISOString() !== payload.time) throw new Error();
+          after = { OR: [{ [sort]: { lt: time } }, { [sort]: time, id: { lt: payload.id } }] };
+        } catch { throw new ToolInputError("INVALID_CURSOR", "cursor"); }
+      }
       const [found, sum] = await Promise.all([
-        s.prisma.salesInvoice.findMany({ where, orderBy: [{ invoiceDate: "desc" }, { number: "desc" }], take: LIMIT, include: { customer: { select: { name: true, nameAr: true } } } }),
+        s.prisma.salesInvoice.findMany({ where: { AND: [where, after] }, orderBy: [{ [sort]: "desc" }, { id: "desc" }], take: input.limit + 1, include: { customer: { select: { name: true, nameAr: true } } } }),
         s.prisma.salesInvoice.aggregate({ where, _sum: { totalGross: true, totalNet: true }, _count: { _all: true } }),
       ]);
-      const rows = found.map((i) => ({
+      const page = found.slice(0, input.limit);
+      const last = page.at(-1);
+      const nextCursor = found.length > input.limit && last ? Buffer.from(JSON.stringify({ scope, id: last.id, time: last[sort].toISOString() })).toString("base64url") : null;
+      const rows = page.map((i) => ({
         id: i.id,
         number: i.number,
         customer: localName(ctx, i.customer.name, i.customer.nameAr),
-        date: i.invoiceDate.toISOString().slice(0, 10),
+        date: clock.dateOf(i.invoiceDate), invoiceDate: clock.dateOf(i.invoiceDate), createdAt: i.createdAt.toISOString(), currency: i.currency,
         totalGross: i.totalGross.toFixed(2),
       }));
       return {
-        data: { matches: sum._count._all, sumNet: sum._sum.totalNet?.toFixed(2) ?? "0.00", sumGross: sum._sum.totalGross?.toFixed(2) ?? "0.00", newest: rows },
+        data: { matches: sum._count._all, sumNet: sum._sum.totalNet?.toFixed(2) ?? "0.00", sumGross: sum._sum.totalGross?.toFixed(2) ?? "0.00", totalsScope: "all_matches", sortBy: sort, nextCursor, newest: rows },
         display: {
           kind: "table",
           titleKey: "ai.blocks.invoices",

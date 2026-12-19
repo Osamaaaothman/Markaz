@@ -1,3 +1,4 @@
+import { accountingDay } from "../sales/sales-lines.js";
 import type { PrismaClient } from "@erp/db";
 
 // Explicit business fields only: no customer credentials, addresses or tax-signing material.
@@ -39,7 +40,7 @@ export async function invoiceAuditSnapshot(
     kind === "sales"
       ? await prisma.salesInvoice.findFirst({
           where,
-          select: { ...select, actualDeliveryDate: true, customer: partySelect, customerId: true, salesOrderId: true },
+          select: { ...select, company: { select: { timezone: true } }, actualDeliveryDate: true, customer: partySelect, customerId: true, salesOrderId: true },
         })
       : await prisma.supplierInvoice.findFirst({
           where,
@@ -56,7 +57,7 @@ export async function invoiceAuditSnapshot(
     number: row.number,
     documentType: row.documentType,
     originalInvoiceId: row.originalInvoiceId,
-    invoiceDate: row.invoiceDate.toISOString().slice(0, 10),
+    invoiceDate: "company" in row ? accountingDay(row.invoiceDate, row.company.timezone) : row.invoiceDate.toISOString().slice(0, 10),
     dueDate: row.dueDate?.toISOString().slice(0, 10) ?? null,
     currency: row.currency,
     totalNet: row.totalNet.toFixed(4),

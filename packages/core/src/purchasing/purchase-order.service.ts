@@ -106,6 +106,7 @@ export interface PurchaseOrderListPage {
 }
 
 export interface PurchaseOrderCreated {
+  readonly replayed?: boolean;
   readonly id: string;
   readonly number: string;
   readonly status: PurchaseOrderStatus;
@@ -155,6 +156,7 @@ export class PurchaseOrderService {
     actor: PurchaseOrderActor,
     correlationId: string,
     submissionKey?: string,
+    requestHash?: string,
   ): Promise<PurchaseOrderCreated> {
     if (input.lines.length === 0) throw new PurchaseOrderError("EMPTY_ORDER", "A purchase order needs at least one line");
 
@@ -163,6 +165,7 @@ export class PurchaseOrderService {
       await lockSubmission(tx, actor.companyId, "purchase_order", submissionKey);
       if (submissionKey) {
         const existing = await tx.purchaseOrder.findFirst({ where: { companyId: actor.companyId, submissionKey } });
+        if (existing && requestHash && existing.requestHash !== requestHash) throw Object.assign(new Error("Operation key already used with different arguments"), { code: "OPERATION_KEY_CONFLICT" });
         if (existing) return { id: existing.id, number: existing.number, status: existing.status as PurchaseOrderStatus };
       }
       const supplier = await tx.party.findFirst({
@@ -223,7 +226,7 @@ export class PurchaseOrderService {
 
       await tx.purchaseOrder.create({
         data: {
-          submissionKey: submissionKey ?? null,
+          submissionKey: submissionKey ?? null, requestHash: requestHash ?? null,
           id,
           companyId: actor.companyId,
           number,
@@ -262,7 +265,7 @@ export class PurchaseOrderService {
     });
 
     if (created.id === id) await this.audit.log({ actorId: actor.id, action: "purchase_order.created", entityType: "PurchaseOrder", entityId: id, after: { ...created }, correlationId });
-    return created;
+    return { ...created, replayed: created.id !== id };
   }
 
   async list(companyId: string, query: PurchaseOrderListQuery): Promise<PurchaseOrderListPage> {

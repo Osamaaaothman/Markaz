@@ -113,6 +113,19 @@ export function totalsOf(lines: readonly { net: Prisma.Decimal; tax: Prisma.Deci
 export const blankToNull = (v: string | null | undefined): string | null => (v?.trim() ? v.trim() : null);
 export const dateOnly = (d: Date): string => d.toISOString().slice(0, 10);
 
+export const accountingDay = (instant: Date, timezone: string): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(instant);
+
+// Sales documents store an issuance instant but the user selects a fiscal calendar date.
+export async function salesIssueInstant(tx: TransactionClient, companyId: string, date: Date, now = new Date()): Promise<Date> {
+  const [row] = await tx.$queryRaw<{ issued_at: Date }[]>`
+    SELECT ((${dateOnly(date)}::date + (${now}::timestamptz AT TIME ZONE timezone)::time) AT TIME ZONE timezone) AS issued_at
+    FROM companies WHERE id = ${companyId}
+  `;
+  if (!row) throw new Error("Posting company not found");
+  return row.issued_at;
+}
+
 // A document cannot be issued on a day that has not happened yet (also ZATCA BR-KSA-04, but it is
 // a plain bookkeeping rule). "Today" is the calendar date in the company's own timezone.
 export async function assertNotFutureDate(
@@ -121,7 +134,7 @@ export async function assertNotFutureDate(
   const company = await tx.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
   // An unknown company is left to the document's own not-found checks.
   if (!company) return;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: company.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const today = accountingDay(now, company.timezone);
   if (dateOnly(date) > today) throw new SalesError("FUTURE_DATE", "The document date is after today");
 }
 

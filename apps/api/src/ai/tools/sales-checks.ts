@@ -5,6 +5,7 @@ import {
 } from "@erp/core";
 import { Prisma, type PrismaClient } from "@erp/db";
 import { SalesInvoiceIssueGuard } from "../../compliance/sales-invoice-issue.guard.js";
+import { ToolInputError } from "./accounting-dates.js";
 
 const guard = new SalesInvoiceIssueGuard();
 const zero = new Prisma.Decimal(0);
@@ -100,7 +101,7 @@ export type InvoiceLine = {
 };
 
 const sourceLineSelect = {
-  id: true, itemId: true, description: true, unitPrice: true, taxCodeId: true, quantity: true, invoicedQuantity: true,
+  id: true, lineNumber: true, itemId: true, description: true, unitPrice: true, taxCodeId: true, quantity: true, invoicedQuantity: true,
   deliveredQuantity: true, unitFactor: true, unitName: true, unitCode: true,
   salesOrder: { select: { companyId: true, customerId: true, status: true } },
 } as const;
@@ -113,17 +114,24 @@ export async function linkedInvoiceLines(
   customerId: string,
   noteRef: string | undefined,
   requested: InvoiceLine[] | undefined,
+  orderRef?: string,
 ) {
   const companyId = ctx.actor.companyId;
   const ids = [...new Set(requested?.flatMap((l) => l.salesOrderLineId ? [l.salesOrderLineId] : []))];
-  if (!noteRef && !ids.length) {
-    if (!requested?.length) throw new SalesError("EMPTY_DOCUMENT", "Provide lines or a saved delivery note");
+  if (!noteRef && !requested?.length) throw new SalesError("EMPTY_DOCUMENT", "Provide lines or a saved delivery note");
+  if (!noteRef && !orderRef && !ids.length && requested)
     return { lines: requested, note: null, units: undefined, stockLines: requested };
-  }
+  if (orderRef && !await ctx.can("sales_order", "read"))
+    throw new SalesError("ORDER_LINE_NOT_FOUND", "Cannot read the source order");
+  const order = orderRef ? await db.salesOrder.findFirst({
+    where: { companyId, customerId, OR: [{ id: orderRef }, { number: orderRef }] },
+    select: { id: true },
+  }) : null;
+  if (orderRef && !order) throw new SalesError("ORDER_LINE_NOT_FOUND", "Sales order not found for this customer");
   if (noteRef && !await ctx.can("sales_delivery_note", "read"))
     throw new SalesError("ORDER_LINE_NOT_FOUND", "Cannot read the source delivery note");
   const note = noteRef ? await db.goodsDeliveryNote.findFirst({
-    where: { companyId, OR: [{ id: noteRef }, { number: noteRef }] },
+    where: { companyId, ...(order ? { salesOrderId: order.id } : {}), OR: [{ id: noteRef }, { number: noteRef }] },
     select: {
       id: true, number: true, customerId: true, warehouseId: true,
       lines: {
@@ -138,7 +146,10 @@ export async function linkedInvoiceLines(
   const available = new Map(balances?.map((line) => [line.salesOrderLineId, line.remainingQuantity]));
   const sources = note
     ? [...new Map(note.lines.map((l) => [l.salesOrderLineId, l.salesOrderLine])).values()]
-    : await db.salesOrderLine.findMany({ where: { id: { in: ids }, salesOrder: { companyId } }, select: sourceLineSelect });
+    : await db.salesOrderLine.findMany({
+        where: { ...(order ? { salesOrderId: order.id } : { id: { in: ids } }), salesOrder: { companyId } },
+        select: sourceLineSelect,
+      });
   const remaining = new Map<string, Prisma.Decimal>();
   for (const source of sources) {
     if (source.salesOrder.companyId !== companyId || source.salesOrder.customerId !== customerId)
@@ -162,12 +173,14 @@ export async function linkedInvoiceLines(
   });
   if (!lines.length) throw new SalesError("OVER_INVOICED", "No remaining quantity on this delivery");
   const resolved = lines.map((line) => {
-    if (!note && !line.salesOrderLineId) return line;
+    if (!note && !order && !line.salesOrderLineId) return line;
     const matches = sources.filter((row) =>
       (!line.salesOrderLineId || row.id === line.salesOrderLineId) &&
       row.itemId === (line.itemId ?? null) && (row.itemId || line.description === row.description) &&
       row.taxCodeId === line.taxCodeId && row.unitPrice.equals(line.unitPrice));
     const match = matches[0];
+    if (order && matches.length > 1)
+      throw new ToolInputError("AMBIGUOUS_ORDER_LINE", "lines", matches.map(({ id, lineNumber }) => ({ id, lineNumber })));
     if (!match || matches.length !== 1) throw new SalesError("ORDER_LINE_MISMATCH", "Choose one matching order line");
     const left = remaining.get(match.id)!.minus(line.quantity);
     if (left.lt(0)) throw new SalesError("OVER_INVOICED", "Quantity exceeds the remaining balance");

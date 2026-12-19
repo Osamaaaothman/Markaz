@@ -536,11 +536,13 @@ export class AccountingController {
     @CurrentUser() actor: CurrentUserPayload,
     @CorrelationId() correlationId: string,
   ): Promise<PostingResult> {
-    // The engine looks the entry up by id alone, so the company check has to happen here.
+    // Keep the scoped 404 response and repeat the company check under the reversal lock.
     const own = await this.prisma.journalEntry.findFirst({ where: { id, companyId: actor.companyId }, select: { id: true } });
     if (!own) throw new NotFoundException("Journal entry not found");
     await this.assertMayOverride(actor, dto.controlOverrideReason);
-    const result = await this.mapControlError(this.engine.reverseEntry(id, dto.reason, actor.id, correlationId, dto.controlOverrideReason));
+    const result = await this.mapControlError(
+      this.engine.reverseEntry(id, dto.reason, actor.id, correlationId, dto.controlOverrideReason, actor.companyId),
+    );
     await this.auditOverride(actor, result.journalEntryId, dto.controlOverrideReason, correlationId);
     return result;
   }
