@@ -25,6 +25,7 @@ export interface ToolContext {
   readonly locale: Locale;
   readonly conversationId: string;
   readonly correlationId: string;
+  readonly executionKey?: string;
   can(resource: string, action: string): Promise<boolean>;
 }
 
@@ -34,6 +35,7 @@ export interface ChangePreview {
   readonly entity: string;
   readonly fields: ReadonlyArray<{ readonly labelKey: string; readonly value: string; readonly before?: string }>;
   readonly warningKeys?: ReadonlyArray<string>;
+  readonly invoiceWarningKeys?: ReadonlyArray<string>;
 }
 
 // Structured blocks the UI renders under an answer. The model never writes HTML; a read tool

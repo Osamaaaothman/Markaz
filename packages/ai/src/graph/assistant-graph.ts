@@ -6,7 +6,8 @@ import { z } from "zod";
 import { isFilesUnsupported, isModelMissing, isProviderBusy } from "../providers/model-factory.js";
 import { LOAD_TOOLS, SECTION_CONTENTS, SECTIONS, sectionOf } from "../tools/sections.js";
 import { needsApproval, refsIn, resolveRefs, UnresolvedRefError } from "../tools/policy.js";
-import type { AssistantMode, ErpTool, ToolContext, WriteResult } from "../tools/types.js";
+import { normalizeToolArgs } from "../tools/normalize.js";
+import type { AssistantMode, ErpTool, ToolContext, WriteResult, WriteTool } from "../tools/types.js";
 import { toolError, wrapUntrusted } from "../safety/untrusted.js";
 import type { AssistantEvent, ExecutedItem, ProposedItem, TokenUsage } from "./events.js";
 
@@ -38,7 +39,17 @@ const clarifySchema = z.object({
 });
 
 export interface RunOptions {
-  readonly model: BaseChatModel;
+  // All business effects and proposal checkpoints are owned by the application.
+  readonly plan?: (goal: string, tools: string[]) => Promise<void>;
+  readonly prepareWrite?: (tool: string, args: Record<string, unknown>, withdrawn: string[]) => Record<string, unknown>;
+  readonly nextRequestedTool?: () => string | undefined;
+  readonly checkpoint?: (item: ProposedItem, withdrawn: string[]) => Promise<void>;
+  readonly executeAuto?: (id: string, tool: WriteTool, args: Record<string, unknown>, run: () => Promise<WriteResult>) => Promise<WriteResult>;
+
+  readonly model?: BaseChatModel;
+  // A deterministic one-tool route shares all permission checks, previews,
+  // checkpoints and audit events with provider-selected tools.
+  readonly direct?: { name: string; args: Record<string, unknown>; success: string; failure: string } | undefined;
   readonly tools: readonly ErpTool[]; // already filtered by mode and permission
   readonly mode: AssistantMode;
   readonly autoAllowed: boolean;
@@ -125,12 +136,20 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
   const active = new Set<string>(["core", ...(opts.initialSections ?? [])]);
   const available = SECTIONS.filter((s) => opts.tools.some((t) => sectionOf(t.name) === s));
   const loadSchema = z.object({ section: z.enum(SECTIONS) });
+  const planSchema = z.object({
+    goal: z.string().trim().min(1).max(180),
+    steps: z.array(z.string().min(1)).min(2).max(20),
+  });
   const waiting = new Set(opts.pendingIds ?? []);
   const withdrawSchema = z.object({ id: z.string().min(1).describe("The waiting card's id, e.g. c4") });
   const llmToolsFor = (): Array<{ name: string; description: string; schema: z.ZodType }> => {
     const notLoaded = available.filter((s) => !active.has(s));
     return [
       ...opts.tools.filter((t) => !onDemand || active.has(sectionOf(t.name))).map((t) => ({ name: t.name, description: t.description, schema: t.input })),
+      ...(opts.plan && opts.mode !== "ask" ? [{
+        name: "plan_workflow", schema: planSchema,
+        description: "Before starting a requested sequence, outline it once. goal is the short user-facing goal in their language. steps are the exact write tool names in prerequisite order, including later dependent actions. Use one plan per independent request. Planning creates no records and grants no permission.",
+      }] : []),
       { name: CLARIFY_TOOL, description: "Ask the user to choose between options when the request is ambiguous. Ends your turn.", schema: clarifySchema },
       ...(waiting.size > 0 && opts.mode !== "ask"
         ? [{ name: WITHDRAW_TOOL, description: `Withdraw a card that is still waiting for approval (${[...waiting].join(", ")}) when the user wants it changed or dropped. Propose the corrected card in the same turn. Never withdraw a card the user still wants.`, schema: withdrawSchema }]
@@ -147,7 +166,8 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
         : []),
     ];
   };
-  const chain = [opts.model, ...(opts.fallbackModels ?? [])];
+  const chain = opts.model ? [opts.model, ...(opts.fallbackModels ?? [])] : [];
+  if (!opts.direct && !chain.length) throw new Error("MODEL_REQUIRED");
   for (const m of chain) if (typeof m.bindTools !== "function") throw new Error("MODEL_HAS_NO_TOOL_SUPPORT");
   // Re-bound only when the loaded sections change; bindTools exists on every model (checked above).
   let boundKey = "";
@@ -178,8 +198,25 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
     output: 0,
   };
 
+  let promptedForContinuation = false;
   const agent = async (state: S): Promise<Partial<S>> => {
+    if (opts.direct) {
+      const { name, args, success, failure } = opts.direct;
+      if (!state.steps) {
+        const message = new AIMessage({ content: "", tool_calls: [{ type: "tool_call", id: "direct_" + opts.firstItemNumber, name, args }] });
+        progress.pendingAi = message;
+        return { messages: [message], steps: 1 };
+      }
+      const last = state.messages.at(-1);
+      const ok = last?.getType() === "tool" && !textOf(last.content).startsWith('{"error":') &&
+        (byName.get(name)?.kind === "read" || progress.proposals.length === 1);
+      const content = ok ? success : failure;
+      opts.emit({ type: "token", text: content });
+      return { messages: [new AIMessage(content)], steps: 1 };
+    }
     let full: AIMessageChunk | undefined;
+    let followUp = "";
+    let extraInput = 0, extraOutput = 0;
     for (;;) {
       let wrote = false;
       const attempt = new AbortController();
@@ -193,12 +230,30 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
       };
       try {
         arm();
-        const stream = await bound()[current]!.stream([new SystemMessage(opts.system), ...state.messages], { signal: attempt.signal });
+        const stream = await bound()[current]!.stream([new SystemMessage(opts.system + followUp), ...state.messages], { signal: attempt.signal });
         for await (const chunk of stream) {
           arm();
           const text = textOf(chunk.content);
-          if (text) { wrote = true; opts.emit({ type: "token", text }); }
+          if (text && opts.mode === "ask") { wrote = true; opts.emit({ type: "token", text }); }
           full = full ? concat(full, chunk) : chunk;
+        }
+        // On a review continuation a model may answer "shall I continue?" even
+        // though the approved plan already identifies an eligible next action.
+        // Give it one bounded correction, without streaming the speculative text.
+        if (!promptedForContinuation && !full?.tool_calls?.length && !progress.proposals.length &&
+            !progress.executed.length && !progress.withdrawn.length && !wrote && opts.mode === "review") {
+          const next = opts.nextRequestedTool?.();
+          if (next && byName.get(next)?.kind === "write") {
+            promptedForContinuation = true;
+            followUp = "\nThe next previously requested step is " + next +
+              ". Prepare its review card now using the saved records, without asking whether to continue. If a necessary fact is missing, state exactly what it is. Do not invent inputs.";
+            extraInput = usageOf(full).input;
+            extraOutput = usageOf(full).output;
+            progress.input += usageOf(full).input;
+            progress.output += usageOf(full).output;
+            full = undefined;
+            continue;
+          }
         }
         break;
       } catch (caught) {
@@ -219,8 +274,20 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
       }
     }
     const res = full;
+    // Never stream a speculative success before we know whether this is a tool call
+    // or a final reply. Preserve the provider's tool metadata for the next round.
+    let content = res?.content ?? "";
+    if (opts.mode !== "ask" && !res?.tool_calls?.length) {
+      const text = textOf(content);
+      if ((progress.proposals.length || waiting.size) && /(?:تم(?:ت)?\s+(?:ال|إ|ا|حفظ|تحويل|تحديث|إنشاء|تسجيل)|successfully|\b(?:saved|posted|created|converted|updated|issued)\b)/i.test(text)) {
+        content = opts.ctx.locale === "ar"
+          ? "المقترحات الجديدة بانتظار المراجعة. تظهر حالة الحفظ والتنبيهات على كل خطوة."
+          : "New proposals are waiting for review. Each step shows its saved status and any issues.";
+      }
+      if (textOf(content)) opts.emit({ type: "token", text: textOf(content) });
+    }
     const message = new AIMessage({
-      content: res?.content ?? "",
+      content,
       tool_calls: res?.tool_calls ?? [],
       additional_kwargs: res?.additional_kwargs ?? {},
       response_metadata: res?.response_metadata ?? {},
@@ -232,8 +299,8 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
     return {
       messages: [message],
       steps: 1,
-      inputTokens: usageOf(res).input,
-      outputTokens: usageOf(res).output,
+      inputTokens: usageOf(res).input + extraInput,
+      outputTokens: usageOf(res).output + extraOutput,
     };
   };
 
@@ -249,9 +316,22 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
       const reply = (content: string): void => { out.push(new ToolMessage({ content, tool_call_id: callId, name: call.name })); };
       const started = Date.now();
       opts.emit({ type: "tool_start", callId, tool: call.name });
-      const end = (ok: boolean, errorCode?: string): void => {
-        opts.emit({ type: "tool_end", callId, tool: call.name, ok, ms: Date.now() - started, ...(errorCode ? { errorCode } : {}) });
+      const end = (ok: boolean, errorCode?: string, proposed = false): void => {
+        opts.emit({ type: "tool_end", callId, tool: call.name, ok, ...(proposed ? { proposed } : {}), ms: Date.now() - started, ...(errorCode ? { errorCode } : {}) });
       };
+
+      if (call.name === "plan_workflow" && opts.plan && opts.mode !== "ask") {
+        const parsed = planSchema.safeParse(call.args);
+        if (!parsed.success || parsed.data.steps.some((name) => byName.get(name)?.kind !== "write")) {
+          reply(toolError("INVALID_ARGUMENTS", "Use permitted write tool names only. Load the relevant section first."));
+          end(false, "INVALID_ARGUMENTS");
+        } else {
+          await opts.plan(parsed.data.goal, parsed.data.steps);
+          reply(JSON.stringify({ status: "PLANNED", note: "Outline displayed. Prepare the first ready action now. No action has been approved." }));
+          end(true, undefined, true);
+        }
+        continue;
+      }
 
       if (call.name === MODE_TOOL && opts.mode === "ask") {
         opts.emit({ type: "needs_mode" });
@@ -291,6 +371,11 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
       }
       if (call.name === CLARIFY_TOOL) {
         const parsed = clarifySchema.safeParse(call.args);
+        if (parsed.success && /\b(?:string|json|yyyy-mm-dd|integer|float)\b|(?:كنص رقمي|كـ?نص عشري)/iu.test([parsed.data.question, ...parsed.data.options].join(" "))) {
+          reply(toolError("INVALID_ARGUMENTS", "Format the existing data yourself using the schema. Only ask about a missing business fact."));
+          end(false, "INVALID_ARGUMENTS");
+          continue;
+        }
         if (parsed.success) {
           opts.emit({ type: "clarify", question: parsed.data.question, options: parsed.data.options });
           reply(JSON.stringify({ shown_to_user: true, note: "Wait for the user's choice." }));
@@ -310,8 +395,9 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
         reply(toolError("FORBIDDEN")); end(false, "FORBIDDEN"); continue;
       }
       try {
+        const normalized = normalizeToolArgs(tool.input, call.args);
         if (tool.kind === "read") {
-          const input = tool.input.safeParse(call.args);
+          const input = tool.input.safeParse(normalized);
           if (!input.success) { reply(toolError("INVALID_ARGUMENTS", input.error.message)); end(false, "INVALID_ARGUMENTS"); continue; }
           const result = await tool.run(opts.ctx, input.data);
           if (result.display) opts.emit({ type: "display", block: result.display });
@@ -321,19 +407,30 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
         }
 
         // Write tool. Validate the shape first, with $ref values allowed through as strings.
-        const refs = refsIn(call.args);
+        const replacing = [...progress.withdrawn, ...withdrawn];
+        const args = opts.prepareWrite?.(tool.name, normalized, replacing) ?? normalized;
+        const refs = refsIn(args);
         const unknownRef = refs.find((r) => !proposedIds.has(r) && !knownResults.has(r));
         if (unknownRef) { reply(toolError("UNKNOWN_REFERENCE", unknownRef)); end(false, "UNKNOWN_REFERENCE"); continue; }
         const pendingRef = refs.some((r) => !knownResults.has(r));
-        const args = (call.args ?? {}) as Record<string, unknown>;
         const resolvedForCheck = pendingRef ? args : (resolveRefs(args, knownResults) as Record<string, unknown>);
         const input = tool.input.safeParse(resolvedForCheck);
-        if (!input.success && !pendingRef) { reply(toolError("INVALID_ARGUMENTS", input.error.message)); end(false, "INVALID_ARGUMENTS"); continue; }
+        if (!input.success) {
+          // Defer only errors on the reference itself, never on its siblings.
+          const deferred = pendingRef && input.error.issues.every(issue => {
+            const value = issue.path.reduce<unknown>((v, p) =>
+              v && typeof v === "object" && Object.hasOwn(v, p) ? Reflect.get(v, p) : undefined, resolvedForCheck);
+            return typeof value === "string" && refsIn(value).some(id => proposedIds.has(id));
+          });
+          if (!deferred) { reply(toolError("INVALID_ARGUMENTS", input.error.message)); end(false, "INVALID_ARGUMENTS"); continue; }
+        }
         const preview = await tool.preview(opts.ctx, input.success ? input.data : args);
 
-        if (!pendingRef && !needsApproval(tool, opts.mode, opts.autoAllowed)) {
-          const result: WriteResult = await tool.execute(opts.ctx, input.data);
-          const id = `c${nextItem++}`;
+        if (!pendingRef && !replacing.length && !preview.warningKeys?.length && !needsApproval(tool, opts.mode, opts.autoAllowed)) {
+          const id = `c${nextItem}`;
+          const run = () => tool.execute({ ...opts.ctx, executionKey: `ai:${opts.ctx.conversationId}:${id}` }, input.data);
+          const result = opts.executeAuto ? await opts.executeAuto(id, tool, args, run) : await run();
+          nextItem++;
           const item: ExecutedItem = { id, tool: tool.name, args, result, auto: true };
           knownResults.set(id, result.data);
           executed.push(item);
@@ -343,8 +440,10 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
           continue;
         }
 
-        const id = `c${nextItem++}`;
+        const id = `c${nextItem}`;
         const item: ProposedItem = { id, toolCallId: callId, tool: tool.name, args, preview, risk: tool.risk, dependsOn: refs };
+        await opts.checkpoint?.(item, replacing);
+        nextItem++;
         proposedIds.add(id);
         proposals.push(item);
         opts.emit({ type: "proposed", item });
@@ -355,12 +454,14 @@ export async function runAssistant(opts: RunOptions): Promise<RunResult> {
           status: "PROPOSED",
           id,
           note: warnings.length
-            ? `Proposed, but the card shows problems: ${warnings.join(", ")}. Tell the user exactly these problems in plain words and propose a corrected version; do not ask them to approve this one.`
+            ? `Proposed, but the card shows problems: ${warnings.join(", ")}. Tell the user exactly these problems in plain words. They can edit this same card; do not ask them to approve this one.`
             : `Waiting for the user's approval on the card. Later calls may use "$ref:${id}.id".`,
           ...(warnings.length ? { warnings } : {}),
+          ...(preview.invoiceWarningKeys?.length ? { downstreamInvoiceIssues: preview.invoiceWarningKeys } : {}),
         }));
-        end(true);
+        end(!warnings.length, warnings[0]?.replace(/^ai\.(error|warn)\./, ""), true);
       } catch (error) {
+        if (["TURN_RUNNING", "REVIEW_INTERRUPTED", "RECOVERY_REQUIRED"].includes(errorCode(error)) || /^P\d{4}$/.test(errorCode(error))) throw error;
         const code = error instanceof UnresolvedRefError ? "UNKNOWN_REFERENCE" : errorCode(error);
         // Domain errors (with a code) carry a message written for people; anything else stays generic.
         reply(toolError(code, code !== "TOOL_FAILED" && error instanceof Error ? error.message.slice(0, 300) : undefined));

@@ -1,4 +1,5 @@
 export * from "./tools/types.js";
+export * from "./tools/normalize.js";
 export * from "./tools/policy.js";
 export * from "./tools/sections.js";
 export * from "./providers/model-factory.js";

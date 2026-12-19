@@ -91,6 +91,31 @@ describe("toolsForMode", () => {
 });
 
 describe("runAssistant", () => {
+  it("fixes a technical clarification internally and formats a numeric model argument for a decimal field", async () => {
+    const tool = defineWriteTool({
+      name: "test_salary", description: "Salary", permission: { resource: "employee", action: "create" }, risk: "low",
+      input: z.object({ amount: z.string().regex(/^\d{1,15}(\.\d{1,4})?$/) }),
+      preview: (_ctx, input) => Promise.resolve({ titleKey: "salary", entity: "employee", fields: [{ labelKey: "salary", value: input.amount }] }),
+      execute: () => Promise.resolve({ data: {} }),
+    });
+    const model = new ScriptedChatModel([
+      { toolCalls: [{ name: "clarify", args: { question: "أرسل الراتب كـ string", options: ["string", "number"] } }] },
+      { toolCalls: [{ name: tool.name, args: { amount: 7500.25 } }] }, { text: "Review" },
+    ]);
+    const { result, events } = await run(model, { tools: [tool] });
+    expect(events.some(e => e.type === "clarify")).toBe(false);
+    expect(result.proposals[0]?.args).toEqual({ amount: "7500.25" });
+  });
+
+  it("does not waive validation on unrelated fields when a reference is pending", async () => {
+    const model = new ScriptedChatModel([{ toolCalls: [
+      { name: "parties_createSupplier", args: { name: "A" } },
+      { name: "hr_createEmployee", args: { name: "B", basicSalary: "bad", partyId: "$ref:c1.id" } },
+    ] }, { text: "Check" }]);
+    const { result, events } = await run(model);
+    expect(events).toContainEqual(expect.objectContaining({ type: "tool_end", errorCode: "INVALID_ARGUMENTS" }));
+    expect(result.proposals.map(p => p.id)).toEqual(["c1"]);
+  });
   it("runs a read tool, streams its display block, and ends with text", async () => {
     const model = new ScriptedChatModel([{ toolCalls: [{ name: "parties_search", args: { query: "النور" } }] }, { text: "وجدت عميلاً واحداً" }]);
     const { result, events } = await run(model);
