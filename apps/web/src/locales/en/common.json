@@ -122,6 +122,8 @@
     "aiAccessTokens": "AI apps (MCP)"
   },
   "actions": {
+    "export": "Export",
+    "exportOptions": "Export options",
     "save": "Save",
     "cancel": "Cancel",
     "confirm": "Confirm",
@@ -1599,6 +1601,8 @@
     "back": "Go back",
     "profile": "Your profile",
     "profileRole": "Role",
+    "searchPermissions": "Search permissions",
+    "searchLabel": "Search Markaz or go to a page",
     "profileCanDo": "What you can do",
     "search": "Search or jump to…",
     "searchPlaceholder": "Search by name, number or screen",
@@ -1735,7 +1739,7 @@
     "kbdEsc": "Close a dialog or the palette",
     "gallery": {
       "title": "Operational components",
-      "note": "The same controls used across the application, with local sample data. Change the design or palette in the topbar to compare them without clearing your input.",
+      "note": "Application controls with local sample data. Change the layout and palette in Interface settings.",
       "actions": "Action variants and permissions",
       "success": "Success action",
       "warning": "Warning action",
@@ -1862,7 +1866,7 @@
   "interfaceSettings": {
     "direction": "Design style",
     "directionHint": "Three complete styles for navigation, cards, fields, tables and dialogs. Switch instantly without leaving your work. Your choice is remembered in this browser.",
-    "directionRestore": "Style controls shape and layout. Choose colours separately below; changing one keeps the other. The existing style is also available in the topbar.",
+    "directionRestore": "Choose colours independently below. Your selected layout stays in place.",
     "directionPalette": "Use this style’s original colours",
     "originalLook": "Existing style",
     "recommended": "Recommended",
@@ -4736,7 +4740,13 @@
     },
     "mcpBell": {
       "title": "From AI apps (MCP)",
-      "open": "AI apps activity, {{count}} new",
+      "open": "Notifications, {{count}} new",
+      "heading": "Notifications",
+      "filter": "Filter by status",
+      "all": "All",
+      "empty": "No notifications yet",
+      "emptyStatus": "No notifications with this status",
+      "loadError": "Couldn’t load notifications",
       "status": {
         "PROPOSED": "Waiting",
         "EXECUTED": "Saved",

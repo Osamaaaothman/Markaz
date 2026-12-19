@@ -66,35 +66,7 @@ html:is([data-design="balance"], [data-design="canvas"], [data-design="precision
   --mk-ease: cubic-bezier(0.2, 0, 0.2, 1);
 }
 
-/* Balance: one anchored navigation column and a shared metrics strip. */
-html:is([data-design="balance"], [data-design="precision"]) .erp-shell__desktop-sidebar {
-  padding: 0;
-}
-html:is([data-design="balance"], [data-design="precision"]) .erp-sidebar {
-  border-radius: 0;
-  box-shadow: none;
-  border-block: 0;
-  border-inline-start: 0;
-}
-html:is([data-design="balance"], [data-design="precision"]) .erp-topbar {
-  margin: 0;
-  top: 0;
-  border-radius: 0;
-  border-block-start: 0;
-  border-inline: 0;
-  box-shadow: none;
-}
-html:is([data-design="balance"], [data-design="precision"]) .erp-sidebar__icon {
-  inline-size: 2rem;
-  block-size: 2rem;
-  font-size: 1rem;
-  background: transparent;
-}
-/* margin-inline-start, font-size and the collapsed/active overrides used to repeat values
-   that shell.css's own base now already uses — removed, not just this rule's concern. */
-html:is([data-design="balance"], [data-design="precision"]) .erp-sidebar__link {
-  gap: 0.5rem;
-}
+/* Balance: shared metrics strip. */
 html[data-design="balance"] .erp-kpis {
   gap: 1px;
   padding: 1px;
@@ -270,6 +242,15 @@ html body .mk-direction-select .p-dropdown-trigger {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--mk-space-4);
   min-inline-size: 0;
+}
+.mk-direction-original {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mk-space-2);
+  grid-column: 1 / -1;
+  inline-size: fit-content;
+  cursor: pointer;
+  accent-color: var(--mk-primary);
 }
 .mk-direction-card {
   position: relative;
