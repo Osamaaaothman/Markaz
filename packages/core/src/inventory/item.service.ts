@@ -30,6 +30,7 @@ export interface ItemListPage {
 
 export interface ItemListQuery {
   readonly groupId?: string | undefined;
+  readonly groupScope?: "direct" | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
   readonly q?: string | undefined;
@@ -166,11 +167,10 @@ export class ItemService {
     return after;
   }
 
-  async list(companyId: string, query: ItemListQuery): Promise<ItemListPage> {
-    const limit = Math.min(Math.max(Number.parseInt(query.limit ?? "50", 10) || 50, 1), 100);
+  private async itemFilter(companyId: string, query: ItemListQuery): Promise<Prisma.ItemWhereInput> {
     const q = query.q?.trim();
-
-    const groups = query.groupId || q ? await this.groups(companyId) : [];
+    const direct = query.groupScope === "direct";
+    const groups = q || (query.groupId && !direct) ? await this.groups(companyId) : [];
     const descendants = (roots: string[]) => {
       const ids = new Set(roots);
       const children = new Map<string, string[]>();
@@ -183,33 +183,40 @@ export class ItemService {
       for (const id of ids) for (const child of children.get(id) ?? []) ids.add(child);
       return [...ids];
     };
+    const where: Prisma.ItemWhereInput = { companyId };
+    if (direct) where.groupId = query.groupId ?? null;
+    else if (query.groupId) where.groupId = { in: descendants([query.groupId]) };
+    if (query.recordId) where.id = query.recordId;
+    if (query.includeInactive !== "true") where.isActive = true;
+    if (q) {
+      const search = q.toLowerCase();
+      const matched = groups.filter((g) => g.name.toLowerCase().includes(search)).map((g) => g.id);
+      where.OR = [
+        { groupId: { in: descendants(matched) } },
+        { units: { some: { barcode: { barcode: q, companyId } } } },
+        { code: { contains: q, mode: "insensitive" } },
+        { name: { contains: q, mode: "insensitive" } },
+        { nameAr: { contains: q, mode: "insensitive" } },
+        { ref: { contains: q, mode: "insensitive" } },
+      ];
+    }
+    return where;
+  }
+
+  // Each matching item contributes exactly once. Count rows, including those with a null group.
+  async groupCounts(companyId: string, query: Pick<ItemListQuery, "q" | "includeInactive">) {
+    const counts = await this.prisma.item.groupBy({
+      by: ["groupId"],
+      where: await this.itemFilter(companyId, query),
+      _count: { _all: true },
+    });
+    return counts.map(({ groupId, _count }) => ({ groupId, count: _count._all }));
+  }
+
+  async list(companyId: string, query: ItemListQuery): Promise<ItemListPage> {
+    const limit = Math.min(Math.max(Number.parseInt(query.limit ?? "50", 10) || 50, 1), 100);
     const items = await this.prisma.item.findMany({
-      where: {
-        companyId,
-        ...(query.groupId ? { groupId: { in: descendants([query.groupId]) } } : {}),
-        ...(query.recordId ? { id: query.recordId } : {}),
-        ...(query.includeInactive === "true" ? {} : { isActive: true }),
-        ...(q
-          ? {
-              OR: [
-                {
-                  groupId: {
-                    in: descendants(
-                      groups
-                        .filter((g) => g.name.toLowerCase().includes(q.toLowerCase()))
-                        .map((g) => g.id),
-                    ),
-                  },
-                },
-                { units: { some: { barcode: { barcode: q, companyId } } } },
-                { code: { contains: q, mode: "insensitive" } },
-                { name: { contains: q, mode: "insensitive" } },
-                { nameAr: { contains: q, mode: "insensitive" } },
-                { ref: { contains: q, mode: "insensitive" } },
-              ],
-            }
-          : {}),
-      },
+      where: await this.itemFilter(companyId, query),
       select: ITEM_SELECT,
       orderBy: [{ code: "asc" }, { id: "asc" }],
       take: limit + 1,

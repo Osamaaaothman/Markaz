@@ -5,7 +5,7 @@ import { CreateGoodsReceiptDto } from "./create-goods-receipt.dto.js";
 import { CreateItemDto } from "./create-item.dto.js";
 import { CreateStockIssueDto } from "./create-stock-issue.dto.js";
 import { CreateWarehouseDto } from "./create-warehouse.dto.js";
-import { ItemsQueryDto } from "./items-query.dto.js";
+import { ItemGroupCountsQueryDto, ItemsQueryDto } from "./items-query.dto.js";
 import { RecordStockCountDto } from "./record-stock-count.dto.js";
 import { SetAccountMappingDto } from "./set-account-mapping.dto.js";
 import { StockLevelsQueryDto } from "./stock-levels-query.dto.js";
@@ -58,7 +58,18 @@ describe("item DTOs", () => {
 
   it("whitelists the list filters", async () => {
     expect(await fieldsWithErrors(ItemsQueryDto, { q: "widget" })).toEqual([]);
+    expect(await fieldsWithErrors(ItemsQueryDto, { groupId: "g", groupScope: "direct", includeInactive: "false" })).toEqual([]);
+    expect(await fieldsWithErrors(ItemsQueryDto, { groupScope: "direct" })).toEqual([]);
+    expect(await fieldsWithErrors(ItemsQueryDto, { groupScope: "invalid" })).toEqual(["groupScope"]);
     expect(await fieldsWithErrors(ItemsQueryDto, { companyId: "other" })).toEqual(["companyId"]);
+  });
+
+  it("only allows item search and activity filters on group counts", async () => {
+    expect(await fieldsWithErrors(ItemGroupCountsQueryDto, { q: "widget", includeInactive: "true" })).toEqual([]);
+    expect(await fieldsWithErrors(ItemGroupCountsQueryDto, { q: "a".repeat(101), includeInactive: "yes" })).toEqual(["includeInactive", "q"]);
+    expect(await fieldsWithErrors(ItemGroupCountsQueryDto, { companyId: "other", cursor: "x", groupId: "g" })).toEqual([
+      "companyId", "cursor", "groupId",
+    ]);
   });
 });
 
