@@ -2,12 +2,16 @@
 
 ## Catalog
 
-Use the item group filter on **Inventory → Items** or the group selector inside the item form. The plus button creates a group under the current selection. Clear its parent for a top-level group. The pencil edits the selected name or parent. A parent filter includes descendants. Search also matches a group name or an exact unit barcode.
+**Inventory → Items** opens on top-level group cards. Each count includes matching items in all descendants. Select a group to browse its subgroups or, at the last level, the items table. **No subgroup** opens items assigned directly to a parent. **No group** opens items with no assignment. Follow a breadcrumb or use browser history to go back. Search also matches a group name or an exact unit barcode.
+
+New groups and items default to the open group. Clear the parent for a top-level group. The pencil edits the selected name or parent. Direct item links from global search still open the requested record. Group drawings follow common English and Arabic names, with a storage bin for other names. Drawings do not affect item assignments.
 
 Keep the smallest stocked unit in the stock unit field. A single-unit product needs no packaging setup. Expand the sales and purchasing section for a price, a barcode or additional packages. Each larger unit specifies how many of the preceding unit it contains. Selling prices are explicit, in the same price basis as the sales document line. No price is inferred from the packaging ratio. Purchase costs are entered on the purchasing document. Select a separate standard code per pack when using electronic invoicing.
 
 * GET /v1/item-groups, POST /v1/item-groups and PATCH /v1/item-groups/:id use item read, create and update permissions respectively. Supply name and parentId (null for root).
-* GET /v1/items accepts groupId and q. Create and update accept groupId and units. Omit units on a patch to keep the catalog unchanged, or send the entire list including the base unit. An empty list clears package prices and barcodes. All quantities and prices are decimal strings.
+* GET /v1/item-groups/counts requires item read permission. It returns one aggregate per nonempty group as `{ groupId, count }` in an array. Each item contributes to its own group only. A null groupId counts ungrouped items. The optional q and includeInactive filters match GET /v1/items. Totals cover all matching items, independent of pagination.
+* GET /v1/items includes descendants when given a groupId. Add `groupScope=direct` to include only items assigned directly to that group, or send `groupScope=direct` without a groupId for ungrouped items. The existing q, includeInactive and cursor filters work in both modes.
+* Create and update accept groupId and units. Omit units on a patch to keep the catalog unchanged, or send the entire list including the base unit. An empty list clears package prices and barcodes. All quantities and prices are decimal strings.
 
 Example of the unit list for one item
 

@@ -38,6 +38,7 @@ interface ItemListPage {
 
 export interface ItemFilter {
   readonly groupId?: string;
+  readonly groupScope?: "direct";
   readonly q: string;
   readonly recordId?: string;
   readonly includeInactive: boolean;
@@ -70,6 +71,7 @@ function listParams(filter: ItemFilter, cursor?: string): Record<string, string>
   return {
     limit: "50",
     ...(filter.groupId ? { groupId: filter.groupId } : {}),
+    ...(filter.groupScope ? { groupScope: filter.groupScope } : {}),
     ...(q ? { q } : {}),
     ...(filter.recordId ? { recordId: filter.recordId } : {}),
     ...(filter.includeInactive ? { includeInactive: "true" } : {}),
@@ -77,7 +79,7 @@ function listParams(filter: ItemFilter, cursor?: string): Record<string, string>
   };
 }
 
-export function useItems(filter: ItemFilter) {
+export function useItems(filter: ItemFilter, enabled = true) {
   const { can } = usePermissions();
   return useInfiniteQuery({
     queryKey: ["items", "list", filter],
@@ -87,7 +89,29 @@ export function useItems(filter: ItemFilter) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.pageInfo.nextCursor ?? undefined,
     staleTime: 30_000,
-    enabled: can("item:read"),
+    enabled: enabled && can("item:read"),
+  });
+}
+
+export interface ItemGroupCount {
+  readonly groupId: string | null;
+  readonly count: number;
+}
+
+export function useItemGroupCounts(query: string, includeInactive: boolean, enabled: boolean) {
+  const { can } = usePermissions();
+  const q = query.trim();
+  return useQuery({
+    queryKey: ["items", "group-counts", q, includeInactive],
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<ItemGroupCount[]>("/v1/item-groups/counts", {
+          signal,
+          params: { ...(q ? { q } : {}), ...(includeInactive ? { includeInactive: "true" } : {}) },
+        })
+      ).data,
+    staleTime: 30_000,
+    enabled: enabled && can("item:read"),
   });
 }
 

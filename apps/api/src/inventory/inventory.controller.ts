@@ -47,7 +47,7 @@ import { CreateItemDto } from "./dto/create-item.dto.js";
 import { CreateGoodsReceiptDto } from "./dto/create-goods-receipt.dto.js";
 import { CreateStockIssueDto } from "./dto/create-stock-issue.dto.js";
 import { CreateWarehouseDto } from "./dto/create-warehouse.dto.js";
-import { ItemsQueryDto } from "./dto/items-query.dto.js";
+import { ItemGroupCountsQueryDto, ItemsQueryDto } from "./dto/items-query.dto.js";
 import { RecordStockCountDto } from "./dto/record-stock-count.dto.js";
 import { SetAccountMappingDto } from "./dto/set-account-mapping.dto.js";
 import { InventoryDocumentsQueryDto, InventoryDocumentsExportQueryDto } from "./dto/inventory-documents-query.dto.js";
@@ -144,6 +144,12 @@ export class InventoryController {
   @RequirePermission("item","read")
   itemGroups(@CurrentUser() actor:CurrentUserPayload) {
     return this.items.groups(actor.companyId);
+  }
+
+  @Get("item-groups/counts")
+  @RequirePermission("item", "read")
+  itemGroupCounts(@CurrentUser() actor: CurrentUserPayload, @Query() query: ItemGroupCountsQueryDto) {
+    return this.items.groupCounts(actor.companyId, query);
   }
 
   @Post("item-groups")
