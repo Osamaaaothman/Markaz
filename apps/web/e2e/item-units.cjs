@@ -63,6 +63,8 @@ const output = process.env.ITEM_PREVIEW_OUTPUT;
         if (url.origin !== base) return r.abort();
         const path = url.pathname;
         if (!path.startsWith("/api/")) return r.continue();
+        if (path.endsWith("/item-groups/counts"))
+          return r.fulfill({ json: [{ groupId: "3", count: 1 }] });
         if (path.endsWith("tax-codes"))
           return r.fulfill({
             json: [{ id: "vat", rate: "15", code: "VAT15", isActive: true, treatment: "STANDARD" }],
@@ -109,6 +111,13 @@ const output = process.env.ITEM_PREVIEW_OUTPUT;
       });
       await page.goto(base + "/inventory/items");
       try {
+        for (const group of groups) {
+          const card = page.locator(".item-group-card").filter({ hasText: group.name });
+          await card.waitFor();
+          assert.equal(await page.locator(".item-groups-page table").count(), 0);
+          await card.click();
+        }
+        assert.equal(new URL(page.url()).searchParams.get("group"), "3");
         await page.getByText("CU-25", { exact: true }).first().click();
         await page.locator("#itemUnit").waitFor();
         await page.locator(".item-dialog .p-dialog-header-close").click();
