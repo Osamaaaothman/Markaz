@@ -28,12 +28,14 @@ export function GroupPicker({
   manage = false,
   exclude,
   all = false,
+  actionsOnly = false,
 }: {
   value: string | null;
   onChange: (v: string | null) => void;
   manage?: boolean;
   exclude?: string;
   all?: boolean;
+  actionsOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const { can } = usePermissions();
@@ -41,9 +43,11 @@ export function GroupPicker({
   const [edit, setEdit] = useState<ItemGroup | null>(null);
   const save = useSaveGroup();
   const current = groups.find((g) => g.id === value);
-  const options = [...groupPaths(groups, exclude)]
-    .map(([id, label]) => ({ label, value: id }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const options = actionsOnly
+    ? []
+    : [...groupPaths(groups, exclude)]
+        .map(([id, label]) => ({ label, value: id }))
+        .sort((a, b) => a.label.localeCompare(b.label));
   const label = exclude !== undefined ? t("packs.parent") : t("packs.group");
   const close = () => {
     save.reset();
@@ -52,29 +56,32 @@ export function GroupPicker({
   return (
     <>
       <div style={{ display: "flex", gap: 4, alignItems: "center", minWidth: 0 }}>
-        <Dropdown
-          aria-label={label}
-          value={value}
-          options={options}
-          onChange={(e) => onChange((e.value as string | undefined) ?? null)}
-          filter
-          showClear
-          placeholder={
-            isError
-              ? t("status.error")
-              : all
-                ? t("packs.all")
-                : exclude !== undefined
-                  ? t("packs.root")
-                  : t("packs.ungrouped")
-          }
-          style={{ flex: 1, minWidth: "12rem", maxWidth: "100%" }}
-        />
+        {!actionsOnly && (
+          <Dropdown
+            aria-label={label}
+            value={value}
+            options={options}
+            onChange={(e) => onChange((e.value as string | undefined) ?? null)}
+            filter
+            showClear
+            placeholder={
+              isError
+                ? t("status.error")
+                : all
+                  ? t("packs.all")
+                  : exclude !== undefined
+                    ? t("packs.root")
+                    : t("packs.ungrouped")
+            }
+            style={{ flex: 1, minWidth: "12rem", maxWidth: "100%" }}
+          />
+        )}
         {manage && can("item:create") && (
           <Button
             type="button"
             outlined
-            icon="pi pi-plus"
+            icon={actionsOnly ? "pi pi-folder-plus" : "pi pi-plus"}
+            label={actionsOnly ? t("packs.addGroup") : undefined}
             aria-label={t("packs.addGroup")}
             title={t("packs.addGroup")}
             onClick={() => setEdit({ id: "", name: "", parentId: value })}
@@ -86,6 +93,7 @@ export function GroupPicker({
             text
             icon="pi pi-pencil"
             aria-label={t("packs.editGroup")}
+            title={t("packs.editGroup")}
             onClick={() => setEdit(current)}
           />
         )}
